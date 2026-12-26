@@ -17,6 +17,7 @@ ACTION_PING=com.daogemm.dpr.CLI_PING
 OUT_ROOT=/sdcard/DPRecorder/out
 CLI_DIR=$OUT_ROOT/.dpr-cli
 TOKEN_FILE=$CLI_DIR/token
+STATUS_FILE=$CLI_DIR/status.json
 
 # 临时文件目录：adb shell / root 用 /data/local/tmp；Termux 等普通 app 用户不能写
 # /data/local/tmp，退回 $TMPDIR；都没有就用公共目录下的 .dpr-cli。
@@ -45,6 +46,20 @@ TOKEN=""
 
 log() { printf '%s\n' "$*" >&2; }
 
+# 进度行是给外部脚本读的：默认走 stdout；--json 时让路给 stdout 的结果 JSON，改走 stderr。
+emit_status() { if [ "$G_JSON" = 1 ]; then log "$*"; else printf '%s\n' "$*"; fi; }
+
+LAST_STATUS_LINE=""
+LAST_STATUS_AT=-99
+print_status() {
+  line="[$1|$2|$3%|$4|$5]"
+  if [ "$line" != "$LAST_STATUS_LINE" ] || [ "$((elapsed - LAST_STATUS_AT))" -ge 5 ]; then
+    emit_status "$line"
+    LAST_STATUS_LINE=$line
+    LAST_STATUS_AT=$elapsed
+  fi
+}
+
 usage() {
   cat <<'EOF'
 用法: dpr --render --input <谱面文件/目录> [选项]
@@ -70,11 +85,12 @@ EOF
 }
 
 # 优先用 jq，缺失时用支持 \" 转义的 sed 兜底（Android 自带 toybox 无 jq）。
+# 同时兼容带引号的字符串和不带引号的数字 / 布尔值（status.json 的进度字段）。
 json_field() {
   if command -v jq >/dev/null 2>&1; then
     jq -r '."'"$1"'" // empty' "$2"
   else
-    sed -n 's/.*"'"$1"'"[[:space:]]*:[[:space:]]*"\(\([^"\\]\|\\.\)*\)".*/\1/p' "$2" | head -n 1
+    sed -n 's/.*"'"$1"'"[[:space:]]*:[[:space:]]*"\{0,1\}\(\([^",}]\|\\.\)*\)"\{0,1\}[[:space:]]*[,}]*.*/\1/p' "$2" | head -n 1
   fi
 }
 
@@ -161,7 +177,38 @@ render_one() {
   fi
 
   elapsed=0
+  LAST_STATUS_LINE=""
+  LAST_STATUS_AT=-99
+  LAST_CHART=""
+  LAST_TOTAL=0
+  LAST_TARGET_FPS=0
+  LAST_FPS=0
   while [ ! -s "$result" ]; do
+    # 应用侧每帧/每批原子更新 status.json：队列里有别的谱面在渲就报 Waiting，
+    # 轮到自己时改报 rendering，字段统一为 [状态|谱面名|百分比%|渲染FPS|目标FPS]。
+    if [ -s "$STATUS_FILE" ]; then
+      active=$(json_field active "$STATUS_FILE")
+      if [ "$active" = "true" ]; then
+        cur_chart=$(json_field chart "$STATUS_FILE")
+        cur_pct=$(json_field percent "$STATUS_FILE")
+        cur_fps=$(json_field fps "$STATUS_FILE")
+        cur_target=$(json_field targetFps "$STATUS_FILE")
+        cur_job=$(json_field cliJobId "$STATUS_FILE")
+        cur_total=$(json_field total "$STATUS_FILE")
+        [ -n "$cur_chart" ] && LAST_CHART=$cur_chart
+        [ -n "$cur_total" ] && LAST_TOTAL=$cur_total
+        [ -n "$cur_target" ] && LAST_TARGET_FPS=$cur_target
+        [ -n "$cur_fps" ] && LAST_FPS=$cur_fps
+        [ -n "$cur_pct" ] || cur_pct=0
+        [ -n "$cur_fps" ] || cur_fps=0
+        [ -n "$cur_target" ] || cur_target=0
+        if [ "$cur_job" = "$job" ]; then
+          print_status "rendering" "$cur_chart" "$cur_pct" "$cur_fps" "$cur_target"
+        else
+          print_status "Waiting" "$cur_chart" "$cur_pct" "$cur_fps" "$cur_target"
+        fi
+      fi
+    fi
     sleep 1
     elapsed=$((elapsed + 1))
     if [ "$elapsed" -ge "$G_TIMEOUT" ]; then
@@ -183,6 +230,16 @@ render_one() {
 
   case "$status" in
     done)
+      # 渲染完成后补一行 100% 终态；平均 FPS 按已知总帧数 / 本次等待秒数估算。
+      avg_fps=$LAST_FPS
+      if [ "$LAST_TOTAL" -gt 0 ] && [ "$elapsed" -gt 0 ]; then
+        avg_fps=$((LAST_TOTAL / elapsed))
+      fi
+      final_chart=${chart:-$LAST_CHART}
+      [ -n "$final_chart" ] || final_chart=$input
+      final_target=$LAST_TARGET_FPS
+      [ -n "$final_target" ] || final_target=0
+      emit_status "[rendering|$final_chart|100%|$avg_fps|$final_target]"
       log "完成：${chart:-$input} -> ${output:-$OUT_ROOT}"
       return 0
       ;;

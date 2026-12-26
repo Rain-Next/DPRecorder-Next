@@ -7,7 +7,11 @@ use miniquad::{BlendFactor, BlendState, BlendValue, Equation, PipelineParams, Un
 use once_cell::sync::Lazy;
 use phf::phf_map;
 use regex::Regex;
-use std::{collections::HashSet, ops::Range};
+use std::{
+    collections::{HashMap, HashSet},
+    ops::Range,
+    sync::{Arc, Mutex},
+};
 
 static SHADERS: phf::Map<&'static str, &'static str> = phf_map! {
     "chromatic" => include_str!("shaders/chromatic.glsl"),
@@ -163,10 +167,57 @@ impl Drop for EffectInput {
     }
 }
 
+/// PhiZone 一类谱面会在同一张图里塞几十上百个着色器。若每个 Effect 都单独编译一份 GL
+/// program，移动端的 program / uniform / 显存预算会被吃光，直接把后来创建的打击特效
+/// 粒子管线顶掉（粒子消失或上下文丢失）。这里按「shader 源码 + uniform 布局」复用
+/// Material，并给同时存活的不同 program 设上限，超出的效果降级为空操作。
+const MAX_SHADER_PROGRAMS: usize = 64;
+const MAX_EFFECT_UNIFORMS: usize = 96;
+
+struct SharedMaterial {
+    material: Material,
+}
+
+impl std::ops::Deref for SharedMaterial {
+    type Target = Material;
+
+    fn deref(&self) -> &Self::Target {
+        &self.material
+    }
+}
+
+impl Drop for SharedMaterial {
+    fn drop(&mut self) {
+        self.material.delete();
+    }
+}
+
+type MaterialKey = (String, Vec<(String, UniformType)>);
+
+static MATERIAL_CACHE: Lazy<Mutex<HashMap<MaterialKey, Arc<SharedMaterial>>>> =
+    Lazy::new(|| Mutex::new(HashMap::new()));
+
+/// 只被缓存引用（没有 Effect 在用）的 program 可以回收，避免换谱面后越攒越多。
+fn acquire_material(key: MaterialKey, build: impl FnOnce() -> Result<Material>) -> Result<Arc<SharedMaterial>> {
+    let mut cache = MATERIAL_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(mat) = cache.get(&key) {
+        return Ok(mat.clone());
+    }
+    if cache.len() >= MAX_SHADER_PROGRAMS {
+        cache.retain(|_, v| Arc::strong_count(v) > 1);
+    }
+    if cache.len() >= MAX_SHADER_PROGRAMS {
+        bail!("着色器程序数已达上限 {MAX_SHADER_PROGRAMS}");
+    }
+    let shared = Arc::new(SharedMaterial { material: build()? });
+    cache.insert(key, shared.clone());
+    Ok(shared)
+}
+
 pub struct Effect {
     time_range: Range<f64>,
     t: f64,
-    material: Material,
+    material: Arc<SharedMaterial>,
     defaults: Vec<Box<dyn Uniform>>,
     uniforms: Vec<Box<dyn Uniform>>,
     pub global: bool,
@@ -317,11 +368,16 @@ impl Effect {
         for u in &uniforms {
             add_uniform(u.uniform_pair());
         }
-        Ok(Self {
-            time_range,
-            t: f64::NEG_INFINITY,
-            defaults,
-            material: load_material(
+        if new_uniforms.len() > MAX_EFFECT_UNIFORMS {
+            warn!(
+                "effect uniforms {} > {MAX_EFFECT_UNIFORMS}, dropping extras",
+                new_uniforms.len()
+            );
+            new_uniforms.truncate(MAX_EFFECT_UNIFORMS);
+        }
+        let key = (wrapped_shader.clone(), new_uniforms.clone());
+        let material = match acquire_material(key, || {
+            load_material(
                 VERTEX_SHADER,
                 &wrapped_shader,
                 MaterialParams {
@@ -329,12 +385,55 @@ impl Effect {
                     textures: vec!["screenTexture".to_owned()],
                     ..Default::default()
                 },
-            )?,
+            )
+        }) {
+            Ok(material) => material,
+            Err(err) => {
+                warn!("skip effect shader (keep hit fx): {err:#}");
+                return Ok(Self::noop());
+            }
+        };
+        Ok(Self {
+            time_range,
+            t: f64::NEG_INFINITY,
+            defaults,
+            material,
             uniforms,
             global,
             chart_only: false,
             target_range: None,
         })
+    }
+
+    /// 预算耗尽 / 着色器不兼容时的空效果：永不激活，也不额外占用 GL program。
+    fn noop() -> Self {
+        static NOOP: Lazy<Arc<SharedMaterial>> = Lazy::new(|| {
+            Arc::new(SharedMaterial {
+                material: load_material(
+                    VERTEX_SHADER,
+                    UI_COMPOSITE_FRAGMENT_SHADER,
+                    MaterialParams {
+                        uniforms: vec![
+                            ("UVScale".to_owned(), UniformType::Float2),
+                            ("ChartInputUV".to_owned(), UniformType::Float4),
+                        ],
+                        textures: vec!["uiTexture".to_owned()],
+                        ..Default::default()
+                    },
+                )
+                .expect("failed to load noop effect material"),
+            })
+        });
+        Self {
+            time_range: f64::INFINITY..f64::NEG_INFINITY,
+            t: f64::NEG_INFINITY,
+            material: NOOP.clone(),
+            defaults: Vec::new(),
+            uniforms: Vec::new(),
+            global: false,
+            chart_only: false,
+            target_range: None,
+        }
     }
 
     pub fn update(&mut self, res: &Resource) {
@@ -463,7 +562,7 @@ impl Effect {
         });
         self.material.set_uniform("ChartInputUV", chart_uv);
 
-        gl_use_material(self.material);
+        gl_use_material(self.material.material);
         let top = 1. / if self.global { screen_aspect() } else { res.aspect_ratio };
         draw_rectangle(-1., -top, 2., top * 2., WHITE);
         gl_use_default_material();
@@ -535,12 +634,6 @@ uniform sampler2D uiTexture;
 void main() {
     gl_FragColor = texture2D(uiTexture, uv);
 }"#;
-
-impl Drop for Effect {
-    fn drop(&mut self) {
-        self.material.delete();
-    }
-}
 
 const LAYER_COMPOSITE_FRAGMENT_SHADER: &str = r#"#version 100
 precision mediump float;

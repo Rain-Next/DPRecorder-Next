@@ -2,6 +2,7 @@ package com.daogemm.dpr.engine
 
 import android.content.Context
 import android.net.Uri
+import android.os.SystemClock
 import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -92,6 +93,11 @@ class ExportQueue(private val host: ExportHost, private val context: Context) {
     /** 通知节流：上次推给通知栏的帧号与总帧数。 */
     private var lastNotifiedFrame = -1
     private var lastNotifiedTotal = -1
+
+    /** 实际渲染 FPS 采样窗口（单调时钟 + 引擎每 60 帧的进度回报）。 */
+    private var fpsWindowStartMs = 0L
+    private var fpsWindowFrame = 0
+    private var renderFps = 0.0
 
     val tasks = mutableStateListOf<ExportTask>()
 
@@ -311,6 +317,9 @@ class ExportQueue(private val host: ExportHost, private val context: Context) {
             muxing = false,
         )
         activeId = id
+        fpsWindowStartMs = SystemClock.elapsedRealtime()
+        fpsWindowFrame = 0
+        renderFps = 0.0
         save()
         val settings = GameSettings.load(context)
         val codecName = when (task.spec.mime) {
@@ -353,6 +362,48 @@ class ExportQueue(private val host: ExportHost, private val context: Context) {
             lastNotifiedTotal = total
             RenderService.progress(context, renderTitle(task), frame, total)
         }
+        val nowMs = SystemClock.elapsedRealtime()
+        if (fpsWindowStartMs == 0L || frame < fpsWindowFrame) {
+            fpsWindowStartMs = nowMs
+            fpsWindowFrame = frame
+        } else {
+            val span = nowMs - fpsWindowStartMs
+            if (span >= 600 && frame > fpsWindowFrame) {
+                // 平滑一点，避免单批抖动让 CLI 的 FPS 数字乱跳。
+                val instant = (frame - fpsWindowFrame) * 1000.0 / span
+                renderFps = if (renderFps <= 0.0) instant else renderFps * 0.4 + instant * 0.6
+                fpsWindowStartMs = nowMs
+                fpsWindowFrame = frame
+            }
+        }
+        publishCliStatus()
+    }
+
+    /**
+     * 把「当前正在渲染哪张谱面 / 百分比 / 实际 FPS / 目标 FPS / CLI jobId」
+     * 原子写到 `.dpr-cli/status.json`，供 `cli/dpr` 输出 [Waiting|...] / [rendering|...]。
+     */
+    private fun publishCliStatus() {
+        val t = activeTask
+        if (t == null) {
+            CliBridge.writeStatus("""{"active":false}""")
+            return
+        }
+        val pct = if (t.total > 0) (t.frame * 100.0 / t.total).toInt().coerceIn(0, 100) else 0
+        val fps = if (renderFps > 0.0) Math.round(renderFps * 10) / 10.0 else 0.0
+        CliBridge.writeStatus(
+            JSONObject().apply {
+                put("active", true)
+                put("chart", t.chart.name)
+                put("frame", t.frame)
+                put("total", t.total)
+                put("percent", pct)
+                put("fps", fps)
+                put("targetFps", t.spec.fps)
+                put("cliJobId", t.cliJobId)
+                put("muxing", t.muxing)
+            }.toString()
+        )
     }
 
     /** reason 为空表示成功。 */
@@ -728,6 +779,7 @@ class ExportQueue(private val host: ExportHost, private val context: Context) {
             })
         }
         prefs.edit().putString("tasks", arr.toString()).putString("lastId", lastId).apply()
+        publishCliStatus()
     }
 
     private fun load() {

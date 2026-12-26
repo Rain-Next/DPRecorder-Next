@@ -128,6 +128,24 @@ object CliBridge {
         }.onFailure { Log.e(TAG, "写 CLI 结果失败：$resultFile", it) }
     }
 
+    /**
+     * 原子写当前渲染状态到 `.dpr-cli/status.json`，供 `cli/dpr` 输出
+     * `[Waiting|...]` / `[rendering|...]` 进度行。只由应用自己写，不接受外部路径。
+     */
+    fun writeStatus(json: String) {
+        runCatching {
+            val dir = cliDir
+            dir.mkdirs()
+            val target = File(dir, "status.json")
+            val tmp = File(dir, "status.json.tmp")
+            tmp.writeText(json)
+            if (!tmp.renameTo(target)) {
+                target.writeText(json)
+                tmp.delete()
+            }
+        }.onFailure { Log.w(TAG, "写 CLI 状态失败", it) }
+    }
+
     /** 广播接收后放到后台线程处理，避免 onReceive 超时 ANR。 */
     fun handle(app: Context, intent: Intent) {
         val rawResultFile = intent.getStringExtra("resultFile").orEmpty()

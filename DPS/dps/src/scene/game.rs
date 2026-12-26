@@ -3338,6 +3338,16 @@ impl Scene for GameScene {
                         segments.push((min, max, effects));
                     }
                 }
+                // 每个 segment 都要一整张全分辨率 MSAA 离屏层；PhiZone 一类谱面若切出
+                // 过多 targetRange，会把显存吃光并顶掉打击特效的粒子资源。
+                const MAX_EFFECT_LAYERS: usize = 6;
+                if segments.len() > MAX_EFFECT_LAYERS {
+                    tracing::warn!(
+                        "effect targetRange segments {} > {MAX_EFFECT_LAYERS}, dropping extras to keep hit fx alive",
+                        segments.len()
+                    );
+                    segments.truncate(MAX_EFFECT_LAYERS);
+                }
                 if !segments.is_empty() {
                     let dim = res.chart_target.as_ref().unwrap().dim();
                     let mut pool = std::mem::take(&mut res.effect_layers);
