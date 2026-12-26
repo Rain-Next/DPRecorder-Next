@@ -176,7 +176,12 @@ pub fn parse_cpu_freqs(lines: &str) -> Topology {
     }
     big.sort_unstable();
     little.sort_unstable();
-    let prime = clusters.first().map(|(_, cpus)| cpus.clone()).unwrap_or_default();
+    // 只有存在多个频率档位时才有「超大核 / prime」概念；全机同频时不单独划 prime。
+    let prime = if clusters.len() > 1 {
+        clusters.first().map(|(_, cpus)| cpus.clone()).unwrap_or_default()
+    } else {
+        Vec::new()
+    };
     let big_non_prime: Vec<usize> = big.iter().copied().filter(|c| !prime.contains(c)).collect();
 
     Topology { all, prime, big, big_non_prime, little, max_freq, min_freq }
