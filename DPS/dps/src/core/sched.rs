@@ -219,8 +219,22 @@ fn read_sysfs_topology() -> Topology {
         if id == usize::MAX || (!online.is_empty() && !online.contains(&id)) {
             continue;
         }
-        if let Ok(freq) = std::fs::read_to_string(format!("{root}/{name}/cpufreq/scaling_max_freq")) {
-            lines.push_str(&format!("{name} {}\n", freq.trim()));
+        // `cpuinfo_max_freq` 是硬件静态上限，开机早期也比 `scaling_max_freq` 先就绪
+        // （实测 kalama 上 policy0 的 scaling_max_freq 在引擎启动时还为空，会漏掉整个小核簇）。
+        // 依次回退，保证任何启动时机都能拿到完整的大小核拓扑。
+        let freq = [
+            "cpufreq/cpuinfo_max_freq",
+            "cpufreq/scaling_max_freq",
+            "cpufreq/scaling_cur_freq",
+        ]
+        .iter()
+        .find_map(|p| {
+            let s = std::fs::read_to_string(format!("{root}/{name}/{p}")).ok()?;
+            let f = s.trim().parse::<u64>().ok()?;
+            (f > 0).then_some(f)
+        });
+        if let Some(freq) = freq {
+            lines.push_str(&format!("{name} {freq}\n"));
         }
     }
     let mut topo = parse_cpu_freqs(&lines);
