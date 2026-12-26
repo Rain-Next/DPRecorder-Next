@@ -218,6 +218,10 @@ class ChartRepository(private val context: Context) {
                 error("无法将校验通过的谱面放到目标目录")
             }
             committed = true
+            // 提交成功后旧目录再没人引用：立刻删掉。否则同名谱面每覆盖导入一次，
+            // 就会在 charts/ 下永久多留一整套 .old_<uuid> 副本（音乐/曲绘/背景视频）。
+            backup?.deleteRecursively()
+            backup = null
             return probe(target)
         } finally {
             staging.deleteRecursively()
