@@ -66,6 +66,8 @@ data class ExportTask(
     var cliSkipExisting: Boolean = false,
     /** 音轨降级警告（缺音乐 / 缺打击音 / 无声视频）。 */
     var warning: String = "",
+    /** 渲染 → 音频 → 打击音效开关；false 时不合成、不混入按键音轨。 */
+    var enableHitSound: Boolean = true,
 )
 
 /**
@@ -160,6 +162,7 @@ class ExportQueue(private val host: ExportHost, private val context: Context) {
                 id = "t${System.currentTimeMillis()}_${(Math.random() * 1e6).toInt()}",
                 chart = chart,
                 spec = spec,
+                enableHitSound = (com.daogemm.dpr.ui.RenderConfigData.get("enableHitSound") as? Boolean) ?: true,
             )
             tasks.add(task)
             lastId = task.id
@@ -308,12 +311,13 @@ class ExportQueue(private val host: ExportHost, private val context: Context) {
         // 最终成品才落到 /sdcard/DPRecorder/out（失败/取消也不会留半截垃圾）。
         val dir = exportDir.apply { mkdirs() }
         val video = java.io.File(dir, "${task.id}.mp4")
-        // 打击音轨由引擎在开渲前按谱面音头离线合成（见 `Cmd::Export`），这里只给它一个落点。
-        val sfx = java.io.File(dir, "${task.id}.sfx.wav")
+        // 打击音轨由引擎在开渲前按谱面音头离线合成（见 `Cmd::Export`）；
+        // 「打击音效」关掉时传空串，引擎不合成 wav，收尾也不混按键音。
+        val sfxPath = if (task.enableHitSound) java.io.File(dir, "${task.id}.sfx.wav").absolutePath else ""
         tasks[i] = task.copy(
             status = ExportStatus.RUNNING,
             tempVideo = video.absolutePath,
-            tempSfx = sfx.absolutePath,
+            tempSfx = sfxPath,
             durationSec = durationSec.toDouble(),
             audioOffsetSec = offsetSec.toDouble(),
             muxing = false,
@@ -334,7 +338,7 @@ class ExportQueue(private val host: ExportHost, private val context: Context) {
         runCatching {
             host.beginExport(
                 task.spec.width, task.spec.height, task.spec.fps, durationSec, video,
-                task.spec.mime, task.spec.quality, codecName, sfx.absolutePath,
+                task.spec.mime, task.spec.quality, codecName, sfxPath,
             )
         }.onFailure { err ->
             Log.e("ExportQueue", "beginExport failed", err)

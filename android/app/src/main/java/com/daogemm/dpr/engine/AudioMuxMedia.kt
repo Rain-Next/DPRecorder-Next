@@ -32,8 +32,9 @@ import kotlin.math.roundToInt
  *    非阻塞轮询，只有真正空闲时才短等 2ms。
  *  * 解码块在 [AudioStream.pump] 里一次性重采样 + 施加增益并转成 48k 立体声 float，
  *    混音时只剩纯数组加法（按连续区间批量拷贝），不再逐帧做 `floor`/除法/跨块检查。
- *  * 优先用 AAC 编码器的 float PCM 输入（省掉 float→short 环路），不支持时退回 16bit
- *    批量 `ShortBuffer.put`，替代逐样本 `ByteBuffer.putShort`。
+ *  * 16bit PCM 用批量 `ShortBuffer.put` 替代逐样本 `ByteBuffer.putShort`；
+ *    不启用 float PCM 输入（部分编码器虽接受 float 配置，实际分配的 input buffer
+ *    仍按 16bit 尺寸，会在第 1 块就 `BufferOverflowException`）。
  *
  * 峰值内存约为「两条音轨各一个解码/重采样块 + 8 KiB 混音块 + 编码器缓冲」，与谱面时长无关。
  */
@@ -321,36 +322,20 @@ object AudioMuxMedia {
         }
     }
 
-    /** 创建 AAC 编码器：优先 float PCM 输入，设备不支持时退到 16bit。 */
-    private fun createEncoder(): Pair<MediaCodec, Boolean> {
+    /** 创建 16bit PCM 输入的 AAC 编码器。 */
+    private fun createEncoder(): MediaCodec {
         val af = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, RATE, CHANNELS)
         af.setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
         af.setInteger(MediaFormat.KEY_BIT_RATE, 192_000)
-        af.setInteger(MediaFormat.KEY_PCM_ENCODING, AudioFormat.ENCODING_PCM_FLOAT)
-        var floatErr: Throwable? = null
-        runCatching {
-            val enc = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
-            try {
-                enc.configure(af, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-                enc.start()
-                return enc to true
-            } catch (err: Exception) {
-                floatErr = err
-                runCatching { enc.release() }
-            }
-        }.onFailure { floatErr = it }
-        af.setInteger(MediaFormat.KEY_PCM_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
         val enc = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
         try {
             enc.configure(af, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
             enc.start()
         } catch (err: Exception) {
             runCatching { enc.release() }
-            if (floatErr != null) err.addSuppressed(floatErr)
             throw err
         }
-        Log.i(TAG, "AAC 编码器使用 16bit PCM 输入（float 不可用：${floatErr?.message}）")
-        return enc to false
+        return enc
     }
 
     /** 视频流拷贝 + 把流式混出的 PCM 编成 AAC，一起写进 MP4。 */
@@ -381,7 +366,7 @@ object AudioMuxMedia {
             }
             if (vTrack < 0) throw IllegalStateException("视频里没有视频轨")
 
-            val (encoder, floatInput) = createEncoder()
+            val encoder = createEncoder()
             enc = encoder
             val info = MediaCodec.BufferInfo()
             val chunk = FloatArray(AAC_FRAME * CHANNELS)
@@ -406,21 +391,19 @@ object AudioMuxMedia {
                     Arrays.fill(chunk, 0, samples, 0f)
                     music?.fill(pos, chunk, 0, frames)
                     sfx?.fill(pos, chunk, 0, frames)
-                    buf.order(ByteOrder.LITTLE_ENDIAN)
-                    val byteCount = if (floatInput) {
-                        buf.asFloatBuffer().put(chunk, 0, samples)
-                        samples * 4
-                    } else {
-                        var i = 0
-                        while (i < samples) {
-                            val v = chunk[i]
-                            pcmShort[i] = (if (v > 1f) 1f else if (v < -1f) -1f else v)
-                                .times(32767f).toInt().toShort()
-                            i++
-                        }
-                        buf.asShortBuffer().put(pcmShort, 0, samples)
-                        samples * 2
+                    val byteCount = samples * 2
+                    if (buf.capacity() < byteCount) {
+                        throw IllegalStateException("AAC 输入缓冲过小：${buf.capacity()} < $byteCount")
                     }
+                    buf.order(ByteOrder.LITTLE_ENDIAN)
+                    var i = 0
+                    while (i < samples) {
+                        val v = chunk[i]
+                        pcmShort[i] = (if (v > 1f) 1f else if (v < -1f) -1f else v)
+                            .times(32767f).toInt().toShort()
+                        i++
+                    }
+                    buf.asShortBuffer().put(pcmShort, 0, samples)
                     encoder.queueInputBuffer(idx, 0, byteCount, pos * 1_000_000L / RATE, 0)
                     pos += frames
                 } else {

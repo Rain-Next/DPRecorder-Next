@@ -120,6 +120,7 @@ object RenderConfigData {
             FieldDef.text("fileNameFormat", "文件名格式", "%date% %time% %file%"),
         )),
         SectionDef("sec-audio", "音频", listOf(
+            FieldDef.sw("enableHitSound", "打击音效", true),
             FieldDef.num("volumeMusic", "音乐音量", 0.5),
             FieldDef.num("volumeSfx", "音效音量", 0.4),
             FieldDef.num("musicLeftGain", "音乐左声道", 1),
@@ -893,7 +894,7 @@ object RenderConfigData {
         "challengeColor", "dynamicBitrateControl", "offsetMs", "scoreTotal",
         "fileNameFormat", "aspectWidth", "aspectHeight", "endingLength",
         "previewStart", "previewEnd", "playStartTime", "playEndTime",
-        "info.difficulty",
+        "info.difficulty", "enableHitSound",
         // customDifficulty 是引擎 Config 的真字段，必须下发（之前误列成 UI-only 导致开关无效）。
     )
 

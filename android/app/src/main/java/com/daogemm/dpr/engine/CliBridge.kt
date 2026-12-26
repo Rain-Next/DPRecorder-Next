@@ -250,6 +250,7 @@ object CliBridge {
                     cliResultFile = resultFile,
                     cliJobId = jobId,
                     cliSkipExisting = skipExisting,
+                    enableHitSound = (RenderConfigData.get("enableHitSound") as? Boolean) ?: true,
                 )
                 queue.enqueueTask(task)
                 Log.i(TAG, "CLI 入队：$jobId ${entry.path} -> ${spec.width}x${spec.height}@${spec.fps}")
