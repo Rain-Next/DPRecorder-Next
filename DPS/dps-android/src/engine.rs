@@ -695,7 +695,16 @@ pub async fn run() -> Result<()> {
                 Cmd::CancelExport => {
                     if let Some(mut ex) = export.take() {
                         ex.finish();
+                        // 取消也要像正常收尾（见下面的 export_finished / export_error 分支）那样
+                        // 清掉导出期的全部状态：tm.fixed_time 一旦留着，now() 就永远停在导出
+                        // 末帧；只要取消之后还复用当前 Main，实时播放时间就再也不走了。
+                        export_offset = 0.;
                         if let Some(m) = &mut main {
+                            {
+                                let (_, tm) = m.scenes_and_time();
+                                tm.fixed_time = None;
+                                tm.reset();
+                            }
                             let (scenes, _) = m.scenes_and_time();
                             if let Some(game) = game_in(scenes) {
                                 game.res.export_frame_dt = 0.;
