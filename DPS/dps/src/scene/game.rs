@@ -3398,10 +3398,9 @@ impl Scene for GameScene {
                     self.gl.quad_gl.render_pass(chart_onto.map(|it| it.render_pass));
                 }
             }
-            res.force_position_quads.borrow_mut().clear();
-            res.note_noise_quads.borrow_mut().clear();
-            res.line_noise_quads.borrow_mut().clear();
-            res.note_pos_map.clear();
+            // 「噪域按键」/「噪域判定线」/「强制定位」的矩形在这里刚推入队列，
+            // 本帧后面的 `Chart::render_block_area` 才会取走绘制，不能提前清空
+            //（见本函数末尾的清理注释）。
         }
         // 打击特效（`emitter`）与坏键标记跟谱面同一层：拖影下必须画进累积缓冲。
         // 与 DPR 桌面端统一：粒子在 `chart_onto()` 阶段绘制，随后随附加着色器 / MSAA 解析 /
@@ -3598,7 +3597,14 @@ impl Scene for GameScene {
                 ..Default::default()
             });
             self.gl.quad_gl.viewport(None);
+            // 这一趟是「把同一层噪域再铺在着色器之上」，矩形已在上面那一趟消费完。
+            // `render_block_area` 开头会把判定范围掩码置空，这里先存后还原，
+            // 免得下一帧的判定范围让位失效。
+            let paint = self.res.block_area_paint.take();
+            let judge_range_mat = self.res.judge_range_mat.take();
             self.chart.render_block_area(&mut self.res);
+            self.res.block_area_paint = paint;
+            self.res.judge_range_mat = judge_range_mat;
         }
 
         // 「QZKAGO」：整屏异象闪现。素材是游戏自己的整屏截图，因此画在整帧的最后，
@@ -3737,10 +3743,19 @@ impl Scene for GameScene {
             }
         }
 
+        // 本帧噪域层（含拖影拷屏后那一趟与着色器上层补画）已全部消费完，
+        // 这里再兜底清空，防止任一提前返回分支让矩形跨帧累积。
+        // 注意不能放在 `Chart::render` 之后立刻清：噪域按键 / 噪域判定线 /
+        // 纯配置按键噪域都在那时候才刚推入队列，提前清会让按键和判定线整层消失。
+        self.res.force_position_quads.borrow_mut().clear();
+        self.res.note_noise_quads.borrow_mut().clear();
+        self.res.line_noise_quads.borrow_mut().clear();
+        self.res.note_pos_map.clear();
+
         if self.res.config.auto_tweak_offset {
             push_frame_time(&mut self.res.frame_times, tm.real_time());
         }
-        
+
         Ok(())
     }
 
