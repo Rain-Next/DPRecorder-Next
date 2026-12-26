@@ -50,6 +50,8 @@ struct OrderedFrames {
     frames: BTreeMap<u32, ReadyFrame>,
     next_seq: u32,
     yuv_pool: Vec<Vec<u8>>,
+    /// 已在队列里等待编码的 NV12 帧总字节数，用于给高分辨率/高帧率导出设内存硬上限。
+    ready_bytes: usize,
 }
 
 /// 一次导出的全部参数。生命周期覆盖整段视频。
@@ -93,15 +95,23 @@ impl ExportState {
             use_rayon_in_worker
         ));
 
-        // 有界通道：最多在途 `worker_count * 2` 帧，形成背压防止内存堆积。
-        let (job_tx, job_rx) = mpsc::sync_channel::<ConvertJob>((worker_count * 2).max(4));
-        let (buf_tx, buf_rx) = mpsc::sync_channel::<Vec<u8>>((worker_count * 2).max(4));
+        // 有界通道：最多在途 `worker_count` 帧，形成背压防止 4K 的 RGBA 帧堆积
+        // （4K 一帧 RGBA 33MB，通道每多一格就是 33MB 常驻）。
+        let (job_tx, job_rx) = mpsc::sync_channel::<ConvertJob>(worker_count.max(2));
+        let (buf_tx, buf_rx) = mpsc::sync_channel::<Vec<u8>>(worker_count.max(2));
         let jobs = Arc::new(Mutex::new(job_rx));
+        // 转换通常快于 MediaCodec 编码（4K@240fps 下差距尤其大）。此前 ready 队列无界，
+        // worker 会不停把 NV12 帧塞进 BTreeMap：4K 每帧 12.4MB，净积压可达数百 MB/s，
+        // 几秒内 RSS 冲到 2GB+ 被系统低内存杀进程。这里给就绪队列设「帧数 + 字节数」
+        // 双上限，满时 worker 等编码线程取走帧再继续，背压一路传到 GL 渲染线程。
+        let ready_budget = 64 * 1024 * 1024;
+        let max_ready_frames = (worker_count + 2).max(4);
         let ready = Arc::new((
             Mutex::new(OrderedFrames {
                 frames: BTreeMap::new(),
                 next_seq: 0,
                 yuv_pool: Vec::new(),
+                ready_bytes: 0,
             }),
             Condvar::new(),
         ));
@@ -134,6 +144,14 @@ impl ExportState {
                             let Some(ConvertJob { rgba, seq, total, width, height }) = job else { break };
                             let mut yuv = {
                                 let mut q = ready.0.lock().unwrap();
+                                // 队列已满就等编码线程消费；`frames.is_empty()` 保证即使单帧
+                                // 超过预算也至少放进一帧，避免相互等待死锁。
+                                while q.frames.len() >= max_ready_frames
+                                    || (!q.frames.is_empty()
+                                        && q.ready_bytes + yuv_len > ready_budget)
+                                {
+                                    q = ready.1.wait(q).unwrap();
+                                }
                                 q.yuv_pool.pop().unwrap_or_else(|| vec![0u8; yuv_len])
                             };
                             let t0 = std::time::Instant::now();
@@ -147,8 +165,9 @@ impl ExportState {
                             conv_frames.fetch_add(1, Ordering::Relaxed);
                             {
                                 let mut q = ready.0.lock().unwrap();
+                                q.ready_bytes += yuv.len();
                                 q.frames.insert(seq, ReadyFrame { yuv, seq, total });
-                                ready.1.notify_one();
+                                ready.1.notify_all();
                             }
                             // 缓冲归还给 GL 线程循环使用，避免每帧 8MB 的分配/释放。
                             // 必须用 try_send：导出结束时 GL 线程不再取缓冲，容量满时阻塞会
@@ -186,6 +205,7 @@ impl ExportState {
                             loop {
                                 let seq = q.next_seq;
                                 if let Some(f) = q.frames.remove(&seq) {
+                                    q.ready_bytes = q.ready_bytes.saturating_sub(f.yuv.len());
                                     break Some(f);
                                 }
                                 if remaining_enc.load(Ordering::Acquire) == 0 && q.frames.is_empty() {
