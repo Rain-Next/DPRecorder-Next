@@ -159,7 +159,7 @@ pub extern "C" fn Java_com_daogemm_dpr_engine_NativeEngine_installPanicHook(_: J
 }
 
 /// 逐字段容错地解析配置。
-/// 
+///
 /// 引擎 `Config` 是强类型 serde，任何一个字段类型不符都会让整份 `from_str` 失败，
 /// 调用方一旦回落 `Config::default()`，所有效果开关就变回默认 true —— 用户看到的就是
 /// 「开关关不掉」。这里先直接严格解析；失败时以默认配置序列化的 JSON 为底，把用户
