@@ -7,6 +7,7 @@ import com.daogemm.dpr.MainActivity
 import com.daogemm.dpr.settings.GameSettings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -51,6 +52,8 @@ object EngineHost : ExportHost {
     private var initialized = false
     @Volatile
     private var collectorStarted = false
+    /** 事件收集协程；release() 时必须取消，否则重开 App 会再起一个，事件被重复分发。 */
+    private var collectorJob: Job? = null
     private var encoder: VideoEncoder? = null
     private var _queue: ExportQueue? = null
 
@@ -94,7 +97,7 @@ object EngineHost : ExportHost {
         if (_queue == null) _queue = ExportQueue(this, app)
         if (!collectorStarted) {
             collectorStarted = true
-            scope.launch {
+            collectorJob = scope.launch {
                 EngineEvents.events.collect { event ->
                     val q = _queue ?: return@collect
                     when (event) {
@@ -131,6 +134,11 @@ object EngineHost : ExportHost {
         QuadNative.activityOnDestroy()
         QuadNative.releaseContext()
         initialized = false
+        // 先取消旧收集协程再清标志：只清标志的话，下次 attach 会再 launch 一个，
+        // 而 scope 是对象级常驻的，旧协程永远不会结束 —— 重开 App 后每个引擎事件
+        // 会被 N 个收集器各处理一遍（onDone 并发两次混流、onLoadFailed 连坐下一条任务）。
+        collectorJob?.cancel()
+        collectorJob = null
         collectorStarted = false
         encoder = null
     }
