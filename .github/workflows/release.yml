@@ -146,16 +146,17 @@ jobs:
           set -euo pipefail
           echo "TAG=$TAG"
           cat > release-notes.md <<'EOF'
-          ## 主要变化
+          ## 主要变化（v1.6.0）
 
-          - 打击特效按 DPR 桌面端统一渲染路径，拆除导出延迟补画旁路，修复成片特效掉帧
-          - 谱面导入严格校验：拒绝空文件、损坏、非谱面、字段缺失与格式不兼容，并给出具体原因；兼容 PEC BOM 与整数 mods
-          - 导出管线修复：OOM、JSON 错误丢失、编码器色彩布局兜底与取消/服务残留
-          - 游玩 / 渲染拆进程后修复首帧加载遮罩与导出参数弹窗按钮被挤出
-          - 统一所有文件访问权限与 `/sdcard/DPRecorder/out` 输出目录
-          - 恢复进入歌曲加载页 Tip，修复结算页 RKS 不显示
-          - 新增对齐桌面端的 `cli/dpr` 命令行渲染（通用 zip，另提供可选 Magisk 模块 zip）
-          - 导出参数弹窗支持分辨率 / 帧率自定义（默认 1080P60）
+          - 大小核调度：按 CPU 拓扑自动划分 prime / 大核 / 小核，渲染线程钉 prime 核，rayon 与导出转换 worker 落在大核，IO/混音落小核；失败自动降级
+          - 多线程导出管线：N 个大核转换 worker 并行 RGBA→NV12，独立编码线程按帧序交付 MediaCodec，转换与编码重叠；实测 720P60 约 210fps、360P30 约 453fps，0 丢帧
+          - MediaCodec 混音提速：修正 `dequeue*` 微秒超时误用、批量重采样与 ShortBuffer 读写、连续区间混音；同素材混音从 ~10.8s 降到 ~2.0s
+          - 修复 AAC 浮点 PCM 输入缓冲溢出导致无声视频的问题，统一 16bit 输入；修正正 offset seek 后音乐错位
+          - 渲染 → 音频新增「打击音效」开关（默认开），关闭时不合成打击音轨也不混入按键音
+          - CLI 渲染进度输出：占用时 `[Waiting|谱面|百分比|渲染FPS|总FPS]`，自身渲染时 `[rendering|谱面百分比|渲染FPS|总FPS]`
+          - 着色器资源预算保护：PhiZone 等大量 shader 不再顶掉打击特效材质
+          - 完整 bug report R01–R33 修复：CLI 前台服务宿主、流式混音、动态视频色彩矩阵、ZIP 限额、原子导入与路径防护等
+          - 沿用 v1.5.0：严格谱面校验、PEC BOM / Mods 兼容、统一 `/sdcard/DPRecorder/out` 输出目录、结算页 RKS 与加载页 Tip 修复
 
           ## 产物
 
