@@ -198,6 +198,19 @@ class VideoEncoder(
      * 结果「掉帧 = 视频比音乐短」，导出越忙音画越不同步。
      */
     fun feedFrame(yuv: ByteBuffer, frameIndex: Int): Boolean {
+        // 这个回调是从 Rust 经 JNI 进来的：任何 Java 异常穿出 JNI 边界都会被 ART 判成
+        // JNI DETECTED ERROR 并 SIGABRT（整个进程闪退、导出报废）。所以**整个函数体**
+        // 都要兜住，不只是写缓冲那一段 —— queueInputBuffer / drainEncoder
+        // （muxer.writeSampleData）同样会抛，不能留在 runCatching 外面。
+        return try {
+            feedFrameUnchecked(yuv, frameIndex)
+        } catch (t: Throwable) {
+            Log.e(TAG, "第 $frameIndex 帧送入编码器异常（按丢帧继续）", t)
+            false
+        }
+    }
+
+    private fun feedFrameUnchecked(yuv: ByteBuffer, frameIndex: Int): Boolean {
         val enc = encoder ?: return false
         val ptsUs = frameIndex.toLong() * 1_000_000L / fps
 
