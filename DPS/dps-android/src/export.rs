@@ -666,7 +666,7 @@ fn export_frame_to_java(yuv: &[u8], frame: u32, total: u32) {
         let buf = ((**env).NewDirectByteBuffer.unwrap())(
             env,
             yuv.as_ptr() as *mut c_void,
-            yuv.len() as jlong,
+            yuv.len() as i64,
         );
         if buf.is_null() {
             ((**env).DeleteLocalRef.unwrap())(env, class);
