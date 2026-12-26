@@ -231,7 +231,7 @@ class VideoEncoder(
 
                 // 平面（I420）：Y 在前，U、V 各自一整块，先把交错的行拆开
                 MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Planar ->
-                    putContiguous(enc, inIdx, toI420(yuv))
+                    putContiguous(enc, inIdx, ByteBuffer.wrap(toI420(yuv)))
 
                 // Flexible：真实布局由编码器决定（多数还是 NV12，但每行可能有 stride 填充），
                 // 只有 Image 才问得到 rowStride/pixelStride
