@@ -471,6 +471,15 @@ pub async fn run() -> Result<()> {
     // EGL 上下文，然后才跑这个协程）。排查「黑屏但进程活着」时先看它有没有打出来。
     crate::log_error("engine.run entered: surface ready");
 
+    // 大小核调度：先把 rayon 全局线程池限定在大核（必须在任何 par_iter 之前），
+    // 再把当前 GL 渲染线程钉到最高频核心、提高优先级。绑核失败时自动降级，不影响功能。
+    dps::core::sched::init_global();
+    let render_pinned = dps::core::sched::pin_current(dps::core::sched::Role::Render);
+    crate::log_error(&format!(
+        "cpu sched: render_pinned={render_pinned} {}",
+        dps::core::sched::topology().summary()
+    ));
+
     // 引擎里所有「读文件」的异步接口（`ExternalFileSystem::load_file`）都走
     // `tokio::task::spawn_blocking`，它要求当前线程处在 tokio 运行时上下文里，
     // 否则直接 panic（`there is no reactor running`）—— 而这个 panic 会顺着

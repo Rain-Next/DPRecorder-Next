@@ -23,6 +23,8 @@ pub use block_area::{
 
 pub mod appendant;
 
+pub mod sched;
+
 mod chart;
 pub use chart::{Chart, ChartExtra, ChartSettings, HitSoundMap};
 

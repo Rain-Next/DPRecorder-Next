@@ -1,8 +1,14 @@
 //! 离线视频导出：离屏 FBO 逐帧渲染 + glReadPixels + RGBA→NV12 + JNI 回调。
 //!
-//! **多线程管线**：GL 线程只做「渲染 → glReadPixels → 投递」，颜色转换 + JNI
-//! 回调交给后台工作线程；转换内部再按 2 行块拆到多核并行。三段流水线重叠，
-//! 导出吞吐显著提升。
+//! **大小核多线程管线**：
+//! - GL 线程只做「渲染 → glReadPixels → 投递」，并按角色钉在最高频核心；
+//! - 多个转换 worker 各钉一颗大核，并行把整帧 RGBA → NV12（不再嵌套 rayon，
+//!   避免与噪域栅格化抢同一个线程池）；
+//! - 独立的编码线程钉在小核上，按帧序把 NV12 经 JNI 交给 MediaCodec，
+//!   让「颜色转换」与「编码器阻塞 / 拷贝」完全重叠。
+//!
+//! 帧乱序完成、有序交付：转换结果按 seq 放进 BTreeMap，编码线程只取 `next_seq`，
+//! 因此 PTS 与帧序严格不变；有界通道 + 复用缓冲池保证显存/内存不会随帧数涨。
 //!
 //! 输出格式是 **NV12**（Y 平面 + 交错的 UV），不是 I420：Android 的 MediaCodec
 //! 配 `COLOR_FormatYUV420Flexible` 之后绝大多数编码器要的就是半平面布局，
@@ -11,8 +17,11 @@
 //! 坐标系：glReadPixels 的原点在左下角，视频要左上角 → 逐行翻转在转换里顺手做掉。
 
 use crate::to_jstring_with;
+use dps::core::sched::{self, Role};
+use std::collections::BTreeMap;
 use std::os::raw::c_void;
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{mpsc, Arc, Condvar, Mutex};
 use std::thread;
 
 use macroquad::texture::{render_target, RenderTarget};
@@ -20,13 +29,27 @@ use miniquad::gl::*;
 
 // ─────────────────────────── 管线结构 ───────────────────────────
 
-/// 送进转换线程的一帧任务。
+/// 送进转换 worker 的一帧任务。
 struct ConvertJob {
     rgba: Vec<u8>,
-    frame: u32,
+    seq: u32,
     total: u32,
     width: u32,
     height: u32,
+}
+
+/// 已经转换好、等待按序送进编码器的帧。
+struct ReadyFrame {
+    yuv: Vec<u8>,
+    seq: u32,
+    total: u32,
+}
+
+/// 有序交付队列 + NV12 缓冲池。
+struct OrderedFrames {
+    frames: BTreeMap<u32, ReadyFrame>,
+    next_seq: u32,
+    yuv_pool: Vec<Vec<u8>>,
 }
 
 /// 一次导出的全部参数。生命周期覆盖整段视频。
@@ -43,10 +66,10 @@ pub struct ExportState {
     rgba_buf: Vec<u8>,
     /// 投递转换任务的通道（有界，满时阻塞形成背压）。
     job_tx: Option<mpsc::SyncSender<ConvertJob>>,
-    /// 转换线程归还的空 RGBA 缓冲池：1080p 一帧 8MB，每帧新建会把吞吐吃掉一大半。
+    /// 转换 worker 归还的空 RGBA 缓冲池：1080p 一帧 8MB，每帧新建会把吞吐吃掉一大半。
     buf_rx: mpsc::Receiver<Vec<u8>>,
-    /// 转换线程句柄，`finish` 时 join。
-    worker: Option<thread::JoinHandle<()>>,
+    /// 全部后台线程句柄（N 个转换 worker + 1 个编码线程），`finish` 时依次 join。
+    workers: Vec<thread::JoinHandle<()>>,
 }
 
 impl ExportState {
@@ -56,49 +79,149 @@ impl ExportState {
         let height = height & !1;
         let target = render_target(width, height);
         let rgba_len = (width * height * 4) as usize;
+        let yuv_len = (width * height * 3 / 2) as usize;
 
-        // 启动转换工作线程：接收 RGBA → 转 I420 → JNI 回调。
-        let (job_tx, job_rx) = mpsc::sync_channel::<ConvertJob>(4);
-        let (buf_tx, buf_rx) = mpsc::sync_channel::<Vec<u8>>(4);
-        let (w, h) = (width, height);
-        let worker = thread::Builder::new()
-            .name("dpr-export-convert".into())
-            .spawn(move || {
-                // 本线程每帧都会 attach JNI；退出时由 RAII guard detach，
-                // 避免反复导出累积线程 / ART 报 native thread exited without detaching（R08）。
-                let _detach = JniDetachGuard;
-                // NV12 输出缓冲只分配一次，整段导出复用。
-                let yuv_len = (w * h * 3 / 2) as usize;
-                let mut yuv = vec![0u8; yuv_len];
-                // 分段耗时统计：导出慢的时候先看这行，能分清是「转换」吃掉了
-                // CPU，还是「JNI + 硬件编码」把线程堵住了。
-                let (mut conv_ms, mut enc_ms, mut stat) = (0f64, 0f64, 0u32);
-                while let Ok(job) = job_rx.recv() {
-                    let ConvertJob { rgba, frame, total, width, height } = job;
-                    let t0 = std::time::Instant::now();
-                    rgba_to_nv12_flipped_parallel(&rgba, &mut yuv, width, height);
-                    let t1 = std::time::Instant::now();
-                    export_frame_to_java(&yuv, frame, total);
-                    let t2 = std::time::Instant::now();
-                    conv_ms += t1.duration_since(t0).as_secs_f64() * 1000.;
-                    enc_ms += t2.duration_since(t1).as_secs_f64() * 1000.;
-                    stat += 1;
-                    if stat % 120 == 0 {
-                        crate::log_error(&format!(
-                            "export worker: convert {:.1}ms | jni+encode {:.1}ms (per frame)",
-                            conv_ms / 120.,
-                            enc_ms / 120.
-                        ));
-                        conv_ms = 0.;
-                        enc_ms = 0.;
+        let topo = sched::topology();
+        // 大核够多才拆多个转换 worker；只有 1 个大核时保留单 worker + rayon 帧内并行。
+        let worker_count = topo.convert_workers();
+        let use_rayon_in_worker = worker_count <= 1;
+        let cores: Vec<usize> = topo.cores_for(Role::Compute).map(|c| c.to_vec()).unwrap_or_default();
+        crate::log_error(&format!(
+            "export sched: {} | convert_workers={} | in_worker_rayon={}",
+            topo.summary(),
+            worker_count,
+            use_rayon_in_worker
+        ));
+
+        // 有界通道：最多在途 `worker_count * 2` 帧，形成背压防止内存堆积。
+        let (job_tx, job_rx) = mpsc::sync_channel::<ConvertJob>((worker_count * 2).max(4));
+        let (buf_tx, buf_rx) = mpsc::sync_channel::<Vec<u8>>((worker_count * 2).max(4));
+        let jobs = Arc::new(Mutex::new(job_rx));
+        let ready = Arc::new((
+            Mutex::new(OrderedFrames {
+                frames: BTreeMap::new(),
+                next_seq: 0,
+                yuv_pool: Vec::new(),
+            }),
+            Condvar::new(),
+        ));
+        let remaining = Arc::new(AtomicUsize::new(worker_count));
+        let conv_us = Arc::new(AtomicU64::new(0));
+        let conv_frames = Arc::new(AtomicU64::new(0));
+        let mut workers = Vec::with_capacity(worker_count + 1);
+
+        for i in 0..worker_count {
+            let jobs = Arc::clone(&jobs);
+            let ready = Arc::clone(&ready);
+            let remaining = Arc::clone(&remaining);
+            let conv_us = Arc::clone(&conv_us);
+            let conv_frames = Arc::clone(&conv_frames);
+            let core = cores.get(i % cores.len().max(1)).copied();
+            workers.push(
+                thread::Builder::new()
+                    .name(format!("dpr-export-convert-{i}"))
+                    .spawn(move || {
+                        // 每颗 worker 钉一颗独立大核；失败则退回大核组掩码。
+                        if let Some(core) = core {
+                            sched::pin_core(core);
+                        } else {
+                            sched::pin_current(Role::Compute);
+                        }
+                        loop {
+                            // 持锁阻塞 recv：worker 数很少（<=4），且天然只唤醒一个线程。
+                            let job = jobs.lock().unwrap().recv().ok();
+                            let Some(ConvertJob { rgba, seq, total, width, height }) = job else { break };
+                            let mut yuv = {
+                                let mut q = ready.0.lock().unwrap();
+                                q.yuv_pool.pop().unwrap_or_else(|| vec![0u8; yuv_len])
+                            };
+                            let t0 = std::time::Instant::now();
+                            if use_rayon_in_worker {
+                                rgba_to_nv12_flipped_parallel(&rgba, &mut yuv, width, height);
+                            } else {
+                                rgba_to_nv12_flipped_serial(&rgba, &mut yuv, width, height);
+                            }
+                            let dt_us = t0.elapsed().as_micros() as u64;
+                            conv_us.fetch_add(dt_us, Ordering::Relaxed);
+                            conv_frames.fetch_add(1, Ordering::Relaxed);
+                            {
+                                let mut q = ready.0.lock().unwrap();
+                                q.frames.insert(seq, ReadyFrame { yuv, seq, total });
+                                ready.1.notify_one();
+                            }
+                            // 缓冲归还给 GL 线程循环使用，避免每帧 8MB 的分配/释放。
+                            // 必须用 try_send：导出结束时 GL 线程不再取缓冲，容量满时阻塞会
+                            // 让 worker 卡在 send 上，finish() 的 join 就永远等不到返回。
+                            let _ = buf_tx.try_send(rgba);
+                        }
+                        // 最后一个 worker 退出时唤醒编码线程排空剩余帧。
+                        if remaining.fetch_sub(1, Ordering::AcqRel) == 1 {
+                            ready.1.notify_all();
+                        }
+                    })
+                    .expect("spawn export convert worker"),
+            );
+        }
+
+        // 独立的 JNI / 编码线程：只按帧序从 ready 队列取帧，避免编码器等待拖慢转换。
+        let ready_enc = Arc::clone(&ready);
+        let remaining_enc = Arc::clone(&remaining);
+        let conv_us_enc = Arc::clone(&conv_us);
+        let conv_frames_enc = Arc::clone(&conv_frames);
+        let pool_cap = (worker_count + 2).max(4);
+        workers.push(
+            thread::Builder::new()
+                .name("dpr-export-encode".into())
+                .spawn(move || {
+                    // 本线程每帧都会 attach JNI；退出时由 RAII guard detach，
+                    // 避免反复导出累积线程 / ART 报 native thread exited without detaching（R08）。
+                    let _detach = JniDetachGuard;
+                    sched::pin_current(Role::Io);
+                    let (lock, cv) = &*ready_enc;
+                    let (mut enc_ms, mut last_conv_us, mut last_conv_frames, mut stat) = (0f64, 0u64, 0u64, 0u32);
+                    loop {
+                        let frame = {
+                            let mut q = lock.lock().unwrap();
+                            loop {
+                                if let Some(f) = q.frames.remove(&q.next_seq) {
+                                    break Some(f);
+                                }
+                                if remaining_enc.load(Ordering::Acquire) == 0 && q.frames.is_empty() {
+                                    break None;
+                                }
+                                q = cv.wait(q).unwrap();
+                            }
+                        };
+                        let Some(ReadyFrame { yuv, seq, total }) = frame else { break };
+                        let t0 = std::time::Instant::now();
+                        export_frame_to_java(&yuv, seq, total);
+                        enc_ms += t0.elapsed().as_secs_f64() * 1000.;
+                        {
+                            let mut q = lock.lock().unwrap();
+                            q.next_seq += 1;
+                            if q.yuv_pool.len() < pool_cap {
+                                q.yuv_pool.push(yuv);
+                            }
+                            cv.notify_all();
+                        }
+                        stat += 1;
+                        if stat % 120 == 0 {
+                            let c_us = conv_us_enc.load(Ordering::Relaxed).saturating_sub(last_conv_us);
+                            let c_n = conv_frames_enc.load(Ordering::Relaxed).saturating_sub(last_conv_frames);
+                            // 转换是多线程并行的，这里报的是「总 CPU 时间 / 帧」，不是墙钟耗时。
+                            crate::log_error(&format!(
+                                "export worker: convert {:.1}ms | jni+encode {:.1}ms (per frame)",
+                                if c_n > 0 { c_us as f64 / c_n as f64 / 1000. } else { 0. },
+                                enc_ms / 120.
+                            ));
+                            last_conv_us = conv_us_enc.load(Ordering::Relaxed);
+                            last_conv_frames = conv_frames_enc.load(Ordering::Relaxed);
+                            enc_ms = 0.;
+                        }
                     }
-                    // 缓冲归还给 GL 线程循环使用，避免每帧 8MB 的分配/释放。
-                    // 必须用 try_send：导出结束时 GL 线程不再取缓冲，容量满时阻塞会
-                    // 让工作线程卡在 send 上，finish() 的 join 就永远等不到返回。
-                    let _ = buf_tx.try_send(rgba);
-                }
-            })
-            .expect("spawn export convert thread");
+                })
+                .expect("spawn export encode thread"),
+        );
 
         Self {
             width,
@@ -110,7 +233,7 @@ impl ExportState {
             rgba_buf: vec![0u8; rgba_len],
             job_tx: Some(job_tx),
             buf_rx,
-            worker: Some(worker),
+            workers,
         }
     }
 
@@ -119,7 +242,7 @@ impl ExportState {
         self.frame as f64 / self.fps.max(1.0)
     }
 
-    /// 渲染结果读回 RGBA，投给转换线程。返回 `true` 表示还有下一帧。
+    /// 渲染结果读回 RGBA，投给转换 worker。返回 `true` 表示还有下一帧。
     pub fn capture_frame(&mut self) -> bool {
         let (w, h) = (self.width as i32, self.height as i32);
         unsafe {
@@ -129,7 +252,7 @@ impl ExportState {
             glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, self.rgba_buf.as_mut_ptr() as *mut c_void);
             glBindFramebuffer(GL_FRAMEBUFFER, 0);
         }
-        // 优先复用转换线程归还的缓冲；没有现成的才分配新的。
+        // 优先复用 worker 归还的缓冲；没有现成的才分配新的。
         let mut recycled = self.buf_rx.try_recv().unwrap_or_else(|_| {
             vec![0u8; (self.width * self.height * 4) as usize]
         });
@@ -138,7 +261,7 @@ impl ExportState {
         if let Some(tx) = &self.job_tx {
             let _ = tx.send(ConvertJob {
                 rgba,
-                frame: self.frame,
+                seq: self.frame,
                 total: self.total_frames,
                 width: self.width,
                 height: self.height,
@@ -148,10 +271,10 @@ impl ExportState {
         self.frame < self.total_frames
     }
 
-    /// 等转换线程把队列里所有帧处理完（导出结束 / 取消时调用）。
+    /// 等全部转换与编码线程处理完队列里的帧（导出结束 / 取消时调用）。
     pub fn finish(&mut self) {
-        self.job_tx = None; // 关闭通道 → worker 的 recv 返回 Err → 自然退出
-        if let Some(handle) = self.worker.take() {
+        self.job_tx = None; // 关闭通道 → worker 的 recv 返回 Err → 自然退出 → 编码线程排空
+        for handle in self.workers.drain(..) {
             let _ = handle.join();
         }
     }
@@ -314,23 +437,90 @@ mod neon {
     }
 }
 
-/// RGBA（GL 读回，行序自下而上）→ NV12（行序自上而下），按 2 行块多核并行。
+/// 转换一对相邻的输出行（`row` 与 `row+1`）及其对应的一行交错 UV。
 ///
 /// NV12 布局：Y 平面 `w*h` 字节，后面是交错的色度 `U,V,U,V…`（`w*h/2` 字节）。
 /// 色度 2×2 下采样取均值，转换公式用 BT.601 全范围。
-///
-/// 内层按 **2×2 块**处理：四个像素的 16 字节只读一次，同时算出 4 个 Y 和 1 对 UV。
-/// 旧写法是「每个像素算 Y，再在偶数行列上把 4 个像素重读一遍算色度」——
-/// 等于每个像素读两遍、Y 算两遍，1080p 一帧多干一半的活。
-fn rgba_to_nv12_flipped_parallel(rgba: &[u8], yuv: &mut [u8], w: u32, h: u32) {
+/// 串行与并行两条路径共用这一个实现，保证成片逐字节一致。
+unsafe fn convert_2rows(rgba: *const u8, yuv: *mut u8, w: usize, h: usize, y_size: usize, row: usize) {
+    // GL 读回的第 0 行是画面最底行 → 翻转成视频的顶行优先。
+    let src0 = (h - 1 - row) * w * 4;
+    let src1 = (h - 2 - row) * w * 4;
+    let dst0 = row * w;
+    let dst1 = (row + 1) * w;
+    // 先把这两行的 Y 整行算完（aarch64 上是 NEON，一次 16 像素）。
+    // 亮度占全部像素，是这趟转换最重的一段；单独成一行还能顺序写，
+    // 比和色度挤在同一个 2×2 循环里更 cache 友好。色度用量化前的浮点 Y
+    // 参与计算，避免 8-bit 回读误差。
+    y_row(rgba.add(src0), yuv.add(dst0), w);
+    y_row(rgba.add(src1), yuv.add(dst1), w);
+    let uv_base = y_size + (row / 2) * w;
+
+    for col in (0..w).step_by(2) {
+        // 四个像素：上排两个、下排两个（源里是相邻两行同一列区间）
+        let p00 = src0 + col * 4;
+        let p01 = p00 + 4;
+        let p10 = src1 + col * 4;
+        let p11 = p10 + 4;
+
+        // 色度用量化前的浮点 Y（与 y_row 同一系数），避免从 8-bit Y 平面回读
+        // 带来的暗部 / 高饱和边缘色度误差（R31）。
+        let yf = |p: usize| unsafe {
+            (77.0 * *rgba.add(p) as f32
+                + 150.0 * *rgba.add(p + 1) as f32
+                + 29.0 * *rgba.add(p + 2) as f32
+                + 128.0) / 256.0
+        };
+        let (r00, r01, r10, r11) = (
+            *rgba.add(p00) as f32,
+            *rgba.add(p01) as f32,
+            *rgba.add(p10) as f32,
+            *rgba.add(p11) as f32,
+        );
+        let (b00, b01, b10, b11) = (
+            *rgba.add(p00 + 2) as f32,
+            *rgba.add(p01 + 2) as f32,
+            *rgba.add(p10 + 2) as f32,
+            *rgba.add(p11 + 2) as f32,
+        );
+        let (y00, y01, y10, y11) = (yf(p00), yf(p01), yf(p10), yf(p11));
+
+        // 2×2 下采样取均值，BT.601 全范围（和原来的公式同一个常数）
+        let u = ((b00 - y00) + (b01 - y01) + (b10 - y10) + (b11 - y11))
+            * (0.564 / 4.)
+            + 128.;
+        let v = ((r00 - y00) + (r01 - y01) + (r10 - y10) + (r11 - y11))
+            * (0.713 / 4.)
+            + 128.;
+        let uv_col = col; // 交错：U 在 col、V 在 col+1
+        *yuv.add(uv_base + uv_col) = u.round().clamp(0., 255.) as u8;
+        *yuv.add(uv_base + uv_col + 1) = v.round().clamp(0., 255.) as u8;
+    }
+}
+
+/// 单线程整帧转换：多 worker 管线里每个 worker 各转一帧时使用，避免嵌套 rayon 抢池。
+fn rgba_to_nv12_flipped_serial(rgba: &[u8], yuv: &mut [u8], w: u32, h: u32) {
     let (w, h) = (w as usize, h as usize);
     let y_size = w * h;
+    unsafe {
+        let src = rgba.as_ptr();
+        let dst = yuv.as_mut_ptr();
+        let mut row = 0;
+        while row + 1 < h {
+            convert_2rows(src, dst, w, h, y_size, row);
+            row += 2;
+        }
+        if row < h {
+            y_row(src.add((h - 1 - row) * w * 4), dst.add(row * w), w);
+        }
+    }
+}
 
-    let num_threads = thread::available_parallelism()
-        .map(|n| n.get())
-        .unwrap_or(4)
-        .min(8)
-        .max(1);
+/// RGBA（GL 读回，行序自下而上）→ NV12（行序自上而下），按 2 行块交给 rayon 并行。
+/// 只在「单转换 worker」（核心数少）时使用；并行度取大核池大小而非全机核心数。
+fn rgba_to_nv12_flipped_parallel(rgba: &[u8], yuv: &mut [u8], w: u32, h: u32) {
+    let (w, h) = (w as usize, h as usize);
+    let num_threads = rayon::current_num_threads().max(1);
     // 按 2 行一组分块，保证 2×2 色度块不跨线程。
     let total_pairs = h / 2;
     let pairs_per_thread = (total_pairs + num_threads - 1) / num_threads;
@@ -348,75 +538,33 @@ fn rgba_to_nv12_flipped_parallel(rgba: &[u8], yuv: &mut [u8], w: u32, h: u32) {
             s.spawn(move |_| {
                 let rgba = rgba_addr as *const u8;
                 let yuv = yuv_addr as *mut u8;
-                // 一块两块地处理（色度块跨这两行）
                 let mut row = chunk_start;
                 while row + 1 < chunk_end {
-                    // GL 读回的第 0 行是画面最底行 → 翻转成视频的顶行优先。
-                    let src0 = (h - 1 - row) * w * 4;
-                    let src1 = (h - 2 - row) * w * 4;
-                    let dst0 = row * w;
-                    let dst1 = (row + 1) * w;
-                    // 先把这两行的 Y 整行算完（aarch64 上是 NEON，一次 16 像素）。
-                    // 亮度占全部像素，是这趟转换最重的一段；单独成一行还能顺序写，
-                    // 比和色度挤在同一个 2×2 循环里更 cache 友好。色度用量化前的浮点 Y
-                    // 参与计算，避免 8-bit 回读误差。
-                    unsafe {
-                        y_row(rgba.add(src0), yuv.add(dst0), w);
-                        y_row(rgba.add(src1), yuv.add(dst1), w);
-                    }
-                    let uv_base = y_size + (row / 2) * w;
-
-                    for col in (0..w).step_by(2) {
-                        // 四个像素：上排两个、下排两个（源里是相邻两行同一列区间）
-                        let p00 = src0 + col * 4;
-                        let p01 = p00 + 4;
-                        let p10 = src1 + col * 4;
-                        let p11 = p10 + 4;
-
-                        // 色度用量化前的浮点 Y（与 y_row 同一系数），避免从 8-bit Y 平面回读
-                        // 带来的暗部 / 高饱和边缘色度误差（R31）。
-                        let yf = |p: usize| unsafe {
-                            (77.0 * *rgba.add(p) as f32
-                                + 150.0 * *rgba.add(p + 1) as f32
-                                + 29.0 * *rgba.add(p + 2) as f32
-                                + 128.0) / 256.0
-                        };
-                        let (r00, r01, r10, r11) = unsafe {
-                            (
-                                *rgba.add(p00) as f32,
-                                *rgba.add(p01) as f32,
-                                *rgba.add(p10) as f32,
-                                *rgba.add(p11) as f32,
-                            )
-                        };
-                        let (b00, b01, b10, b11) = unsafe {
-                            (
-                                *rgba.add(p00 + 2) as f32,
-                                *rgba.add(p01 + 2) as f32,
-                                *rgba.add(p10 + 2) as f32,
-                                *rgba.add(p11 + 2) as f32,
-                            )
-                        };
-                        let (y00, y01, y10, y11) = (yf(p00), yf(p01), yf(p10), yf(p11));
-
-                        // 2×2 下采样取均值，BT.601 全范围（和原来的公式同一个常数）
-                        let u = ((b00 - y00) + (b01 - y01) + (b10 - y10) + (b11 - y11))
-                            * (0.564 / 4.)
-                            + 128.;
-                        let v = ((r00 - y00) + (r01 - y01) + (r10 - y10) + (r11 - y11))
-                            * (0.713 / 4.)
-                            + 128.;
-                        let uv_col = col; // 交错：U 在 col、V 在 col+1
-                        unsafe {
-                            *yuv.add(uv_base + uv_col) = u.round().clamp(0., 255.) as u8;
-                            *yuv.add(uv_base + uv_col + 1) = v.round().clamp(0., 255.) as u8;
-                        }
-                    }
+                    unsafe { convert_2rows(rgba, yuv, w, h, w * h, row) };
                     row += 2;
                 }
             });
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn serial_and_parallel_match() {
+        let (w, h) = (32usize, 16usize);
+        let mut rgba = vec![0u8; w * h * 4];
+        for i in 0..rgba.len() {
+            rgba[i] = ((i * 37 + i / 4 * 11) % 251) as u8;
+        }
+        let mut a = vec![0u8; w * h * 3 / 2];
+        let mut b = vec![0u8; w * h * 3 / 2];
+        rgba_to_nv12_flipped_serial(&rgba, &mut a, w as u32, h as u32);
+        rgba_to_nv12_flipped_parallel(&rgba, &mut b, w as u32, h as u32);
+        assert_eq!(a, b);
+    }
 }
 
 // ─────────────────────────── JNI 回调 ───────────────────────────

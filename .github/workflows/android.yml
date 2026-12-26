@@ -100,7 +100,7 @@ jobs:
           export GIT_CONFIG_VALUE_2=https://github.com/2278535805/sasa
           export CARGO_NET_GIT_FETCH_WITH_CLI=true
           export GIT_TERMINAL_PROMPT=0
-          cargo test -p dps --lib -- chart_probe:: config::tests::mods parse::pec::tests particle::tests
+          cargo test -p dps --lib -- chart_probe:: config::tests::mods core::sched:: parse::pec::tests particle::tests
           git checkout -- DPS/prpr-avc/src/ffi.rs DPS/dps/src/core/video.rs
           trap - EXIT
 

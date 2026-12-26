@@ -239,6 +239,20 @@ object NativeEngine {
     /** 中止正在进行的导出。 */
     external fun cancelExport()
 
+    /**
+     * 把当前线程按角色绑到大小核并设置优先级，返回是否成功绑核。
+     * 渲染线程、rayon 计算池、导出转换/编码线程由 Rust 侧自行绑定；
+     * Kotlin 侧只需在导出收尾（IO / 音频混音）线程上调一次 [SchedRole.IO]。
+     */
+    external fun pinCurrentThread(role: Int): Boolean
+
+    /** 与 Rust 侧 `dps::core::sched::Role` 的 `i32` 映射一一对应。 */
+    object SchedRole {
+        const val RENDER = 0
+        const val COMPUTE = 1
+        const val IO = 2
+    }
+
     /** 与 Rust 侧 `GameMode` 的 `i32` 映射一一对应。 */
     object GameMode {
         const val NORMAL = 0

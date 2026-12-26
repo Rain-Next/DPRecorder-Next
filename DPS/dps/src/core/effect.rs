@@ -9,7 +9,6 @@ use phf::phf_map;
 use regex::Regex;
 use std::{
     collections::{HashMap, HashSet},
-    mem::{discriminant, Discriminant},
     ops::Range,
     sync::{Arc, Mutex},
 };
@@ -193,9 +192,8 @@ impl Drop for SharedMaterial {
     }
 }
 
-// vendored miniquad 的 UniformType 未实现 Eq/Hash，这里用判别式做缓存键，
-// 避免改动第三方 vendor 代码。
-type MaterialKey = (String, Vec<(String, Discriminant<UniformType>)>);
+/// `miniquad::UniformType` 没有实现 Eq/Hash，用稳定的 Debug 名作缓存键的一部分。
+type MaterialKey = (String, Vec<(String, String)>);
 
 static MATERIAL_CACHE: Lazy<Mutex<HashMap<MaterialKey, Arc<SharedMaterial>>>> =
     Lazy::new(|| Mutex::new(HashMap::new()));
@@ -382,11 +380,11 @@ impl Effect {
             wrapped_shader.clone(),
             new_uniforms
                 .iter()
-                .map(|(name, ty)| (name.clone(), discriminant(ty)))
+                .map(|(name, ty)| (name.clone(), format!("{ty:?}")))
                 .collect(),
         );
         let material = match acquire_material(key, || {
-            Ok(load_material(
+            load_material(
                 VERTEX_SHADER,
                 &wrapped_shader,
                 MaterialParams {
@@ -394,7 +392,8 @@ impl Effect {
                     textures: vec!["screenTexture".to_owned()],
                     ..Default::default()
                 },
-            )?)
+            )
+            .map_err(|err| anyhow!("{err}"))
         }) {
             Ok(material) => material,
             Err(err) => {

@@ -136,6 +136,8 @@ class ExportQueue(private val host: ExportHost, private val context: Context) {
         if (!isExporting) {
             runCatching { exportDir.listFiles()?.forEach { it.delete() } }
         }
+        // 宿主启动时立刻刷新状态，避免 CLI 读到上一次进程残留的 status.json。
+        publishCliStatus()
     }
 
     // ------------------------------------------------------------------
@@ -462,6 +464,8 @@ class ExportQueue(private val host: ExportHost, private val context: Context) {
      * 全程在 IO 线程上跑（ffmpeg 子进程 + 一次整文件拷贝）。
      */
     private fun finishOutput(task: ExportTask): OutputResult {
+        // 音频混音 + 整文件拷贝放到小核，别抢大核的渲染/转换资源（绑核失败自动降级）。
+        NativeEngine.pinCurrentThread(NativeEngine.SchedRole.IO)
         val video = task.tempVideo.takeIf { it.isNotBlank() }?.let { java.io.File(it) }
         if (video == null || !video.isFile || video.length() == 0L) {
             return OutputResult(null, "视频临时文件不见了")

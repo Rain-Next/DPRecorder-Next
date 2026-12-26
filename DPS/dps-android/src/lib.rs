@@ -346,6 +346,19 @@ pub extern "C" fn Java_com_daogemm_dpr_engine_NativeEngine_cancelExport(_: JNIEn
     engine::post(engine::Cmd::CancelExport);
 }
 
+/// 按角色把当前（Kotlin/ART）线程绑到大小核并设置优先级。
+/// 用于导出收尾的 IO / 混音线程；渲染与帧转换线程由 Rust 侧自己绑定。
+#[no_mangle]
+pub extern "C" fn Java_com_daogemm_dpr_engine_NativeEngine_pinCurrentThread(
+    _: JNIEnv,
+    _: jclass,
+    role: jint,
+) -> jboolean {
+    dps::core::sched::Role::from_i32(role)
+        .map(|r| dps::core::sched::pin_current(r) as jboolean)
+        .unwrap_or(0)
+}
+
 /// 把 `com.daogemm.dpr.engine.VideoDecoder` 的类引用交给 native。
 ///
 /// 原生线程里 `FindClass` 用的是 bootstrap classloader，找不到应用自己的类，
