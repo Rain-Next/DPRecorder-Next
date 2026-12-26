@@ -116,6 +116,7 @@ impl ExportState {
             let remaining = Arc::clone(&remaining);
             let conv_us = Arc::clone(&conv_us);
             let conv_frames = Arc::clone(&conv_frames);
+            let buf_tx = buf_tx.clone();
             let core = cores.get(i % cores.len().max(1)).copied();
             workers.push(
                 thread::Builder::new()
@@ -183,7 +184,8 @@ impl ExportState {
                         let frame = {
                             let mut q = lock.lock().unwrap();
                             loop {
-                                if let Some(f) = q.frames.remove(&q.next_seq) {
+                                let seq = q.next_seq;
+                                if let Some(f) = q.frames.remove(&seq) {
                                     break Some(f);
                                 }
                                 if remaining_enc.load(Ordering::Acquire) == 0 && q.frames.is_empty() {
