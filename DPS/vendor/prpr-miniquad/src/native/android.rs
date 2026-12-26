@@ -509,7 +509,10 @@ where
         );
         (s.libegl.eglDestroySurface.unwrap())(s.egl_display, s.surface);
         (s.libegl.eglDestroyContext.unwrap())(s.egl_display, s.egl_context);
-        (s.libegl.eglTerminate.unwrap())(s.egl_display);
+        // 不要 eglTerminate：这里的 display 是 EGL_DEFAULT_DISPLAY，进程级共享 ——
+        // 同一个进程里 Compose 的 HWUI 也挂在它上面，terminate 会把别的 GL 使用者的
+        // 上下文一起作废（共享进程里二次初始化驱动 SIGABRT 实测过）。
+        // 本线程自己的 surface / context 已销毁，display 保持初始化状态即可。
     });
 }
 
@@ -556,6 +559,14 @@ pub unsafe extern "C" fn Java_quad_1native_QuadNative_activityOnCreate(
     activity: ndk_sys::jobject,
 ) {
     let env = attach_jni_env();
+    // 重开 App 会再次进来：先把上一份全局引用删掉，否则每重开一次就泄漏一个
+    // 指向已销毁 Activity 的 global ref（Activity 永远回收不了）。
+    if !ACTIVITY.is_null() {
+        if let Some(delete) = (**env).DeleteGlobalRef {
+            delete(env, ACTIVITY);
+        }
+        ACTIVITY = std::ptr::null_mut();
+    }
     ACTIVITY = (**env).NewGlobalRef.unwrap()(env, activity);
     quad_main();
 }
