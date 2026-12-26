@@ -46,11 +46,17 @@ struct ReadyFrame {
 }
 
 /// 有序交付队列 + NV12 缓冲池。
+///
+/// `frames` 的值是 `Option<ReadyFrame>`：`Some` 是转换好的帧，`None` 是**墓碑** ——
+/// 表示这个帧号被主动丢掉了（投递通道满 / 就绪队列满）。编码线程严格按 `next_seq`
+/// 取帧，没有墓碑就不知道这个空洞，会一直等一个永远不会来的帧。
 struct OrderedFrames {
-    frames: BTreeMap<u32, ReadyFrame>,
+    frames: BTreeMap<u32, Option<ReadyFrame>>,
     yuv_pool: Vec<Vec<u8>>,
     /// 已在队列里等待编码的 NV12 帧总字节数，用于给高分辨率/高帧率导出设内存硬上限。
     ready_bytes: usize,
+    /// 下一个该交给编码器的帧号；只有它到位（真帧或墓碑）才会前进。
+    next_seq: u32,
 }
 
 /// 一次导出的全部参数。生命周期覆盖整段视频。
@@ -69,6 +75,8 @@ pub struct ExportState {
     idle_rgba: Option<Vec<u8>>,
     /// 因编码/转换跟不上而主动丢弃的帧数。
     dropped: Arc<AtomicU64>,
+    /// 就绪队列（与转换 worker / 编码线程共享）。GL 线程整帧投递失败时也要往里写墓碑。
+    ready: Arc<(Mutex<OrderedFrames>, Condvar)>,
     /// 投递转换任务的通道（有界，满时丢帧而不阻塞渲染线程）。
     job_tx: Option<mpsc::SyncSender<ConvertJob>>,
     /// 转换 worker 归还的空 RGBA 缓冲池：1080p 一帧 8MB，每帧新建会把吞吐吃掉一大半。
@@ -114,6 +122,7 @@ impl ExportState {
                 frames: BTreeMap::new(),
                 yuv_pool: Vec::new(),
                 ready_bytes: 0,
+                next_seq: 0,
             }),
             Condvar::new(),
         ));
@@ -151,11 +160,18 @@ impl ExportState {
                                 // 就绪队列已满：丢掉这一帧，不等待编码线程。
                                 // 渲染线程因此不会被编码器拖慢，内存也有硬上限；
                                 // PTS 按帧号计算，跳帧后视频时长依然与音频对齐。
-                                if q.frames.len() >= max_ready_frames
+                                // 只数真帧：墓碑不吃就绪预算，否则一个慢 worker 拖住 next_seq 时，
+                                // 墓碑会把队列"撑满"，后面本来来得及的帧也会被误丢。
+                                let buffered = q.frames.values().filter(|f| f.is_some()).count();
+                                if buffered >= max_ready_frames
                                     || (!q.frames.is_empty()
                                         && q.ready_bytes + yuv_len > ready_budget)
                                 {
+                                    // 丢帧也要留墓碑：编码线程按 next_seq 严格等帧，
+                                    // 少了这一条它会永远停在这个帧号上（后面的帧全被憋住）。
+                                    q.frames.insert(seq, None);
                                     drop(q);
+                                    ready.1.notify_all();
                                     dropped.fetch_add(1, Ordering::Relaxed);
                                     let _ = buf_tx.try_send(rgba);
                                     continue;
@@ -174,7 +190,7 @@ impl ExportState {
                             {
                                 let mut q = ready.0.lock().unwrap();
                                 q.ready_bytes += yuv.len();
-                                q.frames.insert(seq, ReadyFrame { yuv, seq, total });
+                                q.frames.insert(seq, Some(ReadyFrame { yuv, seq, total }));
                                 ready.1.notify_all();
                             }
                             // 缓冲归还给 GL 线程循环使用，避免每帧 8MB 的分配/释放。
@@ -212,15 +228,31 @@ impl ExportState {
                         let frame = {
                             let mut q = lock.lock().unwrap();
                             loop {
-                                // 按最小帧号取：上游丢帧会留下空洞，绝不能卡在固定 seq 上。
-                                let seq = q.frames.keys().next().copied();
-                                if let Some(seq) = seq {
-                                    if let Some(f) = q.frames.remove(&seq) {
+                                // 严格按 next_seq 取帧：多个转换 worker 并行，seq N+1 完全可能
+                                // 比 N 先完成；以前"取当前最小 key"会把 N+1 先送进编码器，
+                                // 紧接着再送 N，PTS 倒序（编码器 / MediaMuxer 行为不可控）。
+                                // 丢掉的帧（worker 或 GL 线程）会写入 None 墓碑，next_seq
+                                // 遇到墓碑直接跨过去，既保序又不会被空洞卡死。
+                                let want = q.next_seq;
+                                match q.frames.remove(&want) {
+                                    Some(Some(f)) => {
+                                        q.next_seq = want + 1;
                                         q.ready_bytes = q.ready_bytes.saturating_sub(f.yuv.len());
                                         break Some(f);
                                     }
+                                    Some(None) => {
+                                        q.next_seq = want + 1;
+                                        continue;
+                                    }
+                                    None => {}
                                 }
-                                if remaining_enc.load(Ordering::Acquire) == 0 && q.frames.is_empty() {
+                                // 所有 worker 都已退出：兜底跳过任何没有墓碑的缺口
+                                // （理论上不会发生），把还在队列里的帧按序排空。
+                                if remaining_enc.load(Ordering::Acquire) == 0 {
+                                    if let Some((&k, _)) = q.frames.iter().next() {
+                                        q.next_seq = k;
+                                        continue;
+                                    }
                                     break None;
                                 }
                                 q = cv.wait(q).unwrap();
@@ -268,6 +300,7 @@ impl ExportState {
             rgba_buf: vec![0u8; rgba_len],
             idle_rgba: None,
             dropped,
+            ready,
             job_tx: Some(job_tx),
             buf_rx,
             workers,
@@ -309,6 +342,12 @@ impl ExportState {
                 Err(mpsc::TrySendError::Full(job)) => {
                     // 在途 RGBA 已满：丢掉这一帧，两块缓冲都留着循环复用，
                     // GL 渲染线程永不阻塞；PTS 由帧号决定，跳帧不会让成片变短。
+                    // 丢掉的帧号在就绪队列里留墓碑，否则编码线程会卡在这个 seq 上等不到帧。
+                    {
+                        let mut q = self.ready.0.lock().unwrap();
+                        q.frames.insert(job.seq, None);
+                    }
+                    self.ready.1.notify_all();
                     let idle = std::mem::replace(&mut self.rgba_buf, job.rgba);
                     self.idle_rgba = Some(idle);
                     self.dropped.fetch_add(1, Ordering::Relaxed);
@@ -673,6 +712,14 @@ fn export_frame_to_java(yuv: &[u8], frame: u32, total: u32) {
             return;
         }
         ((**env).CallVoidMethod.unwrap())(env, ctx as jobject, mid, buf, frame as jint, total as jint);
+        // Java 侧万一抛了异常：不能把 pending exception 留在这条复用的编码线程上，
+        // 否则下一次 JNI 调用会直接 JNI DETECTED ERROR；清掉并记日志，按丢帧继续。
+        if let Some(check) = (**env).ExceptionCheck {
+            if check(env) != 0 {
+                crate::log_error("onExportFrame threw on Java side (frame dropped)");
+                crate::clear_exception(env);
+            }
+        }
         ((**env).DeleteLocalRef.unwrap())(env, buf);
         ((**env).DeleteLocalRef.unwrap())(env, class);
     }
@@ -705,6 +752,12 @@ pub fn export_done_to_java(reason: &str) {
         }
         let s = to_jstring_with(env, reason);
         ((**env).CallVoidMethod.unwrap())(env, ctx as jobject, mid, s);
+        if let Some(check) = (**env).ExceptionCheck {
+            if check(env) != 0 {
+                crate::log_error("onExportDone threw on Java side");
+                crate::clear_exception(env);
+            }
+        }
         ((**env).DeleteLocalRef.unwrap())(env, s as jobject);
         ((**env).DeleteLocalRef.unwrap())(env, class);
     }
