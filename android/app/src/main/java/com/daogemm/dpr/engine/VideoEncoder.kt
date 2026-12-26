@@ -239,7 +239,7 @@ class VideoEncoder(
                     val image = runCatching { enc.getInputImage(inIdx) }.getOrNull()
                     if (image != null) {
                         writeFrame(image, yuv, width, height)
-                        yuv.size
+                        yuv.remaining()
                     } else {
                         putContiguous(enc, inIdx, yuv)
                     }

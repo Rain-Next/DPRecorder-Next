@@ -53,8 +53,9 @@ object RamTempStore {
             muxerFdSupported = false
             return false
         }
-        val ok = runCatching {
-            MediaMuxer(probe.fileDescriptor, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4).release()
+        val fd = fileDescriptorOf(probe)
+        val ok = fd != null && runCatching {
+            MediaMuxer(fd, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4).release()
             true
         }.getOrElse {
             Log.w(TAG, "MediaMuxer 不支持 ashmem fd，回退内部缓存", it)
@@ -83,13 +84,28 @@ object RamTempStore {
             Log.w(TAG, "MemoryFile($name, $size) 失败，回退内部缓存", it)
             return null
         }
-        val fd = runCatching { memory.fileDescriptor }.getOrElse {
+        val fd = fileDescriptorOf(memory)
+        if (fd == null) {
             memory.close()
-            Log.w(TAG, "取 MemoryFile fd 失败，回退内部缓存", it)
             return null
         }
         Log.i(TAG, "RAM 临时文件 $name: ${size / (1024 * 1024)}MB (avail=${availMem / (1024 * 1024)}MB)")
         return Handle(File("/dev/ashmem/dpr_$name"), fd, memory)
+    }
+
+    /**
+     * `MemoryFile.getFileDescriptor()` 从 Android 10 起标为 @hide（@UnsupportedAppUsage），
+     * compileSdk 36 里不再暴露给 Kotlin；这里反射取得同一个 fd（不 dup，生命周期随 MemoryFile）。
+     * 目标 sdk 28 + 带 @UnsupportedAppUsage 的 greylist 接口可调用；若设备仍限制，
+     * 返回 null 由调用方回退内部 cacheDir，不影响导出功能。
+     */
+    private fun fileDescriptorOf(memory: MemoryFile): FileDescriptor? = runCatching {
+        val m = MemoryFile::class.java.getDeclaredMethod("getFileDescriptor")
+        m.isAccessible = true
+        m.invoke(memory) as FileDescriptor
+    }.getOrElse {
+        Log.w(TAG, "取 MemoryFile fd 失败（隐藏 API 受限），回退内部缓存", it)
+        null
     }
 
     /** 内部高速缓存目录（非 /sdcard FUSE，不触发媒体扫描）。 */

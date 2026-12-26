@@ -27,9 +27,9 @@ object ExportCapability {
 
     /** 优先挑硬件编码器；找不到支持该尺寸的编码器时返回 null。 */
     fun limits(width: Int, height: Int, mime: String, codecName: String = ""): Limits? {
-        val list = MediaCodecList(MediaCodecList.ALL_REGISTERED_CODECS)
+        val list = MediaCodecList(MediaCodecList.ALL_CODECS)
         val infos = if (codecName.isNotBlank()) {
-            listOfNotNull(runCatching { list.findCodecByName(codecName) }.getOrNull())
+            list.codecInfos.filter { it.name == codecName }
         } else {
             list.codecInfos.filter { it.isEncoder && mime in it.supportedTypes }
         }
