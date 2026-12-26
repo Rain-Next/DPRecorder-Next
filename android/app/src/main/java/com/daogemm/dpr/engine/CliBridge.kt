@@ -241,6 +241,9 @@ object CliBridge {
                     }
                 }
 
+                val capErr = ExportCapability.check(spec.width, spec.height, spec.fps, spec.mime)
+                if (capErr != null) error("导出规格超出设备编码能力：$capErr")
+
                 val task = ExportTask(
                     id = "cli_${System.currentTimeMillis()}_${(Math.random() * 1e6).toInt()}",
                     chart = entry,

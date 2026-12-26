@@ -1,5 +1,7 @@
 package com.daogemm.dpr.ui
 
+import com.daogemm.dpr.engine.ExportCapability
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -38,6 +40,15 @@ fun ExportSpecDialog(
     var error by remember { mutableStateOf("") }
     // 输入过程中实时预览最终规格；留空走默认值也能立刻从这行看出来。
     val preview = RenderConfigData.parseExportFormat(resText, fpsText)
+    // 按设备真实编码器能力挡住必崩组合（MediaCodecList 查询较重，按规格缓存）。
+    val spec = remember(preview) {
+        preview?.let { RenderConfigData.exportSpec(it.width, it.height, it.fps) }
+    }
+    val capabilityWarning = remember(spec) {
+        spec?.let {
+            com.daogemm.dpr.engine.ExportCapability.check(it.width, it.height, it.fps, it.mime)
+        }
+    }
 
     fun confirm() {
         val r = resText.trim()
@@ -61,6 +72,10 @@ fun ExportSpecDialog(
         val format = RenderConfigData.parseExportFormat(r, f)
         if (format == null) {
             error = "参数不合法，请检查分辨率与帧率"
+            return
+        }
+        if (capabilityWarning != null) {
+            error = capabilityWarning
             return
         }
         error = ""
@@ -121,6 +136,21 @@ fun ExportSpecDialog(
         Spacer(Modifier.height(6.dp))
         if (error.isNotEmpty()) {
             Text(error, color = Phi.Error, fontSize = 12.sp)
+            if (capabilityWarning != null && spec != null) {
+                val suggest = ExportCapability.suggestFps(spec.width, spec.height, spec.fps, spec.mime)
+                if (suggest < spec.fps) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "一键降到 $suggest FPS",
+                        color = Phi.Accent,
+                        fontSize = 12.sp,
+                        modifier = Modifier.clickable {
+                            fpsText = suggest.toString()
+                            error = ""
+                        },
+                    )
+                }
+            }
         } else if (preview != null) {
             Text(
                 "将导出：${preview.resolution} · ${preview.fps} FPS",

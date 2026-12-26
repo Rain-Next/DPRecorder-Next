@@ -1,10 +1,15 @@
 package com.daogemm.dpr
 
+import android.content.Context
+import android.content.Intent
 import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.net.Uri
 import android.os.Bundle
+import android.os.PowerManager
+import android.provider.Settings
 import android.util.Log
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -104,6 +109,26 @@ class MainActivity : ComponentActivity(), SensorEventListener {
 
         // 6) 冷启动就是「用 DPR 打开某个谱面」的情形
         incoming = intentUri(intent)
+
+        // 7) 首次启动申请电池优化无限制：离屏导出可能持续几十分钟，
+        //    被 Doze 冻结会让前台服务停顿、CPU 降频，进而导致丢帧与导出失败。
+        requestBatteryOptimizationOnce()
+    }
+
+    /** 只弹一次系统白名单申请；用户拒绝也不重复打扰，可在系统设置里手动改。 */
+    private fun requestBatteryOptimizationOnce() {
+        val prefs = getSharedPreferences("dpr_runtime", Context.MODE_PRIVATE)
+        if (prefs.getBoolean("battery_optimization_asked", false)) return
+        prefs.edit().putBoolean("battery_optimization_asked", true).apply()
+        val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+        if (pm?.isIgnoringBatteryOptimizations(packageName) == true) return
+        runCatching {
+            startActivity(
+                Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                    data = Uri.parse("package:$packageName")
+                },
+            )
+        }.onFailure { Log.w(TAG, "申请忽略电池优化失败：${it.message}") }
     }
 
     /** 应用已经在运行时又被送进来一个文件（分享 / 再次「打开方式」）。 */
@@ -213,9 +238,10 @@ class MainActivity : ComponentActivity(), SensorEventListener {
 
     /**
      * 引擎每渲好一帧就调这里。**方法名与签名不能改**：
-     * Rust 侧按 `onExportFrame([BII)V` 查方法（见 `DPS/dps-android/src/export.rs`）。
+     * Rust 侧按 `onExportFrame(Ljava/nio/ByteBuffer;II)V` 查方法
+     * （见 `DPS/dps-android/src/export.rs`），用 DirectByteBuffer 零拷贝传入 NV12。
      */
-    fun onExportFrame(yuv: ByteArray, frame: Int, total: Int) = EngineHost.onExportFrame(yuv, frame, total)
+    fun onExportFrame(yuv: java.nio.ByteBuffer, frame: Int, total: Int) = EngineHost.onExportFrame(yuv, frame, total)
 
     /**
      * 导出结束（正常完成 / 出错 / 取消）。`reason` 为空串表示正常完成。
@@ -233,7 +259,8 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         width: Int, height: Int, fps: Int, durationSec: Float,
         output: java.io.File, mime: String, quality: Int,
         codecName: String = "", sfxWav: String = "",
-    ) = EngineHost.beginExport(width, height, fps, durationSec, output, mime, quality, codecName, sfxWav)
+        outputFd: java.io.FileDescriptor? = null,
+    ) = EngineHost.beginExport(width, height, fps, durationSec, output, mime, quality, codecName, sfxWav, outputFd)
 
     /** 由 UI 层调用：取消导出。 */
     fun abortExport() = EngineHost.abortExport()

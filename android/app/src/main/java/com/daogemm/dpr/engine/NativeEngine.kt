@@ -225,7 +225,7 @@ object NativeEngine {
 
     /**
      * 开始离线视频导出。谱面须已加载；引擎会以 autoplay 逐帧渲染，
-     * 每帧通过 `onExportFrame(byte[], int, int)` 回调送到 [VideoEncoder]。
+     * 每帧通过 `onExportFrame(ByteBuffer, int, int)` 回调送到 [VideoEncoder]。
      *
      * @param width   输出宽（偶数，360P~4K）
      * @param height  输出高（偶数）

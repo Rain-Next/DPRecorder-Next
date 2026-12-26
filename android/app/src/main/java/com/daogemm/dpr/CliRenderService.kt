@@ -66,7 +66,7 @@ class CliRenderService : Service() {
 
     fun onEngineMessage(json: String) = EngineHost.onEngineMessage(json)
 
-    fun onExportFrame(yuv: ByteArray, frame: Int, total: Int) = EngineHost.onExportFrame(yuv, frame, total)
+    fun onExportFrame(yuv: java.nio.ByteBuffer, frame: Int, total: Int) = EngineHost.onExportFrame(yuv, frame, total)
 
     fun onExportDone(reason: String) = EngineHost.onExportDone(reason)
 

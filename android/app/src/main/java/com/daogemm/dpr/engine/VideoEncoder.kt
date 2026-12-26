@@ -28,6 +28,8 @@ class VideoEncoder(
     private val quality: Int = 28,
     /** 设置页里手动指定的编码器名称；留空则按 mime 自动选择。 */
     private val codecName: String = "",
+    /** RAM 后端的 MemoryFile fd；非空时 MediaMuxer 直接往内存写，不走文件路径。 */
+    private val outputFd: java.io.FileDescriptor? = null,
 ) {
     companion object {
         private const val TAG = "VideoEncoder"
@@ -45,8 +47,6 @@ class VideoEncoder(
     private var frameCount = 0L
     private var outputFrames = 0L
     private var droppedFrames = 0L
-    /** 连续 PTS（微秒）：丢帧时不推进，后一帧补上空缺，成片不留时间空洞（R11）。 */
-    private var nextPtsUs = 0L
 
     /** 本次导出因编码器超时丢弃的帧数（供界面提示）。 */
     val dropped: Long get() = droppedFrames
@@ -75,7 +75,11 @@ class VideoEncoder(
         val (codec, format) = openEncoder()
         encoder = codec
         output.parentFile?.mkdirs()
-        muxer = MediaMuxer(output.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+        muxer = if (outputFd != null) {
+            MediaMuxer(outputFd, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+        } else {
+            MediaMuxer(output.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+        }
         Log.i(
             TAG,
             "encoder started: ${width}x$height @${fps}fps mime=$usedMime color=$colorFormat -> ${output.absolutePath}",
@@ -141,12 +145,16 @@ class VideoEncoder(
         )
     }
 
-    /** 这台编码器支持的 YUV420 布局里挑一个：Flexible → 半平面 → 平面。 */
+    /** 这台编码器支持的 YUV420 布局里挑一个：半平面 → Flexible → 平面。
+     *
+     * 优先半平面 NV12：源帧本身就是这个布局，可一次整块灌进输入缓冲；
+     * Flexible 多数设备要走 `getInputImage` 逐行拷，平面还会触发 NV12→I420 转换。
+     */
     private fun pickColorFormat(codec: MediaCodec, mime: String): Int? = runCatching {
         val supported = codec.codecInfo.getCapabilitiesForType(mime).colorFormats.toSet()
         listOf(
-            MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible,
             MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420SemiPlanar,
+            MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible,
             MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Planar,
         ).firstOrNull { it in supported }
     }.onFailure { Log.w(TAG, "读 $mime 的编码能力失败", it) }.getOrNull()
@@ -180,6 +188,8 @@ class VideoEncoder(
     /**
      * 喂一帧 NV12 数据（`width * height * 3 / 2` 字节）：
      * Y 平面在前（`w*h`，行序自上而下），后面是交错的 UV（`w*h/2`，每行 `U,V,U,V...`）。
+     * [yuv] 是 Rust 侧 DirectByteBuffer，零拷贝指向转换 worker 的 NV12 缓冲，
+     * 本方法返回前必须把内容写完（不能保存引用）。
      *
      * [frameIndex] 是 0-based 帧号，PTS = `frameIndex / fps`。
      *
@@ -187,9 +197,9 @@ class VideoEncoder(
      * 以前 `dequeueInputBuffer` 返回 -1 就直接 return false 把这一帧扔掉，PTS 又是按帧号算的，
      * 结果「掉帧 = 视频比音乐短」，导出越忙音画越不同步。
      */
-    fun feedFrame(yuv: ByteArray, frameIndex: Int): Boolean {
+    fun feedFrame(yuv: ByteBuffer, frameIndex: Int): Boolean {
         val enc = encoder ?: return false
-        val ptsUs = nextPtsUs
+        val ptsUs = frameIndex.toLong() * 1_000_000L / fps
 
         // dequeueInputBuffer 的参数是**微秒**，10_000 = 10ms（不是 10 秒）。
         // 用单调时钟计真实耗时，把 drainEncoder 的耗时也算进 3s 上限，避免循环计数偏差。
@@ -205,7 +215,6 @@ class VideoEncoder(
                 return false
             }
         }
-        nextPtsUs += 1_000_000L / fps
 
         // **必须**按协商出来的颜色格式写：以前一律假设是 Flexible，遇到只吃半平面 / 平面的
         // 编码器（MPEG4 常见）连 configure 都过不去；就算配上了，连续灌错布局也会得到
@@ -309,7 +318,9 @@ class VideoEncoder(
      * 异常穿出去 ART 直接 SIGABRT。行数/字节数都按 capacity 截断，越界最多少写一行，
      * 绝不抛异常。
      */
-    private fun writeFrame(image: Image, nv12: ByteArray, width: Int, height: Int) {
+    private fun writeFrame(image: Image, nv12: ByteBuffer, width: Int, height: Int) {
+        val src = nv12.duplicate().apply { position(0) }
+        val srcLen = src.limit()
         val planes = image.planes
         val yPlane = planes[0]
         val uPlane = planes[1]
@@ -353,18 +364,18 @@ class VideoEncoder(
             uvRows == uvH && semiPlanar && sharedUv && uPlane.rowStride == width &&
             yPlane.buffer !== uPlane.buffer
         ) {
-            putWhole(yPlane, nv12, 0, ySize)
-            putWhole(uPlane, nv12, ySize, nv12.size - ySize)
+            putWhole(yPlane, src, 0, ySize)
+            putWhole(uPlane, src, ySize, srcLen - ySize)
             return
         }
 
         // ── Y ──
-        writeRows(yPlane, 0, yRows, nv12, 0, width, yBytes)
+        writeRows(yPlane, 0, yRows, src, 0, width, yBytes)
 
         // ── U / V ──
         if (semiPlanar) {
             // 半平面：源行本身就是 `U,V,U,V…`，整行搬进 U 平面即可。
-            writeRows(uPlane, 0, uvRows, nv12, ySize, width, width)
+            writeRows(uPlane, 0, uvRows, src, ySize, width, width)
 
             // V 与 U 共享内存（V = U+1）时，写 U 已顺带把 V 写好；
             // 若 U/V 是各自独立分配的 buffer，必须按 pixelStride=2 把每行的奇数位
@@ -373,16 +384,16 @@ class VideoEncoder(
                 if (vPlaneBuf?.size != width * uvH) vPlaneBuf = ByteArray(width * uvH)
                 val vArea = vPlaneBuf!!
                 for (row in 0 until uvRows) {
-                    val src = ySize + row * width
+                    val base = ySize + row * width
                     val dst = row * width
                     for (c in 0 until uvW) {
-                        val s = src + c * 2 + 1
-                        if (s >= nv12.size) break
+                        val s = base + c * 2 + 1
+                        if (s >= srcLen) break
                         // 偶数位放 V 采样，奇数位是 pixelStride=2 的填充（保持 0）。
-                        vArea[dst + c * 2] = nv12[s]
+                        vArea[dst + c * 2] = src.get(s)
                     }
                 }
-                writeRows(vPlane, 0, uvRows, vArea, 0, width, width)
+                writeRows(vPlane, 0, uvRows, ByteBuffer.wrap(vArea), 0, width, width)
             }
         } else {
             // 平面：先把交错的 UV 拆成两块连续平面，再整块搬。
@@ -392,17 +403,25 @@ class VideoEncoder(
             }
             val uArea = uPlaneBuf!!
             val vArea = vPlaneBuf!!
-            var src = ySize
+            var pos = ySize
             for (i in 0 until uvSize) {
-                if (src + 1 >= nv12.size) break
-                uArea[i] = nv12[src]
-                vArea[i] = nv12[src + 1]
-                src += 2
+                if (pos + 1 >= srcLen) break
+                uArea[i] = src.get(pos)
+                vArea[i] = src.get(pos + 1)
+                pos += 2
             }
-            writeRows(uPlane, 0, uvRows, uArea, 0, uvW, uvW)
-            writeRows(vPlane, 0, uvRows, vArea, 0, uvW, uvW)
+            writeRows(uPlane, 0, uvRows, ByteBuffer.wrap(uArea), 0, uvW, uvW)
+            writeRows(vPlane, 0, uvRows, ByteBuffer.wrap(vArea), 0, uvW, uvW)
         }
         // 输入 Image 由编码器持有，按 CTS（EncodeDecodeTest）的做法不 close。
+    }
+
+    /** 取 [src] 的只读切片 [offset, offset+len)，不改变 [src] 的 position。 */
+    private fun sliceOf(src: ByteBuffer, offset: Int, len: Int): ByteBuffer {
+        val dup = src.duplicate()
+        dup.position(offset)
+        dup.limit(offset + len)
+        return dup
     }
 
     /**
@@ -417,7 +436,7 @@ class VideoEncoder(
         plane: Image.Plane,
         firstRow: Int,
         rows: Int,
-        src: ByteArray,
+        src: ByteBuffer,
         srcOffset: Int,
         srcRowStride: Int,
         rowBytes: Int,
@@ -430,11 +449,11 @@ class VideoEncoder(
             val dst = (firstRow + row) * dstRowStride
             if (dst >= cap) return
             val srcPos = srcOffset + row * srcRowStride
-            if (srcPos >= src.size) return
-            val n = minOf(rowBytes, cap - dst, src.size - srcPos)
+            if (srcPos >= src.limit()) return
+            val n = minOf(rowBytes, cap - dst, src.limit() - srcPos)
             if (n <= 0) continue
             buf.position(dst)
-            buf.put(src, srcPos, n)
+            buf.put(sliceOf(src, srcPos, n))
         }
     }
 
@@ -444,21 +463,21 @@ class VideoEncoder(
      * 只在「平面就是紧凑切片」时才可用（见 [writeFrame] 的快路径）；
      * limit 那个少一个字节的坑照样要处理，所以先 limit 放开到 capacity 再算长度。
      */
-    private fun putWhole(plane: Image.Plane, src: ByteArray, srcOffset: Int, len: Int) {
+    private fun putWhole(plane: Image.Plane, src: ByteBuffer, srcOffset: Int, len: Int) {
         val buf = plane.buffer
         val cap = buf.capacity()
         if (buf.limit() < cap) runCatching { buf.limit(cap) }
-        val n = minOf(len, cap, src.size - srcOffset)
+        val n = minOf(len, cap, src.limit() - srcOffset)
         if (n <= 0) return
         buf.position(0)
-        buf.put(src, srcOffset, n)
+        buf.put(sliceOf(src, srcOffset, n))
     }
 
     /** 兜底整块灌入时，按协商后的真实颜色格式准备字节布局。 */
-    private fun fallbackBytes(yuv: ByteArray): ByteArray =
+    private fun fallbackBytes(yuv: ByteBuffer): ByteBuffer =
         if (colorFormat == MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Planar ||
             (colorFormat == MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible && flexibleFallbackPlanar)
-        ) toI420(yuv) else yuv
+        ) ByteBuffer.wrap(toI420(yuv)) else yuv
 
     /**
      * 探测半平面下 U/V 是否共享同一段底层内存（V 起点 = U + 1）。
@@ -483,11 +502,15 @@ class VideoEncoder(
     }
 
     /** 整块连续字节写进输入缓冲，返回实际写入的字节数（缓冲比帧小时会被截断）。 */
-    private fun putContiguous(enc: MediaCodec, index: Int, bytes: ByteArray): Int {
+    private fun putContiguous(enc: MediaCodec, index: Int, bytes: ByteBuffer): Int {
         val buf = enc.getInputBuffer(index) ?: return 0
         buf.clear()
-        val n = minOf(bytes.size, buf.capacity())
-        buf.put(bytes, 0, n)
+        val src = bytes.duplicate()
+        val n = minOf(src.remaining(), buf.capacity())
+        if (n > 0) {
+            src.limit(n)
+            buf.put(src)
+        }
         return n
     }
 
@@ -497,23 +520,24 @@ class VideoEncoder(
      * 只有「编码器只支持 `COLOR_FormatYUV420Planar`」时才走这条路（少见，老 MPEG4 编码器）。
      * 中间缓冲复用，避免每帧分配 1080p 的 3MB。
      */
-    private fun toI420(nv12: ByteArray): ByteArray {
+    private fun toI420(nv12: ByteBuffer): ByteArray {
         val ySize = width * height
         val uvSize = (width / 2) * (height / 2)
-        val out = i420Buf?.takeIf { it.size == nv12.size } ?: ByteArray(nv12.size).also { i420Buf = it }
-        nv12.copyInto(out, 0, 0, ySize)
-        var src = ySize
+        val src = nv12.duplicate().apply { position(0) }
+        val out = i420Buf?.takeIf { it.size == src.remaining() }
+            ?: ByteArray(src.remaining()).also { i420Buf = it }
+        src.get(out, 0, ySize)
         var dst = ySize
         val uEnd = ySize + uvSize
         while (dst < uEnd) {
-            out[dst++] = nv12[src]
-            src += 2
+            out[dst++] = src.get()
+            src.get()
         }
-        src = ySize + 1
+        src.position(ySize + 1)
         val vEnd = ySize + uvSize * 2
         while (dst < vEnd) {
-            out[dst++] = nv12[src]
-            src += 2
+            out[dst++] = src.get()
+            src.get()
         }
         return out
     }

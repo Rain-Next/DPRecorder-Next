@@ -12,6 +12,7 @@ import kotlinx.coroutines.launch
 import org.json.JSONObject
 import quad_native.QuadNative
 import java.io.File
+import java.nio.ByteBuffer
 
 /** 引擎导出宿主：MainActivity 与 CliRenderService 共用同一套实现。 */
 interface ExportHost {
@@ -19,6 +20,7 @@ interface ExportHost {
         width: Int, height: Int, fps: Int, durationSec: Float,
         output: File, mime: String, quality: Int,
         codecName: String = "", sfxWav: String = "",
+        outputFd: java.io.FileDescriptor? = null,
     )
 
     fun abortExport()
@@ -137,8 +139,9 @@ object EngineHost : ExportHost {
         width: Int, height: Int, fps: Int, durationSec: Float,
         output: File, mime: String, quality: Int,
         codecName: String, sfxWav: String,
+        outputFd: java.io.FileDescriptor?,
     ) {
-        val enc = VideoEncoder(width, height, fps, output, mime, quality, codecName)
+        val enc = VideoEncoder(width, height, fps, output, mime, quality, codecName, outputFd)
         enc.start()
         encoder = enc
         NativeEngine.startExport(width, height, fps.toFloat(), durationSec, sfxWav)
@@ -157,8 +160,8 @@ object EngineHost : ExportHost {
         EngineEvents.emit(json)
     }
 
-    /** 由宿主对象的 `onExportFrame([BII)V` 转发。 */
-    fun onExportFrame(yuv: ByteArray, frame: Int, total: Int) {
+    /** 由宿主对象的 `onExportFrame(Ljava/nio/ByteBuffer;II)V` 转发。 */
+    fun onExportFrame(yuv: ByteBuffer, frame: Int, total: Int) {
         encoder?.feedFrame(yuv, frame)
     }
 

@@ -68,6 +68,10 @@ data class ExportTask(
     var warning: String = "",
     /** 渲染 → 音频 → 打击音效开关；false 时不合成、不混入按键音轨。 */
     var enableHitSound: Boolean = true,
+    /** RAM 后端的无声临时视频句柄（仅进程内有效，不持久化）。 */
+    var ramVideo: RamTempStore.Handle? = null,
+    /** RAM 后端的混音结果句柄（仅进程内有效，不持久化）。 */
+    var ramFinal: RamTempStore.Handle? = null,
 )
 
 /**
@@ -88,9 +92,12 @@ class ExportQueue(private val host: ExportHost, private val context: Context) {
      */
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
-    /** 临时文件目录：编码器写这里，混完音再拷进相册。 */
+    /**
+     * 临时文件目录：优先由 [RamTempStore] 分配内存文件；装不下时回退到这里。
+     * 用内部 cacheDir 而不是 getExternalFilesDir，绕开 /sdcard 的 FUSE 与媒体扫描。
+     */
     val exportDir: java.io.File
-        get() = java.io.File(context.getExternalFilesDir(null) ?: context.filesDir, "export")
+        get() = RamTempStore.cacheDir(context)
 
     /** 通知节流：上次推给通知栏的帧号与总帧数。 */
     private var lastNotifiedFrame = -1
@@ -310,7 +317,12 @@ class ExportQueue(private val host: ExportHost, private val context: Context) {
         // 先写临时文件，不直接写相册：画面编完之后还要把声音混进去，
         // 最终成品才落到 /sdcard/DPRecorder/out（失败/取消也不会留半截垃圾）。
         val dir = exportDir.apply { mkdirs() }
-        val video = java.io.File(dir, "${task.id}.mp4")
+        // 中间无声视频优先放 RAM（MemoryFile/ashmem）；码率或时长超出安全预算时
+        // 自动回退内部 cacheDir，避免反过来把整机挤进低内存。
+        val videoRam = RamTempStore.allocate(
+            "${task.id}.mp4", estimateVideoBytes(task.spec, durationSec), context,
+        )
+        val video = videoRam?.file ?: java.io.File(dir, "${task.id}.mp4")
         // 打击音轨由引擎在开渲前按谱面音头离线合成（见 `Cmd::Export`）；
         // 「打击音效」关掉时传空串，引擎不合成 wav，收尾也不混按键音。
         val sfxPath = if (task.enableHitSound) java.io.File(dir, "${task.id}.sfx.wav").absolutePath else ""
@@ -321,6 +333,8 @@ class ExportQueue(private val host: ExportHost, private val context: Context) {
             durationSec = durationSec.toDouble(),
             audioOffsetSec = offsetSec.toDouble(),
             muxing = false,
+            ramVideo = videoRam,
+            ramFinal = null,
         )
         activeId = id
         fpsWindowStartMs = SystemClock.elapsedRealtime()
@@ -338,10 +352,12 @@ class ExportQueue(private val host: ExportHost, private val context: Context) {
         runCatching {
             host.beginExport(
                 task.spec.width, task.spec.height, task.spec.fps, durationSec, video,
-                task.spec.mime, task.spec.quality, codecName, sfxPath,
+                task.spec.mime, task.spec.quality, codecName, sfxPath, videoRam?.fd,
             )
         }.onFailure { err ->
             Log.e("ExportQueue", "beginExport failed", err)
+            videoRam?.close()
+            tasks[i] = tasks[i].copy(ramVideo = null)
             activeId = null
             fail(id, "编码器启动失败：${err.message ?: err.javaClass.simpleName}")
             save()
@@ -471,11 +487,16 @@ class ExportQueue(private val host: ExportHost, private val context: Context) {
         // 混音时画面已编完，不再和渲染抢大核：把编解码/重采样放 Compute，
         // 后面的整文件拷贝再切回小核 IO（绑核失败自动降级）。
         NativeEngine.pinCurrentThread(NativeEngine.SchedRole.COMPUTE)
+        val videoRam = task.ramVideo
         val video = task.tempVideo.takeIf { it.isNotBlank() }?.let { java.io.File(it) }
-        if (video == null || !video.isFile || video.length() == 0L) {
+        if (videoRam == null && (video == null || !video.isFile || video.length() == 0L)) {
             return OutputResult(null, "视频临时文件不见了")
         }
-        val finalFile = java.io.File(video.parentFile, "${task.id}.final.mp4")
+        // 混音结果也优先放 RAM；装不下则回退内部 cacheDir。
+        val finalRam = RamTempStore.allocate(
+            "${task.id}.final.mp4", estimateVideoBytes(task.spec, task.durationSec.toFloat()), context,
+        )
+        val finalFile = finalRam?.file ?: java.io.File(exportDir, "${task.id}.final.mp4")
         val music = task.chart.musicPath?.let { java.io.File(it) }
         // 引擎离线合成的打击音轨（`Cmd::Export` 写的 wav）；缺失就当没有按键音。
         val sfx = task.tempSfx.takeIf { it.isNotBlank() }?.let { java.io.File(it) }?.takeIf { it.isFile && it.length() > 44 }
@@ -487,53 +508,66 @@ class ExportQueue(private val host: ExportHost, private val context: Context) {
         Log.i(
             "ExportQueue",
             "finish: offset=${task.audioOffsetSec}s dur=${task.durationSec}s vol=$volume " +
-                "music=${music?.absolutePath}(${music?.length()}) sfx=${sfx?.absolutePath}(${sfx?.length()})",
+                "music=${music?.absolutePath}(${music?.length()}) sfx=${sfx?.absolutePath}(${sfx?.length()}) " +
+                "ramVideo=${videoRam != null} ramFinal=${finalRam != null}",
         )
-        var warning = ""
-        val err = AudioMux.mux(
-            context = context,
-            video = video,
-            music = music,
-            sfx = sfx,
-            // 视频第 0 秒 = 音乐文件的第 `audioOffsetSec` 秒（引擎 `res.time = tm.now() - offset`）。
-            startSec = task.audioOffsetSec,
-            durationSec = task.durationSec,
-            volume = volume,
-            out = finalFile,
-            onWarning = { warning = it },
-        )
-        if (err != null) {
-            cleanupTemp(task)
-            return OutputResult(null, err, warning)
-        }
-        // 成片与所有工具产物一样落到 /sdcard/DPRecorder/out（CLI 指定 --output 时按指定路径），
-        // 再扫进媒体库供相册/文件管理器打开。
-        val outFile = runCatching {
-            if (task.cliOutputPath.isNotBlank()) resolveCliOutput(task)
-            else DprPaths.uniqueFile(formatFileName(task), "mp4")
-        }.getOrNull()
-        if (outFile == null) {
-            finalFile.delete()
-            cleanupTemp(task)
-            return OutputResult(null, "无法创建输出文件（${task.cliOutputPath.ifBlank { DprPaths.DISPLAY_OUT }}），请授予所有文件访问权限")
-        }
-        NativeEngine.pinCurrentThread(NativeEngine.SchedRole.IO)
-        val uri = runCatching {
-            finalFile.inputStream().buffered().use { input ->
-                outFile.outputStream().buffered().use { output -> input.copyTo(output) }
+        try {
+            var warning = ""
+            val err = AudioMux.mux(
+                context = context,
+                video = video ?: java.io.File(task.tempVideo),
+                music = music,
+                sfx = sfx,
+                // 视频第 0 秒 = 音乐文件的第 `audioOffsetSec` 秒（引擎 `res.time = tm.now() - offset`）。
+                startSec = task.audioOffsetSec,
+                durationSec = task.durationSec,
+                volume = volume,
+                out = finalFile,
+                onWarning = { warning = it },
+                videoFd = videoRam?.fd,
+                outFd = finalRam?.fd,
+            )
+            if (err != null) {
+                cleanupTemp(task)
+                return OutputResult(null, err, warning)
             }
-            DprPaths.scan(context, outFile, "video/mp4") ?: Uri.fromFile(outFile)
-        }.getOrNull()
-        if (uri == null) {
-            runCatching { outFile.delete() }
-            finalFile.delete()
+            // 成片与所有工具产物一样落到 /sdcard/DPRecorder/out（CLI 指定 --output 时按指定路径），
+            // 再扫进媒体库供相册/文件管理器打开。
+            val outFile = runCatching {
+                if (task.cliOutputPath.isNotBlank()) resolveCliOutput(task)
+                else DprPaths.uniqueFile(formatFileName(task), "mp4")
+            }.getOrNull()
+            if (outFile == null) {
+                cleanupTemp(task)
+                return OutputResult(null, "无法创建输出文件（${task.cliOutputPath.ifBlank { DprPaths.DISPLAY_OUT }}），请授予所有文件访问权限")
+            }
+            NativeEngine.pinCurrentThread(NativeEngine.SchedRole.IO)
+            val uri = runCatching {
+                if (finalRam != null) {
+                    // RAM 后端没有可读路径：dup 一份 fd 做流式拷贝，不影响原 MemoryFile。
+                    android.os.ParcelFileDescriptor.dup(finalRam.fd).use { pfd ->
+                        java.io.FileInputStream(pfd.fileDescriptor).buffered().use { input ->
+                            outFile.outputStream().buffered().use { output -> input.copyTo(output) }
+                        }
+                    }
+                } else {
+                    finalFile.inputStream().buffered().use { input ->
+                        outFile.outputStream().buffered().use { output -> input.copyTo(output) }
+                    }
+                }
+                DprPaths.scan(context, outFile, "video/mp4") ?: Uri.fromFile(outFile)
+            }.getOrNull()
+            if (uri == null) {
+                runCatching { outFile.delete() }
+                cleanupTemp(task)
+                return OutputResult(null, "写入 ${DprPaths.DISPLAY_OUT} 失败")
+            }
             cleanupTemp(task)
-            return OutputResult(null, "写入 ${DprPaths.DISPLAY_OUT} 失败")
+            return OutputResult(uri, null, warning)
+        } finally {
+            // 无论成功、失败还是取消，RAM 句柄都必须释放，否则 ashmem 会一直占着内存。
+            finalRam?.close()
         }
-        finalFile.delete()
-        video.delete()
-        if (task.tempSfx.isNotBlank()) runCatching { java.io.File(task.tempSfx).delete() }
-        return OutputResult(uri, null, warning)
     }
 
     /**
@@ -628,12 +662,34 @@ class ExportQueue(private val host: ExportHost, private val context: Context) {
     }
 
     private fun cleanupTemp(task: ExportTask) {
-        if (task.tempVideo.isNotBlank()) {
+        // RAM 句柄直接 close 释放 ashmem；占位路径 /dev/ashmem/... 不能当普通文件删。
+        task.ramVideo?.close()
+        task.ramFinal?.close()
+        val i = tasks.indexOfFirst { it.id == task.id }
+        if (i >= 0 && (tasks[i].ramVideo != null || tasks[i].ramFinal != null)) {
+            tasks[i] = tasks[i].copy(ramVideo = null, ramFinal = null)
+        }
+        if (task.tempVideo.isNotBlank() && !task.tempVideo.startsWith("/dev/ashmem/")) {
             runCatching { java.io.File(task.tempVideo).delete() }
         }
         exportDir.listFiles()?.forEach { f ->
             if (f.name.startsWith("${task.id}.")) runCatching { f.delete() }
         }
+    }
+
+    /** 与 VideoEncoder.buildFormat 的码率公式保持一致，估算 RAM 临时文件需要多大。 */
+    private fun estimateVideoBytes(spec: ExportSpec, durationSec: Float): Long {
+        val q = when (spec.quality) {
+            in 0..25 -> 1.5f
+            in 26..30 -> 1.0f
+            in 31..37 -> 0.65f
+            else -> 0.45f
+        }
+        val codecFactor = if (spec.mime == android.media.MediaFormat.MIMETYPE_VIDEO_HEVC) 0.6f else 1f
+        val bitrate = (spec.width.toDouble() * spec.height * spec.fps / 8.0 * q * codecFactor)
+            .coerceAtLeast(1_000_000.0)
+        // 留 30% 给实际码率波动（视频编码的实际码率可能高于设定值）。
+        return (durationSec.toDouble() * bitrate / 8.0 * 1.3).toLong()
     }
 
     private data class OutputResult(val uri: Uri?, val error: String?, val warning: String = "")
@@ -807,7 +863,9 @@ class ExportQueue(private val host: ExportHost, private val context: Context) {
                     deleteOutputUri(partial)
                     // 编码器的临时文件也别留着（重启时视频必然是废的）
                     val temp = o.optString("tempVideo")
-                    if (temp.isNotBlank()) runCatching { java.io.File(temp).delete() }
+                    if (temp.isNotBlank() && !temp.startsWith("/dev/ashmem/")) {
+                        runCatching { java.io.File(temp).delete() }
+                    }
                     ExportStatus.FAILED
                 } else status
                 tasks.add(

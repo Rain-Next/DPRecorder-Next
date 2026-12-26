@@ -16,6 +16,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <!-- Android 13+ 的通知授权。targetSdk 28 下系统会直接放行，声明着以备将来。 -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- 首次启动申请「电池优化无限制」，避免长时间离屏渲染/编码被 Doze 冻结或回收。 -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <!-- 引擎是 macroquad / OpenGL ES 3.0 渲染的。 -->
     <uses-feature android:glEsVersion="0x00030000" android:required="true" />

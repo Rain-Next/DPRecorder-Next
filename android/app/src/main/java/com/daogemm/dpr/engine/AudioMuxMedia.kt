@@ -65,6 +65,8 @@ object AudioMuxMedia {
         durationSec: Double,
         volume: Float,
         out: File,
+        videoFd: java.io.FileDescriptor? = null,
+        outFd: java.io.FileDescriptor? = null,
     ): String? = runCatching {
         val t0 = SystemClock.elapsedRealtime()
         val totalFrames = max(1, (durationSec * RATE).roundToInt())
@@ -79,7 +81,7 @@ object AudioMuxMedia {
             AudioStream(it, 0L, 0, limitUs, 1f)
         }
         try {
-            muxVideoAndAudio(video, musicStream, sfxStream, totalFrames, out)
+            muxVideoAndAudio(video, musicStream, sfxStream, totalFrames, out, videoFd, outFd)
         } finally {
             runCatching { musicStream?.close() }
             runCatching { sfxStream?.close() }
@@ -345,13 +347,20 @@ object AudioMuxMedia {
         sfx: AudioStream?,
         totalFrames: Int,
         out: File,
+        videoFd: java.io.FileDescriptor? = null,
+        outFd: java.io.FileDescriptor? = null,
     ) {
-        val muxer = MediaMuxer(out.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+        val muxer = if (outFd != null) {
+            MediaMuxer(outFd, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+        } else {
+            MediaMuxer(out.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+        }
         val vExtractor = MediaExtractor()
         var enc: MediaCodec? = null
         var muxerStarted = false
         try {
-            vExtractor.setDataSource(video.absolutePath)
+            if (videoFd != null) vExtractor.setDataSource(videoFd)
+            else vExtractor.setDataSource(video.absolutePath)
             var vTrack = -1
             var vSrcTrack = -1
             var vMaxBuf = 2_000_000

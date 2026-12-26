@@ -45,12 +45,15 @@ object AudioMux {
         out: File,
         sfx: File? = null,
         onWarning: ((String) -> Unit)? = null,
+        videoFd: java.io.FileDescriptor? = null,
+        outFd: java.io.FileDescriptor? = null,
     ): String? {
-        if (!video.isFile || video.length() == 0L) return "视频文件是空的"
+        if (videoFd == null && (!video.isFile || video.length() == 0L)) return "视频文件是空的"
         val musicFile = music?.takeIf { it.isFile }
         val sfxFile = sfx?.takeIf { it.isFile && it.length() > 44 }
         // 两样都没有：直接把无声视频搬过去，不要因为「没声音」让整条导出白跑。
-        if (musicFile == null && sfxFile == null) {
+        // RAM 后端（videoFd/outFd 非空）不能用路径读写，交给 MediaMuxer 走 fd 纯视频复制。
+        if (musicFile == null && sfxFile == null && videoFd == null && outFd == null) {
             val msg = "谱面没有可用音轨，输出为无声视频"
             Log.w(TAG, "$msg（music=${music?.absolutePath}, sfx=${sfx?.absolutePath}）")
             onWarning?.invoke(msg)
@@ -67,7 +70,7 @@ object AudioMux {
         var last = ""
         for ((index, pair) in order.withIndex()) {
             val (m, s) = pair
-            val err = AudioMuxMedia.mux(video, m, s, startSec, durationSec, volume, out)
+            val err = AudioMuxMedia.mux(video, m, s, startSec, durationSec, volume, out, videoFd, outFd)
             if (err == null) {
                 Log.i(TAG, "mux ok: music=${m?.name ?: "-"} sfx=${s?.name ?: "-"}")
                 if (index > 0) {

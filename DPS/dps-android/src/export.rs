@@ -48,7 +48,6 @@ struct ReadyFrame {
 /// 有序交付队列 + NV12 缓冲池。
 struct OrderedFrames {
     frames: BTreeMap<u32, ReadyFrame>,
-    next_seq: u32,
     yuv_pool: Vec<Vec<u8>>,
     /// 已在队列里等待编码的 NV12 帧总字节数，用于给高分辨率/高帧率导出设内存硬上限。
     ready_bytes: usize,
@@ -66,7 +65,11 @@ pub struct ExportState {
     pub target: RenderTarget,
     /// 当前帧的 RGBA 读回缓冲（`width * height * 4` 字节）。
     rgba_buf: Vec<u8>,
-    /// 投递转换任务的通道（有界，满时阻塞形成背压）。
+    /// 丢帧时留用的空闲 RGBA 缓冲，避免反复分配几十 MB。
+    idle_rgba: Option<Vec<u8>>,
+    /// 因编码/转换跟不上而主动丢弃的帧数。
+    dropped: Arc<AtomicU64>,
+    /// 投递转换任务的通道（有界，满时丢帧而不阻塞渲染线程）。
     job_tx: Option<mpsc::SyncSender<ConvertJob>>,
     /// 转换 worker 归还的空 RGBA 缓冲池：1080p 一帧 8MB，每帧新建会把吞吐吃掉一大半。
     buf_rx: mpsc::Receiver<Vec<u8>>,
@@ -95,21 +98,20 @@ impl ExportState {
             use_rayon_in_worker
         ));
 
-        // 有界通道：最多在途 `worker_count` 帧，形成背压防止 4K 的 RGBA 帧堆积
-        // （4K 一帧 RGBA 33MB，通道每多一格就是 33MB 常驻）。
-        let (job_tx, job_rx) = mpsc::sync_channel::<ConvertJob>(worker_count.max(2));
-        let (buf_tx, buf_rx) = mpsc::sync_channel::<Vec<u8>>(worker_count.max(2));
+        // 有界通道：最多在途 `worker_count * 2` 帧（4K 一帧 RGBA 33MB，每多一格就是
+        // 33MB 常驻）。通道满时**丢帧**，绝不阻塞 GL 渲染线程 —— 这是与旧背压版本
+        // 最关键的区别：旧版让 worker 等编码，背压传到渲染线程，表现为「渲染突然变慢」。
+        let (job_tx, job_rx) = mpsc::sync_channel::<ConvertJob>((worker_count * 2).max(4));
+        let (buf_tx, buf_rx) = mpsc::sync_channel::<Vec<u8>>((worker_count * 2).max(4));
         let jobs = Arc::new(Mutex::new(job_rx));
-        // 转换通常快于 MediaCodec 编码（4K@240fps 下差距尤其大）。此前 ready 队列无界，
-        // worker 会不停把 NV12 帧塞进 BTreeMap：4K 每帧 12.4MB，净积压可达数百 MB/s，
-        // 几秒内 RSS 冲到 2GB+ 被系统低内存杀进程。这里给就绪队列设「帧数 + 字节数」
-        // 双上限，满时 worker 等编码线程取走帧再继续，背压一路传到 GL 渲染线程。
-        let ready_budget = 64 * 1024 * 1024;
-        let max_ready_frames = (worker_count + 2).max(4);
+        // 转换通常快于 MediaCodec 编码（4K@240fps 下差距尤其大）。ready 队列设「帧数 +
+        // 字节数」双上限，满时直接丢弃新帧而不是等待编码线程：内存有硬上限，渲染速度
+        // 不受编码器拖累；PTS 由帧号 `seq / fps` 决定，跳帧不会让视频比音乐短。
+        let ready_budget = 48 * 1024 * 1024;
+        let max_ready_frames = (worker_count * 2 + 2).max(6);
         let ready = Arc::new((
             Mutex::new(OrderedFrames {
                 frames: BTreeMap::new(),
-                next_seq: 0,
                 yuv_pool: Vec::new(),
                 ready_bytes: 0,
             }),
@@ -118,6 +120,7 @@ impl ExportState {
         let remaining = Arc::new(AtomicUsize::new(worker_count));
         let conv_us = Arc::new(AtomicU64::new(0));
         let conv_frames = Arc::new(AtomicU64::new(0));
+        let dropped = Arc::new(AtomicU64::new(0));
         let mut workers = Vec::with_capacity(worker_count + 1);
 
         for i in 0..worker_count {
@@ -126,6 +129,7 @@ impl ExportState {
             let remaining = Arc::clone(&remaining);
             let conv_us = Arc::clone(&conv_us);
             let conv_frames = Arc::clone(&conv_frames);
+            let dropped = Arc::clone(&dropped);
             let buf_tx = buf_tx.clone();
             let core = cores.get(i % cores.len().max(1)).copied();
             workers.push(
@@ -144,13 +148,17 @@ impl ExportState {
                             let Some(ConvertJob { rgba, seq, total, width, height }) = job else { break };
                             let mut yuv = {
                                 let mut q = ready.0.lock().unwrap();
-                                // 队列已满就等编码线程消费；`frames.is_empty()` 保证即使单帧
-                                // 超过预算也至少放进一帧，避免相互等待死锁。
-                                while q.frames.len() >= max_ready_frames
+                                // 就绪队列已满：丢掉这一帧，不等待编码线程。
+                                // 渲染线程因此不会被编码器拖慢，内存也有硬上限；
+                                // PTS 按帧号计算，跳帧后视频时长依然与音频对齐。
+                                if q.frames.len() >= max_ready_frames
                                     || (!q.frames.is_empty()
                                         && q.ready_bytes + yuv_len > ready_budget)
                                 {
-                                    q = ready.1.wait(q).unwrap();
+                                    drop(q);
+                                    dropped.fetch_add(1, Ordering::Relaxed);
+                                    let _ = buf_tx.try_send(rgba);
+                                    continue;
                                 }
                                 q.yuv_pool.pop().unwrap_or_else(|| vec![0u8; yuv_len])
                             };
@@ -188,6 +196,7 @@ impl ExportState {
         let remaining_enc = Arc::clone(&remaining);
         let conv_us_enc = Arc::clone(&conv_us);
         let conv_frames_enc = Arc::clone(&conv_frames);
+        let dropped_enc = Arc::clone(&dropped);
         let pool_cap = (worker_count + 2).max(4);
         workers.push(
             thread::Builder::new()
@@ -203,10 +212,13 @@ impl ExportState {
                         let frame = {
                             let mut q = lock.lock().unwrap();
                             loop {
-                                let seq = q.next_seq;
-                                if let Some(f) = q.frames.remove(&seq) {
-                                    q.ready_bytes = q.ready_bytes.saturating_sub(f.yuv.len());
-                                    break Some(f);
+                                // 按最小帧号取：上游丢帧会留下空洞，绝不能卡在固定 seq 上。
+                                let seq = q.frames.keys().next().copied();
+                                if let Some(seq) = seq {
+                                    if let Some(f) = q.frames.remove(&seq) {
+                                        q.ready_bytes = q.ready_bytes.saturating_sub(f.yuv.len());
+                                        break Some(f);
+                                    }
                                 }
                                 if remaining_enc.load(Ordering::Acquire) == 0 && q.frames.is_empty() {
                                     break None;
@@ -220,7 +232,6 @@ impl ExportState {
                         enc_ms += t0.elapsed().as_secs_f64() * 1000.;
                         {
                             let mut q = lock.lock().unwrap();
-                            q.next_seq += 1;
                             if q.yuv_pool.len() < pool_cap {
                                 q.yuv_pool.push(yuv);
                             }
@@ -233,9 +244,10 @@ impl ExportState {
                             let c_n = conv_frames_enc.load(Ordering::Relaxed).saturating_sub(last_conv_frames);
                             // 转换是多线程并行的，这里报的是「总 CPU 时间 / 帧」，不是墙钟耗时。
                             crate::log_error(&format!(
-                                "export worker: convert {:.1}ms | jni+encode {:.1}ms (per frame)",
+                                "export worker: convert {:.1}ms | jni+encode {:.1}ms (per frame) | dropped={}",
                                 if c_n > 0 { c_us as f64 / c_n as f64 / 1000. } else { 0. },
-                                enc_ms / 120.
+                                enc_ms / 120.,
+                                dropped_enc.load(Ordering::Relaxed),
                             ));
                             last_conv_us = conv_us_enc.load(Ordering::Relaxed);
                             last_conv_frames = conv_frames_enc.load(Ordering::Relaxed);
@@ -254,6 +266,8 @@ impl ExportState {
             frame: 0,
             target,
             rgba_buf: vec![0u8; rgba_len],
+            idle_rgba: None,
+            dropped,
             job_tx: Some(job_tx),
             buf_rx,
             workers,
@@ -275,20 +289,32 @@ impl ExportState {
             glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, self.rgba_buf.as_mut_ptr() as *mut c_void);
             glBindFramebuffer(GL_FRAMEBUFFER, 0);
         }
-        // 优先复用 worker 归还的缓冲；没有现成的才分配新的。
-        let mut recycled = self.buf_rx.try_recv().unwrap_or_else(|_| {
-            vec![0u8; (self.width * self.height * 4) as usize]
+        // 优先复用丢帧时留下的空闲缓冲，其次复用 worker 归还的缓冲；都没有才新分配。
+        let mut recycled = self.idle_rgba.take().unwrap_or_else(|| {
+            self.buf_rx.try_recv().unwrap_or_else(|_| {
+                vec![0u8; (self.width * self.height * 4) as usize]
+            })
         });
         std::mem::swap(&mut self.rgba_buf, &mut recycled);
         let rgba = recycled;
         if let Some(tx) = &self.job_tx {
-            let _ = tx.send(ConvertJob {
+            match tx.try_send(ConvertJob {
                 rgba,
                 seq: self.frame,
                 total: self.total_frames,
                 width: self.width,
                 height: self.height,
-            });
+            }) {
+                Ok(()) => {}
+                Err(mpsc::TrySendError::Full(job)) => {
+                    // 在途 RGBA 已满：丢掉这一帧，两块缓冲都留着循环复用，
+                    // GL 渲染线程永不阻塞；PTS 由帧号决定，跳帧不会让成片变短。
+                    let idle = std::mem::replace(&mut self.rgba_buf, job.rgba);
+                    self.idle_rgba = Some(idle);
+                    self.dropped.fetch_add(1, Ordering::Relaxed);
+                }
+                Err(mpsc::TrySendError::Disconnected(_)) => {}
+            }
         }
         self.frame += 1;
         self.frame < self.total_frames
@@ -608,7 +634,7 @@ impl Drop for JniDetachGuard {
     }
 }
 
-/// 一次导出的帧数据送到 Kotlin：`onExportFrame(byte[] yuv, int frame, int total)`。
+/// 一次导出的帧数据送到 Kotlin：`onExportFrame(ByteBuffer yuv, int frame, int total)`。
 fn export_frame_to_java(yuv: &[u8], frame: u32, total: u32) {
     unsafe {
         let env = miniquad::native::attach_jni_env();
@@ -627,21 +653,27 @@ fn export_frame_to_java(yuv: &[u8], frame: u32, total: u32) {
             env,
             class,
             b"onExportFrame\0".as_ptr() as _,
-            b"([BII)V\0".as_ptr() as _,
+            b"(Ljava/nio/ByteBuffer;II)V\0".as_ptr() as _,
         );
         if mid.is_null() {
             ((**env).DeleteLocalRef.unwrap())(env, class);
             return;
         }
-        let len = yuv.len() as i32;
-        let arr = ((**env).NewByteArray.unwrap())(env, len);
-        if arr.is_null() {
+        // 零拷贝：把 Rust 的 NV12 缓冲包成 DirectByteBuffer 直接交给 Java/MediaCodec，
+        // 不再每帧 NewByteArray(12.4MB) + SetByteArrayRegion 复制一份。
+        // 只要 onExportFrame 在返回前同步消费完（VideoEncoder.feedFrame 正是如此），
+        // Rust 侧在这之后把 yuv 归还缓冲池就是安全的。
+        let buf = ((**env).NewDirectByteBuffer.unwrap())(
+            env,
+            yuv.as_ptr() as *mut c_void,
+            yuv.len() as jlong,
+        );
+        if buf.is_null() {
             ((**env).DeleteLocalRef.unwrap())(env, class);
             return;
         }
-        ((**env).SetByteArrayRegion.unwrap())(env, arr, 0, len, yuv.as_ptr() as _);
-        ((**env).CallVoidMethod.unwrap())(env, ctx as jobject, mid, arr, frame as jint, total as jint);
-        ((**env).DeleteLocalRef.unwrap())(env, arr as jobject);
+        ((**env).CallVoidMethod.unwrap())(env, ctx as jobject, mid, buf, frame as jint, total as jint);
+        ((**env).DeleteLocalRef.unwrap())(env, buf);
         ((**env).DeleteLocalRef.unwrap())(env, class);
     }
 }
