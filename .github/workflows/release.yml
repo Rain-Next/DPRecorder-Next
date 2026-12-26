@@ -146,7 +146,7 @@ jobs:
           set -euo pipefail
           echo "TAG=$TAG"
           cat > release-notes.md <<'EOF'
-          ## 主要变化（v1.6.0）
+          ## 主要变化（<TAG>）
 
           - 大小核调度：按 CPU 拓扑自动划分 prime / 大核 / 小核，渲染线程钉 prime 核，rayon 与导出转换 worker 落在大核，IO/混音落小核；失败自动降级
           - 多线程导出管线：N 个大核转换 worker 并行 RGBA→NV12，独立编码线程按帧序交付 MediaCodec，转换与编码重叠；实测 720P60 约 210fps、360P30 约 453fps，0 丢帧
@@ -155,6 +155,7 @@ jobs:
           - 渲染 → 音频新增「打击音效」开关（默认开），关闭时不合成打击音轨也不混入按键音
           - CLI 渲染进度输出：占用时 `[Waiting|谱面|百分比|渲染FPS|总FPS]`，自身渲染时 `[rendering|谱面百分比|渲染FPS|总FPS]`
           - 着色器资源预算保护：PhiZone 等大量 shader 不再顶掉打击特效材质
+          - 修复「噪域按键 / 噪域判定线 / 纯配置按键噪域」不显示：噪域四边形改为本帧噪域层绘制完之后再清理
           - 完整 bug report R01–R33 修复：CLI 前台服务宿主、流式混音、动态视频色彩矩阵、ZIP 限额、原子导入与路径防护等
           - 沿用 v1.5.0：严格谱面校验、PEC BOM / Mods 兼容、统一 `/sdcard/DPRecorder/out` 输出目录、结算页 RKS 与加载页 Tip 修复
 
