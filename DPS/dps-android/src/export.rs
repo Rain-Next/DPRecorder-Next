@@ -207,7 +207,8 @@ impl ExportState {
                             cv.notify_all();
                         }
                         stat += 1;
-                        if stat % 120 == 0 {
+                        // 排空尾帧期间不再打性能统计，免得 export done 之后还刷「convert 0.0ms」。
+                        if stat % 120 == 0 && remaining_enc.load(Ordering::Acquire) > 0 {
                             let c_us = conv_us_enc.load(Ordering::Relaxed).saturating_sub(last_conv_us);
                             let c_n = conv_frames_enc.load(Ordering::Relaxed).saturating_sub(last_conv_frames);
                             // 转换是多线程并行的，这里报的是「总 CPU 时间 / 帧」，不是墙钟耗时。
