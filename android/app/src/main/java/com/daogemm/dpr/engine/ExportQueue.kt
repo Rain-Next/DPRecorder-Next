@@ -464,8 +464,9 @@ class ExportQueue(private val host: ExportHost, private val context: Context) {
      * 全程在 IO 线程上跑（ffmpeg 子进程 + 一次整文件拷贝）。
      */
     private fun finishOutput(task: ExportTask): OutputResult {
-        // 音频混音 + 整文件拷贝放到小核，别抢大核的渲染/转换资源（绑核失败自动降级）。
-        NativeEngine.pinCurrentThread(NativeEngine.SchedRole.IO)
+        // 混音时画面已编完，不再和渲染抢大核：把编解码/重采样放 Compute，
+        // 后面的整文件拷贝再切回小核 IO（绑核失败自动降级）。
+        NativeEngine.pinCurrentThread(NativeEngine.SchedRole.COMPUTE)
         val video = task.tempVideo.takeIf { it.isNotBlank() }?.let { java.io.File(it) }
         if (video == null || !video.isFile || video.length() == 0L) {
             return OutputResult(null, "视频临时文件不见了")
@@ -512,6 +513,7 @@ class ExportQueue(private val host: ExportHost, private val context: Context) {
             cleanupTemp(task)
             return OutputResult(null, "无法创建输出文件（${task.cliOutputPath.ifBlank { DprPaths.DISPLAY_OUT }}），请授予所有文件访问权限")
         }
+        NativeEngine.pinCurrentThread(NativeEngine.SchedRole.IO)
         val uri = runCatching {
             finalFile.inputStream().buffered().use { input ->
                 outFile.outputStream().buffered().use { output -> input.copyTo(output) }
