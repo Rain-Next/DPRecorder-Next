@@ -11,7 +11,7 @@
 - **DPR**（`DPR/`）：Tauri 2 桌面壳 —— Vue 3 界面 + Rust 后端（`src-tauri/`，crate `dpr`）；
 - **Android 版**（`android/` + `DPS/dps-android/`）：Kotlin + Jetpack Compose 外围界面 + JNI 宿主，引擎编成 `libdps_engine.so`。
 
-本仓库 `RainSapce/DPRecorder-android` 是 [DaogeMM/DPRecorder](https://github.com/DaogeMM/DPRecorder) 的 **fork**，由 **RainSpace**（[@RainSapce](https://github.com/RainSapce)）维护，主要维护 Android 移植，桌面端跟随上游同步。应用 ID `com.daogemm.dpr`，当前版本 `1.4.0`。
+本仓库 `RainSapce/DPRecorder-android` 是 [DaogeMM/DPRecorder](https://github.com/DaogeMM/DPRecorder) 的 **fork**，由 **RainSpace**（[@RainSapce](https://github.com/RainSapce)）维护，主要维护 Android 移植，桌面端跟随上游同步。应用 ID `com.daogemm.dpr`，当前版本 `1.4.7-android`。
 
 ## 2. 仓库地图
 
@@ -38,7 +38,7 @@
 3. **不入库**：`target/`、`android/.gradle/`、`android/build/`、`android/app/build/`、`android/local.properties`、`android/app/src/main/jniLibs/`、生成的 `android/app/src/main/assets/*`、`node_modules/`、`dist/`、`*.so`、密钥/keystore、日志——均已被 `.gitignore` 排除，不要强制添加。
 4. **资源只改根 `assets/`**：Android 的 `app/src/main/assets/` 是 `syncEngineAssets`（Gradle `Sync`）从根 `assets/` **平铺**生成的，改了会被覆盖。APK 里必须正好是 `assets/font.ttf`，**不要多套一层 `assets/assets/`**（路径规则见 `android/README.md` §3.1）。新增资源类型时检查 `noCompress` 列表（`ttf/otf/yml/yaml/json/toml/txt/frag/vert/glsl/bin`），否则 `AAssetManager` 读不到压缩资源。
 5. **不要再改依赖地址**：`2278535805/*` 的 4 个 git 依赖已失效，不要在 `Cargo.toml` / `Cargo.lock` 里把 URL 改成 `Mivik/*`（会导致同 crate 双源、编译期类型不匹配）。用 git 层 `url.<新>.insteadOf` 重写（见 `android/README.md` §3.6 / §4.2 与 CI 的 `GIT_CONFIG_COUNT`），或走根 `Cargo.toml` 已有的 `[patch]` + `DPS/vendor/`。
-6. **版本号同步**：根 `Cargo.toml` 的 `[workspace.package] version`、`android/app/build.gradle.kts` 的 `versionName` 与 `versionCode`（当前 `1.4.0` / `10400`）必须一起改；Release tag 用 `vX.Y.Z` 且与版本一致。
+6. **版本号同步**：根 `Cargo.toml` 的 `[workspace.package] version`、`android/app/build.gradle.kts` 的 `versionName` 与 `versionCode`（当前 `1.4.7-android` / `10601`）必须一起改；Release tag 用 `vX.Y.Z` 且与版本一致。
 7. **别弄坏桌面端**：Android 专属改动放在 `android/` 或 `DPS/dps-android/`；必须在 `DPS/dps/` 里动共享代码时，用 `#[cfg(target_os = "android")]` 或 trait（如 `VideoSource`）隔离，并在 `android/README.md` §5 的差异表登记。
 8. **文档与代码冲突时以代码和构建文件为准**（部分注释/文档有历史遗留）；顺手修文档，别照抄过时描述。
 
@@ -126,7 +126,7 @@ cd DPR && cargo tauri build     # 出安装包 → <仓库根>\target\release\bu
 
 ## 7. 发布流程
 
-1. 改版本：根 `Cargo.toml` `[workspace.package] version` = `X.Y.Z`；`android/app/build.gradle.kts` `versionName = "X.Y.Z"`、`versionCode` 递增（当前 1.4.0 → 10400）；必要时同步文档中的版本描述。
+1. 改版本：根 `Cargo.toml` `[workspace.package] version` = `X.Y.Z`；`android/app/build.gradle.kts` `versionName = "X.Y.Z"`、`versionCode` 递增（当前 1.4.7-android → 10601）；必要时同步文档中的版本描述。
 2. 合并/推送到 `main`，等 `android` 工作流通过。
 3. 打 tag 并推送：`git tag vX.Y.Z && git push origin vX.Y.Z`；或在 Actions 手动运行 `release` 工作流，输入 tag（如 `v1.4.0`）。
 4. `release.yml` 会编译双 ABI → 打包 `app-debug.apk` → 命名为 `DPRecorder-<TAG>-android-dual-abi.apk` → `gh release create "$TAG" ... --generate-notes`（Release 已存在时改为 `gh release upload --clobber`）。
