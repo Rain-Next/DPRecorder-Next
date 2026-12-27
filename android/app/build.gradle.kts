@@ -25,7 +25,7 @@ android {
         // 直接执行。这个包是自用/侧载，不走 Play（Play 会要求 34+）。
         targetSdk = 28
         versionCode = 10601
-        versionName = "1.6.1"
+        versionName = "1.4.7-android"
 
         // 引擎侧现在是纯 Rust（视频走 MediaCodec、音频走 symphonia），没有预编译的
         // 第三方 .a 需要对齐 ABI，所以 64 位和 32 位都能出包。
