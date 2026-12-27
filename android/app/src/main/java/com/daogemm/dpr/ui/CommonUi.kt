@@ -212,7 +212,7 @@ fun DprHairline(modifier: Modifier = Modifier) {
  * 页面骨架：标题栏（40 dp）+ 左侧常驻栏（280 dp，可折叠成 56 dp rail）+ 内容区 + 贴底操作条。
  *
  * 结构与取值对齐桌面端 `App.vue`：
- *  - 标题栏：`DPRecorder v1.4.0` + 紧挨着的 `[Render | Editor]` 切换器；
+ *  - 标题栏：`DPRecorder v1.4.7-android` + 紧挨着的 `[Render | Editor]` 切换器；
  *  - 侧栏：品牌行 + 折叠按钮（28×28）、一级导航（36 dp 行高、18 dp 图标）、
  *    渲染页的两级锚点树（分组可折叠、叶子缩进 28 dp）、底部「设置」；
  *  - 内容区：`--phi-bg-base`（`#151517`）底，左侧 0.5 dp 描边；
@@ -321,7 +321,7 @@ fun DprScaffold(
     }
 }
 
-/** 标题栏：`DPRecorder v1.4.0` + `[Render | Editor]` 切换器（桌面端 `.phi-titlebar`）。 */
+/** 标题栏：`DPRecorder v1.4.7-android` + `[Render | Editor]` 切换器（桌面端 `.phi-titlebar`）。 */
 @Composable
 fun DprTopBar(
     part: Part,
@@ -349,7 +349,7 @@ fun DprTopBar(
             )
             Spacer(Modifier.width(8.dp))
             Text(
-                "v1.4.0",
+                "v1.4.7-android",
                 color = Phi.TextCaption,
                 fontSize = 11.5.sp,
                 letterSpacing = 0.23.sp,
