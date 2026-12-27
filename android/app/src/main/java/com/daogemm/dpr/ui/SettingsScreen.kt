@@ -495,7 +495,7 @@ fun SettingsScreen(onBack: () -> Unit, onTab: (String) -> Unit) {
                 }
                 DprConfigGrid(
                     cells = listOf(
-                        valueCell("项目", "DPRecorder Android 移植 (v1.4.0 + 上游 2026-12)"),
+                        valueCell("项目", "DPRecorder Android 移植 (v1.4.7-android)"),
                         valueCell("作者", "DaogeMM"),
                         valueCell("上游", "github.com/DaogeMM/DPRecorder"),
                         linkCell("仓库", "查看仓库 ›") { openUrl("https://github.com/DaogeMM/DPRecorder") },
