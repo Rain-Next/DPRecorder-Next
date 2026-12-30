@@ -55,10 +55,28 @@ object RamTempStore {
         }
         val fd = fileDescriptorOf(probe)
         val ok = fd != null && runCatching {
-            MediaMuxer(fd, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4).release()
+            // 只构造 + release 测不出来：nativeStart() 在 ashmem fd 上会抛
+            // IllegalStateException("Failed to start the muxer")（ashmem 不支持 MediaMuxer
+            // 需要的随机写/裁剪），而构造本身不会失败。必须 addTrack + start + stop 才算通过。
+            val fmt = android.media.MediaFormat.createVideoFormat(
+                android.media.MediaFormat.MIMETYPE_VIDEO_AVC, 16, 16,
+            ).apply {
+                setInteger(
+                    android.media.MediaFormat.KEY_COLOR_FORMAT,
+                    android.media.MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible,
+                )
+            }
+            val mux = MediaMuxer(fd, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            try {
+                mux.addTrack(fmt)
+                mux.start()
+                mux.stop()
+            } finally {
+                runCatching { mux.release() }
+            }
             true
         }.getOrElse {
-            Log.w(TAG, "MediaMuxer 不支持 ashmem fd，回退内部缓存", it)
+            Log.w(TAG, "MediaMuxer 不支持 ashmem fd（start 失败），回退内部缓存", it)
             false
         }
         runCatching { probe.close() }

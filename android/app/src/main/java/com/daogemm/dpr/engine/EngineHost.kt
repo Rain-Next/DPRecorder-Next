@@ -166,33 +166,59 @@ object EngineHost : ExportHost {
 
     /** 由宿主对象的 `onEngineMessage(String)` 转发（方法名是 JNI 硬约定）。 */
     fun onEngineMessage(json: String) {
-        val ctx = host
-        if (ctx != null && GameSettings.load(ctx).printStderr) {
-            Log.i(MainActivity.TAG, "engine: ${json.take(400)}")
+        try {
+            val ctx = host
+            if (ctx != null && GameSettings.load(ctx).printStderr) {
+                Log.i(MainActivity.TAG, "engine: ${json.take(400)}")
+            }
+            EngineEvents.emit(json)
+        } catch (t: Throwable) {
+            Log.e(MainActivity.TAG, "onEngineMessage 异常", t)
         }
-        EngineEvents.emit(json)
     }
 
-    /** 由宿主对象的 `onExportFrame(Ljava/nio/ByteBuffer;II)V` 转发。 */
+    /**
+     * 由宿主对象的 `onExportFrame(Ljava/nio/ByteBuffer;II)V` 转发。
+     * 从 Rust 经 JNI 回调进来：异常穿出 JNI 边界会被 ART CheckJNI 直接 SIGABRT，整进程闪退。
+     */
     fun onExportFrame(yuv: ByteBuffer, frame: Int, total: Int) {
-        encoder?.feedFrame(yuv, frame)
+        try {
+            encoder?.feedFrame(yuv, frame)
+        } catch (t: Throwable) {
+            Log.e(MainActivity.TAG, "onExportFrame 异常", t)
+        }
     }
 
-    /** 由宿主对象的 `onExportDone(Ljava/lang/String;)V` 转发。 */
+    /** 由宿主对象的 `onExportDone(Ljava/lang/String;)V` 转发。同样绝不能把异常抛回 JNI。 */
     fun onExportDone(reason: String) {
         Log.i(MainActivity.TAG, "export done: '$reason'")
-        // 不能因 encoder 为空就 return：那会让 ExportQueue 永远停在 RUNNING。
-        val enc = encoder
-        encoder = null
-        if (enc != null) {
-            if (reason.isEmpty()) enc.finish() else enc.release()
+        var finalReason = reason
+        try {
+            // 不能因 encoder 为空就 return：那会让 ExportQueue 永远停在 RUNNING。
+            val enc = encoder
+            encoder = null
+            if (enc != null) {
+                if (reason.isEmpty()) {
+                    enc.finish()
+                    enc.failure?.let { finalReason = it }
+                } else {
+                    enc.release()
+                }
+            }
+        } catch (t: Throwable) {
+            Log.e(MainActivity.TAG, "封装收尾异常", t)
+            finalReason = t.message ?: t.javaClass.simpleName
         }
-        EngineEvents.emit(
-            if (reason.isEmpty()) {
-                JSONObject().put("type", "export_done").toString()
-            } else {
-                JSONObject().put("type", "export_error").put("message", reason).toString()
-            },
-        )
+        try {
+            EngineEvents.emit(
+                if (finalReason.isEmpty()) {
+                    JSONObject().put("type", "export_done").toString()
+                } else {
+                    JSONObject().put("type", "export_error").put("message", finalReason).toString()
+                },
+            )
+        } catch (t: Throwable) {
+            Log.e(MainActivity.TAG, "发送导出结果事件异常", t)
+        }
     }
 }

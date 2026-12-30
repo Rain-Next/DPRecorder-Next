@@ -53,6 +53,17 @@ class VideoEncoder(
     /** 本次导出因编码器超时丢弃的帧数（供界面提示）。 */
     val dropped: Long get() = droppedFrames
 
+    /** 封装/编码阶段的致命错误（非空表示本次导出的临时视频不可用）。 */
+    var failure: String? = null
+        private set
+
+    private fun recordFailure(stage: String, t: Throwable) {
+        if (failure == null) {
+            failure = "$stage: ${t.message ?: t.javaClass.simpleName}"
+            Log.e(TAG, "导出编码失败（$stage）：${output.absolutePath} fd=${outputFd != null}", t)
+        }
+    }
+
     /** configure 成功后确定的颜色格式：决定 [feedFrame] 往输入缓冲里怎么写。 */
     private var colorFormat = MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible
 
@@ -207,13 +218,15 @@ class VideoEncoder(
         return try {
             feedFrameUnchecked(yuv, frameIndex)
         } catch (t: Throwable) {
-            Log.e(TAG, "第 $frameIndex 帧送入编码器异常（按丢帧继续）", t)
+            recordFailure("feedFrame", t)
+            Log.e(TAG, "第 $frameIndex 帧送入编码器异常（本次导出判定失败）", t)
             false
         }
     }
 
     private fun feedFrameUnchecked(yuv: ByteBuffer, frameIndex: Int): Boolean {
         val enc = encoder ?: return false
+        if (failure != null) return false
         val ptsUs = frameIndex.toLong() * 1_000_000L / fps
 
         // dequeueInputBuffer 的参数是**微秒**，10_000 = 10ms（不是 10 秒）。
@@ -275,45 +288,58 @@ class VideoEncoder(
 
     /** 写完所有帧后调用，刷新编码器尾部并封口（循环等到真正的输出 EOS，避免截断尾帧）。 */
     fun finish() {
+        try {
+            finishUnchecked()
+        } catch (t: Throwable) {
+            recordFailure("finish", t)
+            releaseResources()
+        }
+    }
+
+    private fun finishUnchecked() {
         val enc = encoder ?: return
-        val eosDeadline = SystemClock.elapsedRealtime() + EOS_TIMEOUT_MS
-        // 送一个空 EOS 帧：一时拿不到输入槽就继续 drain 腾位置，直到超时。
-        var inIdx = -1
-        while (inIdx < 0 && SystemClock.elapsedRealtime() < eosDeadline) {
-            inIdx = enc.dequeueInputBuffer(20_000)
-            if (inIdx < 0) drainEncoder(endOfStream = false)
+        if (failure == null) {
+            val eosDeadline = SystemClock.elapsedRealtime() + EOS_TIMEOUT_MS
+            // 送一个空 EOS 帧：一时拿不到输入槽就继续 drain 腾位置，直到超时。
+            var inIdx = -1
+            while (inIdx < 0 && SystemClock.elapsedRealtime() < eosDeadline) {
+                inIdx = enc.dequeueInputBuffer(20_000)
+                if (inIdx < 0) drainEncoder(endOfStream = false)
+            }
+            if (inIdx >= 0) {
+                enc.queueInputBuffer(inIdx, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+            } else {
+                Log.w(TAG, "送 EOS 超时，编码器无可用输入缓冲")
+            }
+            drainEncoder(endOfStream = true)
         }
-        if (inIdx >= 0) {
-            enc.queueInputBuffer(inIdx, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-        } else {
-            Log.w(TAG, "送 EOS 超时，编码器无可用输入缓冲")
-        }
-        drainEncoder(endOfStream = true)
         try {
             enc.stop()
         } catch (_: Exception) {}
-        enc.release()
+        runCatching { enc.release() }
         encoder = null
         try {
             if (muxerStarted) muxer?.stop()
-        } catch (_: Exception) {}
-        muxer?.release()
+        } catch (t: Throwable) {
+            recordFailure("muxer.stop", t)
+        }
+        runCatching { muxer?.release() }
         muxer = null
-        Log.i(TAG, "encoder finished: input=$frameCount output=$outputFrames dropped=$droppedFrames")
+        Log.i(TAG, "encoder finished: input=$frameCount output=$outputFrames dropped=$droppedFrames failure=$failure")
+    }
+
+    private fun releaseResources() {
+        runCatching { encoder?.stop() }
+        runCatching { encoder?.release() }
+        encoder = null
+        runCatching { if (muxerStarted) muxer?.stop() }
+        runCatching { muxer?.release() }
+        muxer = null
     }
 
     /** 出错 / 取消时释放资源，可能写出不完整文件。 */
     fun release() {
-        try {
-            encoder?.stop()
-        } catch (_: Exception) {}
-        encoder?.release()
-        encoder = null
-        try {
-            if (muxerStarted) muxer?.stop()
-        } catch (_: Exception) {}
-        muxer?.release()
-        muxer = null
+        releaseResources()
     }
 
     /**
@@ -559,6 +585,7 @@ class VideoEncoder(
 
     private fun drainEncoder(endOfStream: Boolean) {
         val enc = encoder ?: return
+        if (failure != null) return
         val info = MediaCodec.BufferInfo()
         val deadline = SystemClock.elapsedRealtime() + EOS_TIMEOUT_MS
         var sawOutputEos = false
@@ -567,10 +594,21 @@ class VideoEncoder(
             when {
                 outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
                     val newFormat = enc.outputFormat
-                    trackIndex = muxer!!.addTrack(newFormat)
-                    muxer!!.start()
-                    muxerStarted = true
-                    Log.i(TAG, "muxer started, track=$trackIndex format=$newFormat")
+                    val mux = muxer
+                    if (mux == null) {
+                        recordFailure("muxer", IllegalStateException("MediaMuxer 未初始化"))
+                        return
+                    }
+                    try {
+                        trackIndex = mux.addTrack(newFormat)
+                        mux.start()
+                        muxerStarted = true
+                        Log.i(TAG, "muxer started, track=$trackIndex format=$newFormat")
+                    } catch (t: Throwable) {
+                        muxerStarted = false
+                        recordFailure("muxer.start", t)
+                        return
+                    }
                 }
                 outIdx == MediaCodec.INFO_TRY_AGAIN_LATER -> {
                     if (!endOfStream) break
@@ -584,10 +622,16 @@ class VideoEncoder(
                     val outBuf = enc.getOutputBuffer(outIdx)
                     if (outBuf != null) {
                         if (info.size > 0 && muxerStarted) {
-                            outBuf.position(info.offset)
-                            outBuf.limit(info.offset + info.size)
-                            muxer!!.writeSampleData(trackIndex, outBuf, info)
-                            outputFrames++
+                            try {
+                                outBuf.position(info.offset)
+                                outBuf.limit(info.offset + info.size)
+                                muxer!!.writeSampleData(trackIndex, outBuf, info)
+                                outputFrames++
+                            } catch (t: Throwable) {
+                                recordFailure("muxer.writeSampleData", t)
+                                enc.releaseOutputBuffer(outIdx, false)
+                                return
+                            }
                         }
                         enc.releaseOutputBuffer(outIdx, false)
                     }
