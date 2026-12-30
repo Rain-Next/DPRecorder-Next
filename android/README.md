@@ -10,47 +10,86 @@
 | `DPS/dps-ui`（引擎自带 UI） | macroquad 画的页面：主页 / 谱面库 / 设置 / 结算 | **丢弃**。界面改由 Kotlin + Compose 重写 |
 | `DPR/`（桌面壳） | Tauri 2 + Vue 3，`winapi` / 托盘 / 注册表 / 外部 `ffmpeg.exe` | **不移植**，架构在安卓上不成立 |
 
-于是 Android 版是一个「两段式」应用：
+Android 版由「主进程导出 + `:play` 进程游玩/预览 + 编辑器分屏嵌入 + CLI」组成：
 
 ```
-┌─────────────────────────────────────────────┐
-│  Kotlin + Compose                           │
-│  首页 / 选歌 / 设置 / 游玩 HUD / 结算        │
-│         ↑ EngineEvents（JSON）               │
-│         ↓ NativeEngine（指令队列）            │
-├─────────────────────────────────────────────┤
-│  Rust：libdps_engine.so                     │
-│  dps 内核（解析 + 判定 + GL）                 │
-│  dps-android（宿主主循环 + JNI 桥）           │
-├─────────────────────────────────────────────┤
-│  QuadSurface (SurfaceView) ← GL 画面         │
-└─────────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────────┐
+│ 主进程 .MainActivity                                          │
+│  Kotlin + Compose：首页 / 渲染面板 / 设置 / 任务 / 编辑工具     │
+│  导出队列 ExportQueue + 前台服务 RenderService                 │
+│         ↑ EngineEvents（JSON）   ↓ NativeEngine（指令队列）     │
+│  ┌────────────────────────────────────────────────────────┐  │
+│  │ Rust：libdps_engine.so（引擎只做离线导出）               │  │
+│  │ dps 内核（解析 + 判定 + GL）+ dps-android（主循环 + JNI） │  │
+│  └────────────────────────────────────────────────────────┘  │
+│  QuadSurface (SurfaceView) ← 导出时的 GL 画面                 │
+├──────────────────────────────────────────────────────────────┤
+│ :play 进程 PlayActivity —— 独立一份 libdps_engine.so          │
+│  交互游玩 / 预览（与主进程导出并行，互不抢引擎实例）           │
+├──────────────────────────────────────────────────────────────┤
+│ EditorActivity —— 由 Activity Embedding 安排在主界面右侧 3/4   │
+│  （SplitLayout，主界面留左侧 1/4）                             │
+├──────────────────────────────────────────────────────────────┤
+│ CLI：cli/dpr → am broadcast → CliReceiver → CliRenderService  │
+│  → 主进程 ExportQueue（复用同一套导出管线）                    │
+└──────────────────────────────────────────────────────────────┘
 ```
 
-关键约束：miniquad 的 Android 后端是「普通 Activity + SurfaceView + 独立渲染线程」，
-通过 `ANativeWindow_fromSurface` 取窗口（见 `prpr-miniquad/src/native/android.rs`）。
-所以 Compose 和引擎画面可以共存 —— `QuadSurface` 常驻最底层，Compose 界面盖在上面。
-**不要**把 `QuadSurface` 放进条件渲染里：View 一旦被移除就会收到 `surfaceDestroyed`，渲染线程跟着停。
+关键约束：
+
+- **进程拆分**：Android 上每个进程各有一份 `dps_engine` 静态状态、GL 线程与 EGL 上下文。
+  主进程的引擎实例只做离线导出；游玩 / 预览在 `:play` 进程里另起一份引擎（对应桌面端
+  render / play 各 `spawn_exe()` 一个子进程）。导出进行中也能进谱面游玩 / 预览。
+  `engine.rs` 在导出中会拒绝 `Cmd::Load`，不要把游玩搬回主进程，也不要在 `:play` 里做导出。
+- **miniquad 的 Android 后端**是「普通 Activity + SurfaceView + 独立渲染线程」，
+  通过 `ANativeWindow_fromSurface` 取窗口（见 `prpr-miniquad/src/native/android.rs`）。
+  `QuadSurface` 必须常驻最底层，**不要**放进条件渲染里：View 一旦被移除就会收到
+  `surfaceDestroyed`，渲染线程跟着停。
 
 ## 2. 代码位置
 
 ```
-DPS/dps-android/          新增 crate，编出 libdps_engine.so
-  src/lib.rs              JNI：miniquad 那套回调 + 引擎控制面
-  src/engine.rs           宿主主循环（照着 dps/src/bin/wasm_player.rs 的路子）
+DPS/dps-android/                  新增 crate，编出 libdps_engine.so
+  src/lib.rs                      JNI：miniquad 那套回调 + 引擎控制面 + probeChart
+  src/engine.rs                   宿主主循环（tokio 运行时、EngineScene 场景栈）
+  src/export.rs                   离线导出：逐帧渲染、RGBA→NV12（aarch64 NEON / 标量兜底）、JNI 回传
+  src/egl_pb.rs                   导出用 EGL pbuffer
+  src/dpe/                        工具后端：score_calc / malody / berry / pjsk / riztime_merge /
+                                  noise_player / ffmpeg_source / jni
 DPS/dps/src/core/audio.rs         新增：symphonia 解音频（替代 libavformat）
 DPS/dps/src/core/video.rs         改造：抽出 VideoSource trait
 DPS/dps/src/core/video_android.rs 新增：MediaCodec 后端
-DPS/dps/src/core.rs               demux_audio / VideoSource 的导出调整
+DPS/dps/src/core/sched.rs         新增：大小核调度（按 CPU 拓扑绑核，失败自动降级）
+DPS/dps/src/chart_probe.rs        新增：桌面 parse_chart 与安卓 probeChart 共用的严格谱面校验
 DPS/dps/Cargo.toml                prpr-avc 限定到非 Android
 android/app/src/main/java/com/daogemm/dpr/
-  MainActivity.kt        Compose 宿主 + 引擎回调
-  engine/NativeEngine.kt JNI 声明
-  engine/EngineEvents.kt 事件总线（JSON → 数据类）
-  engine/VideoDecoder.kt MediaCodec 解码器
-  chart/ChartRepository.kt 谱面扫描 / 导入
-  settings/GameSettings.kt 设置（转 Config JSON）
-  ui/*.kt                Compose 页面
+  MainActivity.kt        主进程宿主：Compose、导出队列、分享/打开谱面、Activity Embedding
+  PlayActivity.kt        游玩 / 预览（:play 独立进程）
+  EditorActivity.kt      编辑器（嵌入分屏）
+  SplitLayout.kt         Activity Embedding 规则（主界面 1/4 + 编辑器 3/4）
+  RenderService.kt       导出前台服务（保活 + 通知栏进度）
+  CliRenderService.kt    CLI 冷启动的引擎宿主前台服务
+  QuadSurface.java       引擎 GL 画面承载 View
+  engine/
+    NativeEngine.kt      JNI 声明
+    EngineEvents.kt      事件总线（JSON → 数据类）
+    EngineHost.kt        每进程引擎初始化（initializeContext / setDataPath / 渲染线程）
+    ExportQueue.kt       导出队列（串行执行、任务持久化、CLI 结果回写）
+    ExportCapability.kt  设备编码能力探测
+    VideoEncoder.kt      MediaCodec 编码（NV12/I420 兜底、按帧序投递）
+    VideoDecoder.kt      MediaCodec 解码（I420）
+    AudioMux.kt / AudioMuxMedia.kt  混音封装（MediaCodec AAC + MediaMuxer，MediaCodec 失败时降级）
+    Ffmpeg.kt            解出私有目录里的 ffmpeg 可执行文件（仅噪域播放器用）
+    AppendantStore.kt    资源包（皮肤 / 描边 / 噪域等）识别与管理
+    CliBridge.kt         CLI 广播接收与 token 鉴权（CliReceiver 在此）
+    RamTempStore.kt      RAM 临时文件（装不下回退 cacheDir）
+  storage/DprStorage.kt  统一输出目录 /sdcard/DPRecorder/out、权限门面 StorageGate、媒体库扫描
+  chart/                 谱面扫描 / 导入 / 严格校验（ChartRepository、IncomingFile、ChartConfig）
+  settings/GameSettings.kt  设置（转 Config JSON）
+  editor/                编辑器导入 / 导出 / 草稿 / 媒体导入
+  ui/*.kt                Compose 页面（渲染面板、设置、任务、编辑器、各工具页…）
+cli/                     命令行渲染（dpr 脚本、安装脚本、Magisk 模块、打包脚本）
+.github/workflows/       android.yml（三 ABI 构建）、release.yml（v* 标签发布）
 ```
 
 ## 3. 逐项移植清单
@@ -68,7 +107,7 @@ src/main/assets/font.ttf        →  APK: assets/font.ttf        ✅ 对
 src/main/assets/assets/font.ttf →  APK: assets/assets/font.ttf ❌ 多套一层，加载失败
 ```
 
-`syncEngineAssets` 用 `Sync` 把仓库根的 `assets/` **平铺**到 `src/main/assets/`。
+`syncEngineAssets` 用 `Sync` 把仓库根的 `assets/` **平铺**到 `src/main/assets/`（生成物不入库）。
 
 还有第二个必要条件：`AAssetManager_open` 用的是 `AASSET_MODE_BUFFER`，**打不开被 deflate
 压缩的资源**（直接返回 null）。aapt2 默认只对 png / ogg 不压缩，ttf / toml / frag / yml 全会
@@ -79,9 +118,14 @@ src/main/assets/assets/font.ttf →  APK: assets/assets/font.ttf ❌ 多套一�
 
 ### 3.2 数据目录
 
-安卓没有可写的程序目录。`MainActivity` 在 `activityOnCreate` **之前**调
+安卓没有可写的程序目录。`EngineHost` 在 `activityOnCreate` **之前**调
 `setDataPath / setTempDir / setDpi`，Rust 侧把它们记进 `dps::core::appendant::DATA_ROOT`，
 `appendant/`、`data/`、`respack/` 全部挂到 `getExternalFilesDir()` 下。
+
+**工具产物与成片**统一写到 `/sdcard/DPRecorder/out`（`storage/DprStorage.kt` 的 `DprPaths` +
+`StorageGate` 创建目录、申请权限、写完后 `DprPaths.scan` 扫进媒体库）。转谱 / 分数计算器 /
+噪域播放器 / 谱面修改 / Riztime 合并 / 编辑器导出 / 渲染视频都走这里，不要再写回
+`getExternalFilesDir()/dpe/...`。
 
 ### 3.3 音频：libav* → symphonia
 
@@ -106,12 +150,11 @@ semi-planar / tiled，`Image` 会把 rowStride / pixelStride 规整好），按�
 正好对上引擎原有的 Y/U/V 三纹理与它的 YUV→RGB shader —— **渲染侧一行没改**。
 
 原生线程上 `FindClass` 用的是 bootstrap classloader，找不到应用自己的类，所以
-`MainActivity` 启动时调 `NativeEngine.warmUp()` 把 `VideoDecoder::class.java` 交给 native，
-存成全局引用。
+`NativeEngine.warmUp()` 启动时把 `VideoDecoder::class.java` 交给 native 存成全局引用。
 
 ### 3.5 界面：外围用 Compose，谱面内交给引擎
 
-`dps-ui` 的 13k 行界面代码不再参与构建，换成 Compose 的首页 / 选歌 / 设置 / 结算 / 加载遮罩。
+`dps-ui` 的界面代码不再参与构建，换成 Compose 的首页 / 渲染面板 / 设置 / 任务 / 编辑器 / 结算 / 加载遮罩。
 但**谱面里那一套 HUD 不重写**：分数、连击、曲名、难度、进度条、暂停小按钮全部打开
 `render_ui_*`，还是引擎自己画 —— 那是原版界面，位置和字号都与判定动画绑在一起，
 在 Compose 里复刻只会「差一点」。
@@ -127,6 +170,14 @@ semi-planar / tiled，`Image` 会把 rowStride / pixelStride 规整好），按�
 装载遮罩之外**一个组件都不放**，中间与四角全部留给底下的 `QuadSurface` —— 判定、
 左上角的暂停按钮都在引擎里命中。给整屏套一个 `clickable` 会让游戏按键全部失效
 （暂停按钮用的是"点两下"判定，见 `config.double_click_to_pause`）。
+
+**`:play` 的加载遮罩**：交互游玩走原版场景栈（`LoadingScene → GameScene → EndingScene`），
+引擎只回报 `loading` / `loaded` / `loading_page`，**不会**回报离线导出专用的 `started`。
+`PlayActivity` 必须先订阅事件再 `loadChart`；遮罩以 `session.shell`（收到 `LoadingPage`）或
+`session.started`（收到首条 `Tick`）为撤除条件，否则会永远停在「正在加载谱面…」。
+
+**编辑器**：`EditorActivity` 通过 `androidx.window` 的 Activity Embedding 与 `MainActivity`
+并排（`SplitLayout`），`resizeableActivity="true"` 必须保留，否则嵌入后端直接拒绝。
 
 ### 3.6 依赖地址
 
@@ -148,7 +199,7 @@ semi-planar / tiled，`Image` 会把 rowStride / pixelStride 规整好），按�
 | NDK | r29（`ANDROID_NDK_HOME`） |
 | Gradle | 8.13（wrapper 已配腾讯云镜像） |
 
-### 4.2 两条命令
+### 4.2 构建命令
 
 出三个 ABI：`arm64-v8a`（64 位真机）、`armeabi-v7a`（32 位 ROM）、`x86`（模拟器）。
 
@@ -163,15 +214,19 @@ cd android && ./gradlew assembleRelease
 # 产物: android/app/build/outputs/apk/release/app-release.apk
 ```
 
-只想编一个 ABI 时用 `ABIS="arm64-v8a" bash android/build-native.sh` 覆盖（CI 也是三 ABI 全编，
-artifact 名 `DPRecorder-<run_number>-triple-abi`）。
-
 平时就用 `--release` / `assembleRelease`。debug 版（`build` / `assembleDebug`）只用来排错：
 判定层在 dev profile 下虽然也开到了 `opt-level = 2`（见根 `Cargo.toml`），但整条链路的
 边界检查、日志、未内联的迭代都会让噪域那类全屏特效明显掉帧。
 
-`build-native.sh [release|dev]` 把这两步的前半段都包好了（默认三 ABI，含 `libc++_shared.so` 拷贝与 strip），
-Windows 上是 `build-native.ps1`（同样默认三 ABI）。
+封装脚本（推荐）：
+
+- `android/build-native.sh [release|dev]`：默认编三 ABI，含 `libc++_shared.so` 拷贝与 strip；
+  只想编一个时 `ABIS="arm64-v8a" bash android/build-native.sh`。
+- Windows：`android/build-native.ps1`（同样默认三 ABI）。
+- `android/build-apk.sh [debug|release]`：自动处理 JDK 21 与 `local.properties`，再跑 `gradlew`。
+- CI：推 `main` 自动触发 `.github/workflows/android.yml`（三 ABI 全编，产物 artifact
+  `DPRecorder-<run_number>-triple-abi`）；推 `v*` 标签走 `release.yml` 发布
+  `DPRecorder-<TAG>-android-triple-abi.apk`。
 
 首次构建前要给 git 依赖做地址重写（否则 404）：
 
@@ -186,20 +241,20 @@ export CARGO_NET_GIT_FETCH_WITH_CLI=true
 > 首次 `cargo fetch` 失败后需要单独 `git fetch origin 60ded482:refs/commit/60ded482`
 > 灌进 `~/.cargo/git/db/prpr-macroquad-*`，再重试 —— 见 `build-native.sh` 的 `prepare_git_cache`。
 
-### 4.3 产物大小
+### 4.3 产物大小（量级参考）
 
-| 阶段 | 大小 |
+| 项 | 大小 |
 | --- | --- |
 | 旧版（`dps-ui` + FFmpeg） | 28MB |
-| `libdps_engine.so`（release，引擎 + MediaCodec） | **10.8MB** |
-| `libdps_engine.so`（debug） | 13.4MB |
-| `libc++_shared.so`（strip 后） | 1.4MB |
-| APK（release） | 53.3MB |
-| APK（debug，含 Compose 未压缩） | 60.6MB |
+| `libdps_engine.so`（release，单 ABI） | 约 11MB |
+| `libc++_shared.so`（strip 后，单 ABI） | 约 1.4MB |
+| APK（debug，三 ABI，含未压缩 Compose 与全部资源） | 约 90MB |
 
-### 4.4 两个必须知道的问题
+随功能与 ABI 数增长，以 CI 产物实际大小为准。
 
-**① `libc++_shared.so` 必须一起打包，否则一打开就闪退。**
+### 4.4 必须知道的问题
+
+**① `libc++_shared.so` 每个 ABI 都要带，否则一打开就闪退。**
 
 `libdps_engine.so` 的 `DT_NEEDED` 里有 `libc++_shared.so`（oboe 等 C++ 依赖是按
 `c++_shared` 编的）。APK 里缺它，`System.loadLibrary("dps_engine")` 直接抛
@@ -215,7 +270,7 @@ cp "$SYSROOT/i686-linux-android/libc++_shared.so"     android/app/src/main/jniLi
 llvm-strip --strip-unneeded android/app/src/main/jniLibs/*/libc++_shared.so
 ```
 
-`build-native.sh` 已经把这步自动化了，不用手拷。
+`build-native.sh` / `build-native.ps1` / CI 已经把这步自动化了，不用手拷。
 
 **② panic 消息默认看不到。**
 
@@ -248,12 +303,13 @@ E/DPS: engine 退出: 加载 font.ttf 失败      ← 就是它把 Activity 关�
 
 `tracing` 在安卓上没有任何输出端，所以 `quad_main` 里的错误必须显式写 logcat，否则全静默。
 
-**④ 平板 + `resizeableActivity="false"` 会陷入 Activity 重建循环。**
+**④ 大屏 Activity 重建循环（已修，别改回去）。**
 
-在 24018RPACC（HyperOS 3 / API 36，屏幕 3048×2032）上，声明成不可调整大小会让 MIUI 把我们
-塞进「兼容窗口 / 小窗」通道，`onCreate` 每秒跑一次、`surfaceCreated` 反复触发。去掉那条属性、
-并把 `configChanges` 补齐（`fontScale|locale|layoutDirection`）之后恢复成一次。
-
+早期在 24018RPACC（HyperOS 3 / API 36，屏幕 3048×2032）上，声明成 `resizeableActivity="false"`
+会让 MIUI 把我们塞进「兼容窗口 / 小窗」通道，`onCreate` 每秒跑一次、`surfaceCreated` 反复触发。
+现在 `MainActivity` **不声明**该属性，并把 `configChanges` 补齐为
+`orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode|density|navigation|fontScale|locale|layoutDirection`。
+`EditorActivity` 需要嵌入分屏，必须显式 `resizeableActivity="true"`。
 
 ### 4.5 引擎必须跑在 Tokio 运行时里，否则「一直转圈」
 
@@ -294,39 +350,48 @@ debug 构建下必然掉帧，这是主要矛盾。
 2. 还掉帧就在设置里打开 **低分辨率模式**（`lowResolutionMode`）—— 渲染视口减半后再放大，
    帧率大约翻倍，代价是画面变软。谱面不卡就别开。
 
-### 4.7 自动演示
+### 4.7 自动演示与预览
 
-设置页的「自动演示」把 `Mods::AUTOPLAY`（=1）写进 `config.mods`（`Mods` 是
-`#[serde(transparent)]` 的位掩码，JSON 里就是一个整数）。打开后引擎自己接管全部判定，
-用来单独看谱面与特效，尤其是排查噪域/演出类的表现。
+设置页不再提供「自动演示」开关，`autoplay` 由使用场景决定：
+
+- **导出**（`RenderConfigData.exportEngineJson`）：强制 `autoplay = true`、关闭交互，成片里不会出现暂停按钮；
+- **预览**（`playEngineJsonFor(..., autoplay = true)`）：自动演示，并传 NaN 播完整谱面，不局限于谱面 info 里的试听区间；
+- **手动游玩**：`autoplay = false`，判定宽度 / 判定模式（宽判 / 严判 / 自定义、常规 / 全屏 / 扫键允许）来自设置页「判定机制」，
+  通过 `GameSettings.judgeMods()` 写入 `config.mods` 与 `judgeCustomWindows`（`Mods` 是位掩码，引擎反序列化同时接受整数与旗标字符串）。
 
 ## 5. 与上游的差异汇总
 
 | 文件 | 改动 |
 | --- | --- |
-| `DPS/dps/src/core.rs` | `init_assets` 平台隔离；`demux_audio` 改指向 `audio.rs`；导出 `VideoSource`；新增 `diag` 日志通道 + `diag!` 宏 |
-| `DPS/dps/src/core/resource.rs` | 加载链路上打 `diag!` 打点（资源包 / 音频后端 / 音乐解码 / 贴图） |
-| `DPS/dps/src/scene/game.rs` | 同上（谱面解析 / 资源 / 音效 / 音乐播放器） |
+| `DPS/dps/src/core.rs` | `init_assets` 平台隔离；`demux_audio` 改指向 `audio.rs`；导出 `VideoSource`；`diag` 日志通道 + `diag!` 宏；导出目标 `export_target` 等 |
+| `DPS/dps/src/core/resource.rs` | `export_target` / `effect_layers` / 导出+累积优先 `keep_target`；加载链路 `diag!` 打点 |
+| `DPS/dps/src/scene/game.rs` | `offscreen = exporting \|\| accumulate \|\| chart_target`；导出优先 blit 进导出 FBO；`fixed_time` 导出时钟；`background_dim` 跟随配置；`diag!` 打点 |
 | `DPS/dps/src/core/audio.rs` | **新增**，symphonia 解音频 |
 | `DPS/dps/src/core/video.rs` | 抽出 `VideoSource` trait + 桌面实现 |
 | `DPS/dps/src/core/video_android.rs` | **新增**，MediaCodec 后端 |
+| `DPS/dps/src/core/sched.rs` | **新增**，大小核调度 |
+| `DPS/dps/src/chart_probe.rs` | **新增**，桌面 / 安卓共用严格谱面校验 |
 | `DPS/dps/src/core/appendant.rs` | `DATA_ROOT` + 安卓分支 |
+| `DPS/dps/src/core/block_area/...` | 触摸特效照 Phira-Pro：用投影矩阵算 uv |
 | `DPS/dps/src/log.rs` | 去掉让安卓编不过的 cfg 门控 |
 | `DPS/dps/Cargo.toml` | `prpr-avc` 只在非 Android 依赖；补 `ndk-sys` |
-| `DPS/dps-android/**` | **新增**，宿主 crate |
-| `android/**` | **新增**，Gradle 工程 + Compose 界面 |
+| `DPS/dps-android/**` | **新增**，宿主 crate（JNI、主循环、导出、dpe 工具） |
+| `android/**` | **新增**，Gradle 工程 + Compose 界面 + 编辑器 + 前台服务 + 统一存储 |
+| `cli/**` | **新增**，命令行渲染脚本与 Magisk 模块 |
+| `.github/workflows/android.yml`、`release.yml` | **新增**，三 ABI 构建与发布 |
+| `assets/blockarea/TouchHover.png` | 替换为 Phira-Pro 官方素材 |
 
 ## 6. 已知限制
 
-1. **只在 24018RPACC（arm64-v8a / API 36 / HyperOS 3，3048×2032）上验证过**：能启动、
-   谱面能装载并进入游玩（`load [1.34s] started`）、Compose 页面正常渲染。
-   **音画同步、判定手感、重特效谱面的帧率还没有系统测过**（噪域掉帧按 §4.6 处理）。
+1. **验证范围有限**：主要在 24018RPACC（arm64-v8a / API 36 / HyperOS 3，3048×2032）上验证过，
+   另有 `armeabi-v7a` 测试机 `7T641_S75E`。音画同步、判定手感、重特效谱面的帧率尚未系统测过
+   （噪域掉帧按 §4.6 处理）。
 2. **三 ABI：`arm64-v8a`、`armeabi-v7a`、`x86`**（`x86_64` 暂未出）。
    - `x86` 给模拟器用；导出管线的 RGBA→NV12 在非 aarch64 上走标量实现（NEON 路径仅 aarch64），速度慢一些但结果一致。
    - 噪域播放器依赖的 ffmpeg 二进制只带了 `arm64-v8a` / `armeabi-v7a` 两份，x86 上该功能会提示不支持的 ABI。
 3. **视频走 CPU 拷贝**。每帧把 I420 从 Java 堆拷到 native（1080p 约 3MB/帧）。
    背景视频一般 720p 以下够用；要更快得改用 `SurfaceTexture` + `samplerExternalOES`，
    那是另一套渲染管线（引擎现在是三张 Y/U/V 纹理）。
-4. **导入只支持 zip**。目录形式的谱面需要 adb 推进
-   `Android/data/com.daogemm.dpr/files/charts/`。
+4. **导入支持 zip 与单文件**（`.pez` / `.zip` / `.mcz` / `.pezp` / 分享 / 「用 DPR 打开」），
+   目录形式的谱面需要 adb 推进 `Android/data/com.daogemm.dpr/files/charts/`。
 5. **没有做谱面成绩持久化**，结算数据只在内存里。
