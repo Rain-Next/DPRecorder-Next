@@ -49,6 +49,12 @@ object AudioMux {
         onWarning: ((String) -> Unit)? = null,
         videoFd: java.io.FileDescriptor? = null,
         outFd: java.io.FileDescriptor? = null,
+        musicLeft: Float = 1f,
+        musicRight: Float = 1f,
+        sfxLeft: Float = 1f,
+        sfxRight: Float = 1f,
+        limitThreshold: Float = 0.5f,
+        forceLimit: Boolean = true,
     ): String? {
         if (videoFd == null && (!video.isFile || video.length() == 0L)) return tr("视频文件是空的")
         val musicFile = music?.takeIf { it.isFile }
@@ -72,7 +78,10 @@ object AudioMux {
         var last = ""
         for ((index, pair) in order.withIndex()) {
             val (m, s) = pair
-            val err = AudioMuxMedia.mux(video, m, s, startSec, durationSec, volume, out, videoFd, outFd)
+            val err = AudioMuxMedia.mux(
+                video, m, s, startSec, durationSec, volume, out, videoFd, outFd,
+                musicLeft, musicRight, sfxLeft, sfxRight, limitThreshold, forceLimit,
+            )
             if (err == null) {
                 Log.i(TAG, "mux ok: music=${m?.name ?: "-"} sfx=${s?.name ?: "-"}")
                 if (index > 0) {

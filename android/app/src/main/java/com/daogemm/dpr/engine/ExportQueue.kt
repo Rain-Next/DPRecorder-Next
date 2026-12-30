@@ -505,6 +505,14 @@ class ExportQueue(private val host: ExportHost, private val context: Context) {
         // 音乐音量与播放时听到的一致（设置页「音乐音量」）。
         val volume = com.daogemm.dpr.ui.RenderConfigData.get("volumeMusic")
             ?.toString()?.toFloatOrNull() ?: 1f
+        fun num(key: String, def: Float): Float =
+            com.daogemm.dpr.ui.RenderConfigData.get(key)?.toString()?.toFloatOrNull() ?: def
+        val musicLeft = num("musicLeftGain", 1f)
+        val musicRight = num("musicRightGain", 1f)
+        val sfxLeft = num("sfxLeftGain", 1f)
+        val sfxRight = num("sfxRightGain", 1f)
+        val limitThreshold = num("limitThreshold", 0.5f)
+        val forceLimit = com.daogemm.dpr.ui.RenderConfigData.get("forceLimit") != false
         // 混音这一层的参数全打出来：一旦成片又没声音，先看这行就知道是
         // 音乐路径丢了、打击音没写出来，还是 offset/时长不对。
         Log.i(
@@ -528,6 +536,12 @@ class ExportQueue(private val host: ExportHost, private val context: Context) {
                 onWarning = { warning = it },
                 videoFd = videoRam?.fd,
                 outFd = finalRam?.fd,
+                musicLeft = musicLeft,
+                musicRight = musicRight,
+                sfxLeft = sfxLeft,
+                sfxRight = sfxRight,
+                limitThreshold = limitThreshold,
+                forceLimit = forceLimit,
             )
             if (err != null) {
                 cleanupTemp(task)
@@ -733,6 +747,19 @@ class ExportQueue(private val host: ExportHost, private val context: Context) {
             Log.w("ExportQueue", "CLI 配置覆盖解析失败，回退默认配置", it)
         }.getOrDefault(baseJson)
         val cfg = com.daogemm.dpr.ui.RenderConfigData
+        // Android 导出管线不支持倒放（音乐不会倒放）与变速（时间轴/音乐不缩放）：直接拒绝并提示。
+        val reject = when {
+            cfg.get("reverse") == true -> tr("安卓导出暂不支持「谱面倒放」，请关闭后重试")
+            kotlin.math.abs((cfg.get("speed")?.toString()?.toDoubleOrNull() ?: 1.0) - 1.0) > 1e-3 ->
+                tr("安卓导出暂不支持变速（速度需为 1.0）")
+            else -> null
+        }
+        if (reject != null) {
+            pendingId = null
+            fail(task.id, reject)
+            startNext()
+            return
+        }
         val start = cfg.parseTime("playStartTime")
         val end = cfg.parseTime("playEndTime")
         if (start == 0f && end == 0f) {

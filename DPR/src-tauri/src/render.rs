@@ -1882,11 +1882,15 @@ async fn render_main(cmd: bool, cli: &CliArgs) -> Result<i32> {
                 glBindBuffer(GL_PIXEL_PACK_BUFFER, pbos[(frame + 1) as usize % N]);
                 let src: *const u8 =
                     glMapBuffer(GL_PIXEL_PACK_BUFFER, 0x88B8 /* GL_READ_ONLY */);
-                if !src.is_null() {
-                    // 打包贴图比字节流长的那点尾巴（最多 3 字节）不能喂给 ffmpeg
-                    input.write_all(&std::slice::from_raw_parts(src, byte_size))?;
+                if src.is_null() {
+                    // 映射失败绝不能当空帧跳过：少写一帧会让后续每帧整体前移，成片音画错位。
+                    let err = glGetError();
+                    bail!("PBO 读回失败（glMapBuffer 返回空，glGetError=0x{err:x}）");
                 }
+                // 打包贴图比字节流长的那点尾巴（最多 3 字节）不能喂给 ffmpeg
+                let write_res = input.write_all(&std::slice::from_raw_parts(src, byte_size));
                 glUnmapBuffer(GL_PIXEL_PACK_BUFFER);
+                write_res?;
             }
         }
 
@@ -1899,10 +1903,13 @@ async fn render_main(cmd: bool, cli: &CliArgs) -> Result<i32> {
         for i in 0..N - 1 {
             glBindBuffer(GL_PIXEL_PACK_BUFFER, pbos[(start + i) % N]);
             let src: *const u8 = glMapBuffer(GL_PIXEL_PACK_BUFFER, 0x88B8 /* GL_READ_ONLY */);
-            if !src.is_null() {
-                input.write_all(&std::slice::from_raw_parts(src, byte_size))?;
+            if src.is_null() {
+                let err = glGetError();
+                bail!("PBO 读回收尾失败（glMapBuffer 返回空，glGetError=0x{err:x}）");
             }
+            let write_res = input.write_all(&std::slice::from_raw_parts(src, byte_size));
             glUnmapBuffer(GL_PIXEL_PACK_BUFFER);
+            write_res?;
         }
         glDeleteBuffers(N as _, pbos.as_ptr());
         if flip_fbo != 0 {

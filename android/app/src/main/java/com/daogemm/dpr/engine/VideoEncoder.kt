@@ -22,8 +22,8 @@ import java.nio.ByteBuffer
  * （见 `AudioMux`）。所以这里写的是临时文件，最终成品在 `ExportQueue` 里落地到相册。
  */
 class VideoEncoder(
-    private val width: Int,
-    private val height: Int,
+    rawWidth: Int,
+    rawHeight: Int,
     private val fps: Int,
     private val output: File,
     private val mime: String = MediaFormat.MIMETYPE_VIDEO_AVC,
@@ -41,6 +41,11 @@ class VideoEncoder(
         /** 收尾等输入槽 / 等输出 EOS 的上限（毫秒）。 */
         private const val EOS_TIMEOUT_MS = 10_000
     }
+
+    // 与 Rust `ExportState` 一致向下取偶（NV12/I420 色度平面为半分辨率），避免奇数分辨率时
+    // 编码器配置尺寸与收到帧尺寸不一致。
+    private val width = rawWidth and -2
+    private val height = rawHeight and -2
 
     private var encoder: MediaCodec? = null
     private var muxer: MediaMuxer? = null
@@ -191,9 +196,10 @@ class VideoEncoder(
             // 否则播放链按 limited 解释会抬高黑位、画面发灰（R13）。
             if (android.os.Build.VERSION.SDK_INT >= 26) {
                 setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_FULL)
-                // 色彩标准按 BT.601（值 1）、transfer 按 sRGB（值 3），与 Rust 侧公式一致。
-                setInteger(MediaFormat.KEY_COLOR_STANDARD, 1)
-                setInteger(MediaFormat.KEY_COLOR_TRANSFER, 3)
+                // 色彩标准按 BT.601（MediaFormat 里 1 是 BT.709，BT.601 是 2/4）、
+                // transfer 按 SDR_VIDEO（3），与 Rust 侧 BT.601 full-range 公式一致。
+                setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT601_PAL)
+                setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SDR_VIDEO)
             }
         }
     }

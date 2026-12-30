@@ -50,6 +50,10 @@ const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 const MAX_CONNECTIONS: u64 = 64;
 /// 当前正在处理的 HTTP 连接数。
 static ACTIVE_CONNECTIONS: AtomicU64 = AtomicU64::new(0);
+/// 同时排队 / 接收 / 渲染的任务数上限（防止局域网持续上传把队列堆爆）。
+const MAX_ACTIVE_TASKS: usize = 8;
+/// 单个渲染子进程的最长运行时间（秒），超时强制结束。
+const RENDER_TIMEOUT_SECS: u64 = 10 * 60;
 
 /// 同一时刻只跑一个渲染子进程（DPRecorder 的渲染引擎独占 GL 上下文 / 音频设备）。
 static RENDER_LOCK: Mutex<()> = Mutex::new(());
@@ -113,7 +117,7 @@ impl Default for NetRenderConfig {
         Self {
             alias: format!("DPRecorder@{host}"),
             port: DEFAULT_PORT,
-            auto_render: true,
+            auto_render: false,
             auto_send_back: true,
             output_dir: String::new(),
             inbox_dir: String::new(),
@@ -884,6 +888,20 @@ fn handle_prepare(
             json!({"message": format!("一次最多接收 {MAX_FILES_PER_UPLOAD} 个文件")}),
         );
     }
+    {
+        let i = lock_inner(inner);
+        let active = i
+            .tasks
+            .iter()
+            .filter(|t| matches!(t.status.as_str(), "receiving" | "queued" | "rendering"))
+            .count();
+        if active + files.len() > MAX_ACTIVE_TASKS {
+            return (
+                409,
+                json!({"message": format!("渲染队列已满（最多同时 {MAX_ACTIVE_TASKS} 个任务），请稍后再试")}),
+            );
+        }
+    }
 
     let sid = rand_hex(16);
     let session_dir = base_inbox.join(&sid);
@@ -1187,6 +1205,14 @@ fn spawn_render(inner: Arc<Mutex<Inner>>, app: AppHandle, task_id: String, chart
     emit_view(&inner, &app);
     thread::spawn(move || {
         let _guard = RENDER_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        // 排队期间任务被移除 / 清掉 / 状态变更：不再启动渲染。
+        {
+            let i = lock_inner(&inner);
+            let still = i.tasks.iter().any(|t| t.id == task_id && t.status == "queued");
+            if !still {
+                return;
+            }
+        }
         run_render(inner, app, task_id, chart_path);
     });
 }
@@ -1211,7 +1237,18 @@ fn run_render(inner: Arc<Mutex<Inner>>, app: AppHandle, task_id: String, chart_p
             return;
         }
     };
-    let cfg_json = serde_json::to_string(&RenderConfig::default()).unwrap_or_else(|_| "{}".into());
+    // 优先用程序目录下用户保存的 config.toml（当前渲染设置），没有再退回默认配置。
+    let cfg_json = {
+        let parsed = exe
+            .parent()
+            .map(|p| p.join("config.toml"))
+            .and_then(|p| fs::read_to_string(p).ok())
+            .and_then(|text| toml::from_str::<RenderConfig>(&text).ok());
+        match parsed {
+            Some(c) => serde_json::to_string(&c).unwrap_or_else(|_| "{}".into()),
+            None => serde_json::to_string(&RenderConfig::default()).unwrap_or_else(|_| "{}".into()),
+        }
+    };
     let mut cmd = Command::new(&exe);
     cmd.arg("--render")
         .arg("--input")
@@ -1255,9 +1292,54 @@ fn run_render(inner: Arc<Mutex<Inner>>, app: AppHandle, task_id: String, chart_p
         }
         text
     });
-    let status = child.wait();
+    // 等子进程退出，同时处理超时和“任务被移除 / 清空”的取消：
+    // 超时就 kill；任务从列表消失也立刻 kill 并结束，不留后台渲染进程。
+    let wait_start = Instant::now();
+    let mut exit_status = None;
+    let mut killed_reason: Option<String> = None;
+    loop {
+        match child.try_wait() {
+            Ok(Some(s)) => {
+                exit_status = Some(s);
+                break;
+            }
+            Ok(None) => {}
+            Err(e) => {
+                killed_reason = Some(format!("等待渲染进程失败：{e}"));
+                break;
+            }
+        }
+        if wait_start.elapsed() > Duration::from_secs(RENDER_TIMEOUT_SECS) {
+            let _ = child.kill();
+            let _ = child.wait();
+            killed_reason = Some(format!("渲染超时（超过 {} 分钟）", RENDER_TIMEOUT_SECS / 60));
+            break;
+        }
+        let removed = {
+            let i = lock_inner(&inner);
+            !i.tasks.iter().any(|t| t.id == task_id)
+        };
+        if removed {
+            let _ = child.kill();
+            let _ = child.wait();
+            killed_reason = Some("任务已取消".into());
+            break;
+        }
+        thread::sleep(Duration::from_millis(200));
+    }
     let out_lines = out_handle.join().unwrap_or_default();
     let err_text = err_handle.join().unwrap_or_default();
+    if let Some(reason) = killed_reason {
+        finish_render_failed(&inner, &app, &task_id, reason);
+        return;
+    }
+    let status = Ok::<_, std::io::Error>(match exit_status {
+        Some(s) => s,
+        None => {
+            finish_render_failed(&inner, &app, &task_id, "渲染进程没有退出状态".into());
+            return;
+        }
+    });
 
     let mut output = String::new();
     let mut ok = false;

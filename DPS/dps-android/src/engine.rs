@@ -403,6 +403,14 @@ async fn load_offline(
     // `autoplay` 这类兼容字段要在这里折成 `Mods` 位（桌面端是 `dps-ui` 的
     // `GamesData::init` 干的）。少了这一步，`autoplay: true` 只是个没人读的字段。
     config.init();
+    // 安卓导出管线暂不支持「谱面倒放」（只翻谱面不翻音乐会音画错位）与变速（时间轴/音乐不缩放）。
+    // 明确报错，避免静默导出错误成片；界面层在 ExportQueue 也会先拦截。
+    if config.reverse {
+        anyhow::bail!("安卓导出暂不支持「谱面倒放」，请关闭「谱面倒放」后重试");
+    }
+    if (config.speed - 1.0).abs() > 1e-3 {
+        anyhow::bail!("安卓导出暂不支持变速（速度需为 1.0，当前 {}）", config.speed);
+    }
     // 照桌面端 DPR 的 render.rs：「背景暗淡」是渲染参数里的全局设置，覆盖谱面 info 里的
     // 同名值。之前这里写死 info.background_dim=0 且 render_bg_dim=false，成片背景完全不压暗，
     // 看着比原版亮一大截。现在按用户配置（默认 0.1）走，与原版一致。

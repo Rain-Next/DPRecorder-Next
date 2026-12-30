@@ -1012,9 +1012,25 @@ impl GameScene {
         // `t + play_start_time`，所以按键音要落在 `note.time - play_start_time` 上；
         // 起始时间之前的按键不在成片画面里，打击音轨也必须跳过（否则开头静音段还会响）。
         let start_time = cfg.play_start_time.max(0.);
-        for line in &self.chart.lines {
-            for note in &line.notes {
+        let judge_offset = cfg.judge_offset;
+        let berry_hold = self.res.info.berry_hold;
+        let stereo_hit = cfg.stereo_hit;
+        // 「分数策略」：与判定/桌面渲染同一口径（Miss 不响、Good 按 plan_lead 提前量响）。
+        let score_plan = self.chart.score_strategy.as_ref().map(|it| it.plan_map(&self.chart));
+        for (line_index, line) in self.chart.lines.iter().enumerate() {
+            for (note_index, note) in line.notes.iter().enumerate() {
                 if note.fake {
+                    continue;
+                }
+                // Berry 长条不播打击音（与 `Judge` 运行时一致）。
+                if berry_hold && matches!(note.kind, crate::core::NoteKind::Hold { .. }) {
+                    continue;
+                }
+                let plan = score_plan
+                    .as_ref()
+                    .and_then(|it| it.get(&(line_index as u32, note_index as u32)))
+                    .copied();
+                if matches!(plan, Some(crate::score::PlanJudgement::Miss)) {
                     continue;
                 }
                 let clip = match &note.hitsound {
@@ -1027,13 +1043,33 @@ impl GameScene {
                         None => continue,
                     },
                 };
-                if note.time < start_time {
+                let lead = if score_plan.is_some() {
+                    crate::score::plan_lead(plan, line_index, note_index)
+                } else {
+                    0.0
+                };
+                // 判定偏移：自动判定在 `res.time = note.time + judge_offset` 时按下，音也落在那一刻。
+                let t = note.time - lead + judge_offset;
+                if t < start_time - 1e-9 {
                     continue;
                 }
-                let pos = note.time - start_time;
+                let pos = t - start_time;
                 if pos < 0. {
                     continue;
                 }
+                // 「立体按键」：按按键横向位置（-1..1）分配左右声道增益（同桌面 `stereo_hit_gains`）。
+                let (gain_l, gain_r) = if stereo_hit {
+                    let mut translation = note.object.translation.clone();
+                    translation.set_time(note.time);
+                    let x = (translation.0.now() as f64).clamp(-1., 1.) as f32;
+                    if x < 0. {
+                        (1f32, (1. + 2. * x).clamp(0., 1.))
+                    } else {
+                        ((1. - 2. * x).clamp(0., 1.), 1f32)
+                    }
+                } else {
+                    (1f32, 1f32)
+                };
                 let base = (pos * sr).ceil() as usize;
                 if base >= frames {
                     continue;
@@ -1059,8 +1095,8 @@ impl GameScene {
                         Some(b) => (a.0 + (b.0 - a.0) * frac, a.1 + (b.1 - a.1) * frac),
                         None => (a.0, a.1),
                     };
-                    out[dst * 2] += l * gain;
-                    out[dst * 2 + 1] += r * gain;
+                    out[dst * 2] += l * gain * gain_l;
+                    out[dst * 2 + 1] += r * gain * gain_r;
                 }
             }
         }

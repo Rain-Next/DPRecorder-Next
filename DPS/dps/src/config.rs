@@ -406,6 +406,8 @@ pub struct Config {
     pub autoplay: Option<bool>,
 
     pub judge_offset: f64,
+    /// 「立体按键」：打击音按按键横向位置分左右声道（导出离线音轨用，游玩侧由音频实时播放）。
+    pub stereo_hit: bool,
 
     pub render_line: bool,
     pub render_line_extra: bool,
@@ -1333,6 +1335,7 @@ impl Default for Config {
             autoplay: None,
 
             judge_offset: 0.,
+            stereo_hit: false,
 
             render_line: true,
             render_line_extra: true,

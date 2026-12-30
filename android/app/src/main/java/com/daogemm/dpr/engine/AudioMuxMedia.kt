@@ -69,21 +69,36 @@ object AudioMuxMedia {
         out: File,
         videoFd: java.io.FileDescriptor? = null,
         outFd: java.io.FileDescriptor? = null,
+        musicLeft: Float = 1f,
+        musicRight: Float = 1f,
+        sfxLeft: Float = 1f,
+        sfxRight: Float = 1f,
+        limitThreshold: Float = 0.5f,
+        forceLimit: Boolean = true,
     ): String? = runCatching {
         val t0 = SystemClock.elapsedRealtime()
         val totalFrames = max(1, (durationSec * RATE).roundToInt())
         val seekUs = if (startSec > 0) (startSec * 1_000_000).toLong() else 0L
         val leadFrames = if (startSec < 0) (-startSec * RATE).roundToInt() else 0
         val limitUs = (totalFrames * 1_000_000L) / RATE
+        val vol = volume.coerceIn(0f, 1f)
 
         val musicStream = music?.takeIf { it.isFile }?.let {
-            AudioStream(it, seekUs, leadFrames, limitUs, volume.coerceIn(0f, 1f))
+            AudioStream(
+                it, seekUs, leadFrames, limitUs,
+                vol * musicLeft.coerceAtLeast(0f), vol * musicRight.coerceAtLeast(0f),
+            )
         }
         val sfxStream = sfx?.takeIf { it.isFile && it.length() > 44 }?.let {
-            AudioStream(it, 0L, 0, limitUs, 1f)
+            AudioStream(
+                it, 0L, 0, limitUs,
+                1f * sfxLeft.coerceAtLeast(0f), 1f * sfxRight.coerceAtLeast(0f),
+            )
         }
         try {
-            muxVideoAndAudio(video, musicStream, sfxStream, totalFrames, out, videoFd, outFd)
+            // 音效限幅（对应桌面 `alimiter`，只作用于打击音轨；阈值 0.0625~1）。
+            val sfxLimit = if (forceLimit) limitThreshold.coerceIn(0.0625f, 1f) else 0f
+            muxVideoAndAudio(video, musicStream, sfxStream, totalFrames, out, videoFd, outFd, sfxLimit)
         } finally {
             runCatching { musicStream?.close() }
             runCatching { sfxStream?.close() }
@@ -115,7 +130,8 @@ object AudioMuxMedia {
         private val seekUs: Long,
         private val leadFrames: Int,
         private val limitUs: Long,
-        private val gain: Float,
+        private val gainL: Float,
+        private val gainR: Float,
     ) : Closeable {
         private val extractor = MediaExtractor()
         private var codec: MediaCodec? = null
@@ -271,7 +287,7 @@ object AudioMuxMedia {
                                         val sc = min(c, srcCh - 1)
                                         val a = pcm[base + sc]
                                         val b = pcm[nextBase + sc]
-                                        resampled[dst + c] = (a + (b - a) * frac) * gain
+                                        resampled[dst + c] = (a + (b - a) * frac) * (if (c == 0) gainL else gainR)
                                     }
                                     srcPos += step
                                     i++
@@ -355,6 +371,7 @@ object AudioMuxMedia {
         out: File,
         videoFd: java.io.FileDescriptor? = null,
         outFd: java.io.FileDescriptor? = null,
+        sfxLimit: Float = 0f,
     ) {
         val muxer = if (outFd != null) {
             MediaMuxer(outFd, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
@@ -385,6 +402,7 @@ object AudioMuxMedia {
             enc = encoder
             val info = MediaCodec.BufferInfo()
             val chunk = FloatArray(AAC_FRAME * CHANNELS)
+            val sfxChunk = FloatArray(AAC_FRAME * CHANNELS)
             val pcmShort = ShortArray(AAC_FRAME * CHANNELS)
 
             var pos = 0
@@ -405,7 +423,25 @@ object AudioMuxMedia {
                     val samples = frames * CHANNELS
                     Arrays.fill(chunk, 0, samples, 0f)
                     music?.fill(pos, chunk, 0, frames)
-                    sfx?.fill(pos, chunk, 0, frames)
+                    if (sfx != null) {
+                        Arrays.fill(sfxChunk, 0, samples, 0f)
+                        sfx.fill(pos, sfxChunk, 0, frames)
+                        if (sfxLimit > 0f) {
+                            // 音效限幅：把打击音轨峰值压到阈值内，再与音乐相加。
+                            var j = 0
+                            while (j < samples) {
+                                val v = sfxChunk[j]
+                                chunk[j] += if (v > sfxLimit) sfxLimit else if (v < -sfxLimit) -sfxLimit else v
+                                j++
+                            }
+                        } else {
+                            var j = 0
+                            while (j < samples) {
+                                chunk[j] += sfxChunk[j]
+                                j++
+                            }
+                        }
+                    }
                     val byteCount = samples * 2
                     if (buf.capacity() < byteCount) {
                         throw IllegalStateException(tr("AAC 输入缓冲过小：{0} < {1}", buf.capacity(), byteCount))
