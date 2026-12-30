@@ -1,5 +1,7 @@
 package com.daogemm.dpr.ui
 
+import com.daogemm.dpr.i18n.tr
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -58,7 +60,7 @@ fun HomeScreen(onPlay: () -> Unit, onSettings: () -> Unit) {
             }
             Spacer(Modifier.height(6.dp))
             Text(
-                "DPS 引擎 · Android",
+                tr("DPS 引擎 · Android"),
                 style = MaterialTheme.typography.labelSmall,
                 color = Phi.Accent,
             )
@@ -66,15 +68,15 @@ fun HomeScreen(onPlay: () -> Unit, onSettings: () -> Unit) {
             Spacer(Modifier.weight(1f))
 
             ActionCard(
-                title = "开始游戏",
-                subtitle = "选择谱面，进入游玩",
+                title = tr("开始游戏"),
+                subtitle = tr("选择谱面，进入游玩"),
                 onClick = onPlay,
                 accent = true,
             )
             Spacer(Modifier.height(14.dp))
             ActionCard(
-                title = "设置",
-                subtitle = "音量、偏移、流速与自动演示",
+                title = tr("设置"),
+                subtitle = tr("音量、偏移、流速与自动演示"),
                 onClick = onSettings,
                 accent = false,
             )
@@ -82,7 +84,7 @@ fun HomeScreen(onPlay: () -> Unit, onSettings: () -> Unit) {
             Spacer(Modifier.weight(0.6f))
 
             Text(
-                "基于 DPRecorder 1.4.7-android · GPL-3.0",
+                tr("基于 DPRecorder 1.4.7-android · GPL-3.0"),
                 style = MaterialTheme.typography.labelSmall,
                 color = Phi.TextCaption,
             )

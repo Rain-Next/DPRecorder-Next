@@ -1,5 +1,7 @@
 package com.daogemm.dpr.ui
 
+import com.daogemm.dpr.i18n.tr
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -90,8 +92,8 @@ fun ResultScreen(
 
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    StatCard("最大连击", result.maxCombo.toString(), Modifier.weight(1f))
-                    StatCard("总物量", result.notes.toString(), Modifier.weight(1f))
+                    StatCard(tr("最大连击"), result.maxCombo.toString(), Modifier.weight(1f))
+                    StatCard(tr("总物量"), result.notes.toString(), Modifier.weight(1f))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     JudgeCard("PERFECT", result.perfect, Color(0xFFFFD54F), Modifier.weight(1f))
@@ -104,8 +106,8 @@ fun ResultScreen(
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedButton(onClick = onExit, modifier = Modifier.weight(1f)) { Text("退出") }
-                Button(onClick = onRetry, modifier = Modifier.weight(1f)) { Text("再来一次") }
+                OutlinedButton(onClick = onExit, modifier = Modifier.weight(1f)) { Text(tr("退出")) }
+                Button(onClick = onRetry, modifier = Modifier.weight(1f)) { Text(tr("再来一次")) }
             }
         }
     }

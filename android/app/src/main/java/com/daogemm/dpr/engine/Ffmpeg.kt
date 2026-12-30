@@ -1,5 +1,7 @@
 package com.daogemm.dpr.engine
 
+import com.daogemm.dpr.i18n.tr
+
 import android.content.Context
 import android.os.Build
 import android.util.Log
@@ -77,12 +79,12 @@ object Ffmpeg {
                     val copied = context.assets.open(assetPath).use { input ->
                         tmp.outputStream().buffered().use { output -> input.copyTo(output) }
                     }
-                    check(copied > 1_000_000) { "解出来只有 $copied 字节，资产不完整" }
+                    check(copied > 1_000_000) { tr("解出来只有 {0} 字节，资产不完整", copied) }
                     // assets 解出来的文件默认没有执行位
-                    check(tmp.setExecutable(true)) { "ffmpeg 无法设为可执行" }
+                    check(tmp.setExecutable(true)) { tr("ffmpeg 无法设为可执行") }
                     if (!tmp.renameTo(target)) {
                         target.delete()
-                        check(tmp.renameTo(target)) { "ffmpeg 原子替换失败" }
+                        check(tmp.renameTo(target)) { tr("ffmpeg 原子替换失败") }
                     }
                     // 旧版本（或上次没拷完的）那份删掉，别在私有目录里留几十 MB 垃圾。
                     dir.listFiles()?.forEach { if (it.name != target.name && it.name != "ffmpeg.lock") it.delete() }
@@ -143,14 +145,14 @@ object Ffmpeg {
             if (!ok) {
                 process.destroyForcibly()
                 runCatching { process.waitFor(5, TimeUnit.SECONDS) }
-                return "ffmpeg 超时（${timeoutSec}s）"
+                return tr("ffmpeg 超时（{0}s）", timeoutSec)
             }
             reader.join(2_000)
             if (process.exitValue() != 0) {
                 return output.toString().trim().lines().takeLast(4).joinToString("\n")
-                    .ifBlank { "ffmpeg 退出码 ${process.exitValue()}" }
+                    .ifBlank { tr("ffmpeg 退出码 {0}", process.exitValue()) }
             }
             null
-        }.getOrElse { "ffmpeg 起不来：${it.message ?: it.javaClass.simpleName}" }
+        }.getOrElse { tr("ffmpeg 起不来：{0}", it.message ?: it.javaClass.simpleName) }
     }
 }

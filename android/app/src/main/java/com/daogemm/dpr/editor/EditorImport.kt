@@ -1,5 +1,7 @@
 package com.daogemm.dpr.editor
 
+import com.daogemm.dpr.i18n.tr
+
 import android.content.Context
 import android.net.Uri
 import com.daogemm.dpr.chart.IncomingFile
@@ -53,7 +55,7 @@ object EditorImport {
         mediaDir.mkdirs()
         return when (IncomingFile.kind(context, uri)) {
             IncomingKind.ARCHIVE -> unpack(context, uri, mediaDir, display)
-            IncomingKind.MALODY -> throw IllegalArgumentException("这是 Malody 谱面，请到「Malody 导入」里转换")
+            IncomingKind.MALODY -> throw IllegalArgumentException(tr("这是 Malody 谱面，请到「Malody 导入」里转换"))
             else -> single(context, uri, mediaDir, display)
         }
     }
@@ -63,7 +65,7 @@ object EditorImport {
     private fun unpack(context: Context, uri: Uri, mediaDir: File, display: String): ImportedChart {
         val base = sanitize(display.substringBeforeLast('.').ifBlank { "chart" })
         val target = uniqueDir(mediaDir, base)
-        if (!target.mkdirs()) throw IllegalArgumentException("无法创建目录 ${target.name}")
+        if (!target.mkdirs()) throw IllegalArgumentException(tr("无法创建目录 {0}", target.name))
 
         try {
             var wrote = 0
@@ -76,16 +78,16 @@ object EditorImport {
                         val name = entry.name
                         // 防目录穿越与 ZIP 炸弹（条目数 / 单条目 / 总量 / 压缩比）。
                         if (!entry.isDirectory && safeZipEntry(name)) {
-                            if (entry.size > MAX_ENTRY_BYTES) throw IllegalArgumentException("压缩包内单个文件过大：${entry.name}")
+                            if (entry.size > MAX_ENTRY_BYTES) throw IllegalArgumentException(tr("压缩包内单个文件过大：{0}", entry.name))
                             if (entry.size > 0 && entry.compressedSize > 0 && entry.size > 1024 * 1024 &&
                                 entry.size.toDouble() / entry.compressedSize > MAX_COMPRESS_RATIO
                             ) {
-                                throw IllegalArgumentException("压缩包压缩比异常：${entry.name}，疑似压缩炸弹")
+                                throw IllegalArgumentException(tr("压缩包压缩比异常：{0}，疑似压缩炸弹", entry.name))
                             }
                             wrote++
-                            if (wrote > MAX_ZIP_ENTRIES) throw IllegalArgumentException("压缩包条目过多（上限 $MAX_ZIP_ENTRIES 个）")
+                            if (wrote > MAX_ZIP_ENTRIES) throw IllegalArgumentException(tr("压缩包条目过多（上限 {0} 个）", MAX_ZIP_ENTRIES))
                             val out = File(target, name)
-                            if (!out.canonicalPath.startsWith(prefix)) throw IllegalArgumentException("压缩包包含越界路径：$name")
+                            if (!out.canonicalPath.startsWith(prefix)) throw IllegalArgumentException(tr("压缩包包含越界路径：{0}", name))
                             out.parentFile?.mkdirs()
                             val buf = ByteArray(64 * 1024)
                             var written = 0L
@@ -95,7 +97,7 @@ object EditorImport {
                                     val n = zip.read(buf)
                                     if (n < 0) break
                                     written += n
-                                    if (written > limit) throw IllegalArgumentException("压缩包解压体积超出上限（上限 ${MAX_TOTAL_BYTES / 1024 / 1024} MiB），疑似压缩炸弹")
+                                    if (written > limit) throw IllegalArgumentException(tr("压缩包解压体积超出上限（上限 {0} MiB），疑似压缩炸弹", MAX_TOTAL_BYTES / 1024 / 1024))
                                     sink.write(buf, 0, n)
                                 }
                             }
@@ -105,9 +107,9 @@ object EditorImport {
                         entry = zip.nextEntry
                     }
                 }
-            } ?: throw IllegalArgumentException("读不到选中的文件")
+            } ?: throw IllegalArgumentException(tr("读不到选中的文件"))
 
-            if (wrote == 0) throw IllegalArgumentException("这个包里是空的")
+            if (wrote == 0) throw IllegalArgumentException(tr("这个包里是空的"))
             flattenIfNested(target)
 
             // 严格校验：不是谱面包 / 信息或谱面文件坏了 / 没有按键都明确拒绝，别在素材库里留垃圾
@@ -141,10 +143,10 @@ object EditorImport {
         if (findChartFile(inner) == null) return
         inner.listFiles()?.forEach { child ->
             val dest = File(dir, child.name)
-            if (dest.exists()) throw IllegalArgumentException("压缩包内存在重名文件：${child.name}")
-            if (!child.renameTo(dest)) throw IllegalArgumentException("无法整理压缩包目录：${child.name}")
+            if (dest.exists()) throw IllegalArgumentException(tr("压缩包内存在重名文件：{0}", child.name))
+            if (!child.renameTo(dest)) throw IllegalArgumentException(tr("无法整理压缩包目录：{0}", child.name))
         }
-        if (!inner.delete()) throw IllegalArgumentException("无法清理嵌套目录：${inner.name}")
+        if (!inner.delete()) throw IllegalArgumentException(tr("无法清理嵌套目录：{0}", inner.name))
     }
 
     // ─────────────────────────── 单个文件 ───────────────────────────
@@ -154,13 +156,13 @@ object EditorImport {
         // 名字丢了就相信 IncomingFile 按内容认出来的结果。
         val classified = classifyMedia(display)
         if (classified != null && classified != KIND_CHART) {
-            throw IllegalArgumentException("这不是谱面：${display.ifBlank { "（无文件名）" }}")
+            throw IllegalArgumentException(tr("这不是谱面：{0}", display.ifBlank { tr("（无文件名）") }))
         }
 
         val ext = IncomingFile.extOf(display)
         // 散装谱面只有 json / pec 能直接当谱面用；yml 是资源包的信息文件，不认
         if (ext.isNotEmpty() && ext !in DIRECT_CHART) {
-            throw IllegalArgumentException("请选 .pez / .zip 谱面包，或 .json / .pec 谱面")
+            throw IllegalArgumentException(tr("请选 .pez / .zip 谱面包，或 .json / .pec 谱面"))
         }
 
         val name = if (ext in DIRECT_CHART) display else "chart_${System.currentTimeMillis()}.json"
@@ -174,13 +176,13 @@ object EditorImport {
                         val n = input.read(buf)
                         if (n < 0) break
                         total += n
-                        if (total > MAX_ENTRY_BYTES) throw IllegalArgumentException("谱面文件过大（上限 ${MAX_ENTRY_BYTES / 1024 / 1024} MiB）")
+                        if (total > MAX_ENTRY_BYTES) throw IllegalArgumentException(tr("谱面文件过大（上限 {0} MiB）", MAX_ENTRY_BYTES / 1024 / 1024))
                         sink.write(buf, 0, n)
                     }
                 }
-            } ?: throw IllegalArgumentException("读不到选中的文件")
+            } ?: throw IllegalArgumentException(tr("读不到选中的文件"))
             if (target.length() == 0L) {
-                throw IllegalArgumentException("这个文件是空的：${display.ifBlank { target.name }}")
+                throw IllegalArgumentException(tr("这个文件是空的：{0}", display.ifBlank { target.name }))
             }
             readInfo(target, target.name)
         } catch (e: Exception) {
@@ -220,10 +222,10 @@ object EditorImport {
      */
     private fun readInfo(dir: File, fallbackName: String): DraftInfo {
         val json = runCatching { NativeEngine.probeChart(dir.absolutePath) }
-            .getOrElse { throw IllegalArgumentException("读不出谱面校验结果：${it.message.orEmpty()}") }
+            .getOrElse { throw IllegalArgumentException(tr("读不出谱面校验结果：{0}", it.message.orEmpty())) }
         val o = runCatching { JSONObject(json) }
-            .getOrElse { throw IllegalArgumentException("读不出谱面校验结果：$json") }
-        if (o.has("error")) throw IllegalArgumentException(o.optString("error").ifBlank { "不是有效的谱面" })
+            .getOrElse { throw IllegalArgumentException(tr("读不出谱面校验结果：{0}", json)) }
+        if (o.has("error")) throw IllegalArgumentException(o.optString("error").ifBlank { tr("不是有效的谱面") })
         val info = o.optJSONObject("info") ?: o
         val diff = info.optString("difficulty").trim()
         val level = info.optString("level").trim()

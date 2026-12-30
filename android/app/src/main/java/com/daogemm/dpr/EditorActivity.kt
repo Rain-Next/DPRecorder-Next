@@ -1,6 +1,9 @@
 package com.daogemm.dpr
 
+import com.daogemm.dpr.i18n.I18n
+
 import android.content.Context
+import android.content.res.Configuration
 import android.content.Intent
 import android.os.Bundle
 import android.util.Log
@@ -27,8 +30,14 @@ import com.daogemm.dpr.ui.EditorScreen
  */
 class EditorActivity : ComponentActivity() {
 
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        I18n.init(this)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        I18n.init(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         enableEdgeToEdge()
         hideSystemBars()

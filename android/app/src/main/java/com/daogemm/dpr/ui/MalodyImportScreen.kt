@@ -1,5 +1,7 @@
 package com.daogemm.dpr.ui
 
+import com.daogemm.dpr.i18n.tr
+
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -98,12 +100,12 @@ fun MalodyImportScreen(
         scope.launch {
             val p = withContext(Dispatchers.IO) { runCatching { NativeEngine.probeMalody(path) }.getOrNull() }
             if (p == null) {
-                message = "读不出这份 Malody 谱面"
+                message = tr("读不出这份 Malody 谱面")
                 return@launch
             }
             val o = runCatching { JSONObject(p) }.getOrNull()
             if (o == null || o.has("error")) {
-                message = o?.optString("error") ?: "解析失败"
+                message = o?.optString("error") ?: tr("解析失败")
                 return@launch
             }
             probe = MalodyProbe.parse(o)
@@ -116,7 +118,7 @@ fun MalodyImportScreen(
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
             val copied = withContext(Dispatchers.IO) { copyToCache(context, uri) }
-            if (copied == null) message = "读不到选中的文件"
+            if (copied == null) message = tr("读不到选中的文件")
             else open(copied.absolutePath)
         }
     }
@@ -125,7 +127,7 @@ fun MalodyImportScreen(
     LaunchedEffect(initialUri) {
         val uri = initialUri ?: return@LaunchedEffect
         val copied = withContext(Dispatchers.IO) { copyToCache(context, uri) }
-        if (copied == null) message = "读不到分享进来的文件"
+        if (copied == null) message = tr("读不到分享进来的文件")
         else open(copied.absolutePath)
     }
 
@@ -136,9 +138,9 @@ fun MalodyImportScreen(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
                 // ── 输入 ──
-                SectionBar("输入")
+                SectionBar(tr("输入"))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DprButton("选择 .mc / .mcz", {
+                    DprButton(tr("选择 .mc / .mcz"), {
                         filePicker.launch(arrayOf("*/*"))
                     }, accent = inputPath == null)
                 }
@@ -156,7 +158,7 @@ fun MalodyImportScreen(
                 // ── 包内的谱面 ──
                 probe?.let { p ->
                     Spacer(Modifier.height(4.dp))
-                    SectionBar("谱面（${p.charts.size} 张）")
+                    SectionBar(tr("谱面（{0} 张）", p.charts.size))
                     p.charts.forEachIndexed { i, entry ->
                         val active = i == selectedIndex
                         Row(
@@ -175,32 +177,32 @@ fun MalodyImportScreen(
                                 )
                                 Text(
                                     "${entry.modeName}${if (entry.column > 0) " ${entry.column}K" else ""}" +
-                                        "  ·  ${entry.notes} 键  ·  ${"%.0f".format(entry.duration)}s  ·  BPM ${"%.0f".format(entry.bpm)}",
+                                        tr("  ·  {0} 键  ·  {1}s  ·  BPM {2}", entry.notes, "%.0f".format(entry.duration), "%.0f".format(entry.bpm)),
                                     color = Phi.TextCaption, fontSize = 11.sp,
                                 )
                             }
                             if (entry.mode != 0 && entry.mode != 7) {
-                                Text("不支持", color = Phi.Error, fontSize = 11.sp)
+                                Text(tr("不支持"), color = Phi.Error, fontSize = 11.sp)
                             }
                         }
                     }
 
                     // ── 参数 ──
                     Spacer(Modifier.height(4.dp))
-                    SectionBar("排版参数")
+                    SectionBar(tr("排版参数"))
                     ParamGrid(
                         listOf(
-                            "判定线高度" to (lineY to { v: String -> lineY = v }),
-                            "轨道间距" to (gap to { v: String -> gap = v }),
-                            "按键流速" to (speed to { v: String -> speed = v }),
-                            "按键宽度" to (width to { v: String -> width = v }),
+                            tr("判定线高度") to (lineY to { v: String -> lineY = v }),
+                            tr("轨道间距") to (gap to { v: String -> gap = v }),
+                            tr("按键流速") to (speed to { v: String -> speed = v }),
+                            tr("按键宽度") to (width to { v: String -> width = v }),
                         )
                     )
 
                     Spacer(Modifier.height(6.dp))
                     val target = p.charts.getOrNull(selectedIndex)
                     DprButton(
-                        "转换并生成 .pez",
+                        tr("转换并生成 .pez"),
                         onClick = {
                             if (target == null || inputPath == null) return@DprButton
                             busy = true
@@ -223,9 +225,9 @@ fun MalodyImportScreen(
                                     busy = false
                                     val o = result?.let { runCatching { JSONObject(it) }.getOrNull() }
                                     message = when {
-                                        o == null -> "转换失败（native 调用异常）"
-                                        o.has("error") -> "转换失败：${o.optString("error").take(160)}"
-                                        else -> "已生成 ${o.optString("name")}.pez（${o.optInt("notes")} 键）→ ${DprPaths.DISPLAY_OUT}"
+                                        o == null -> tr("转换失败（native 调用异常）")
+                                        o.has("error") -> tr("转换失败：{0}", o.optString("error").take(160))
+                                        else -> tr("已生成 {0}.pez（{1} 键）→ {2}", o.optString("name"), o.optInt("notes"), DprPaths.DISPLAY_OUT)
                                     }
                                 }
                                 refreshOutputs()
@@ -238,9 +240,9 @@ fun MalodyImportScreen(
 
                 // ── 输出 ──
                 Spacer(Modifier.height(6.dp))
-                SectionBar("输出 · ${DprPaths.DISPLAY_OUT}")
+                SectionBar(tr("输出 · {0}", DprPaths.DISPLAY_OUT))
                 if (outputs.isEmpty()) {
-                    Text("转换过的谱面会出现在 ${DprPaths.DISPLAY_OUT}", color = Phi.TextTertiary, fontSize = 13.sp)
+                    Text(tr("转换过的谱面会出现在 {0}", DprPaths.DISPLAY_OUT), color = Phi.TextTertiary, fontSize = 13.sp)
                 } else {
                     outputs.forEach { f ->
                         Row(
@@ -250,7 +252,7 @@ fun MalodyImportScreen(
                         ) {
                             Text(f.name, color = Phi.Text, fontSize = 13.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(
-                                "删除", color = Phi.Error, fontSize = 12.sp,
+                                tr("删除"), color = Phi.Error, fontSize = 12.sp,
                                 modifier = Modifier.clickable {
                                     f.delete()
                                     scope.launch { refreshOutputs() }

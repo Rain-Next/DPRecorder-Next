@@ -1,5 +1,7 @@
 package com.daogemm.dpr.ui
 
+import com.daogemm.dpr.i18n.tr
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -82,13 +84,13 @@ fun BatchScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        "共 ${selected.size} 张 · 串行导出",
+                        tr("共 {0} 张 · 串行导出", selected.size),
                         color = Phi.TextCaption,
                         fontSize = 12.sp,
                         modifier = Modifier.weight(1f),
                     )
                     DprButton(
-                        "开始批量渲染",
+                        tr("开始批量渲染"),
                         { showSpecDialog = true },
                         accent = true,
                         enabled = selected.isNotEmpty(),
@@ -103,30 +105,30 @@ fun BatchScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = if (compact) 12.dp else 20.dp, vertical = 12.dp),
         ) {
-            Text("批量渲染", color = Phi.Text, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+            Text(tr("批量渲染"), color = Phi.Text, fontSize = 21.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(3.dp))
-            Text("多张谱面共用渲染页参数，按顺序逐张导出", color = Phi.TextCaption, fontSize = 12.sp)
+            Text(tr("多张谱面共用渲染页参数，按顺序逐张导出"), color = Phi.TextCaption, fontSize = 12.sp)
             Spacer(Modifier.height(10.dp))
 
-            DprGroup("输出参数") {
-                SummaryRow("分辨率", spec.resolution)
-                SummaryRow("帧率", "${spec.fps} FPS")
-                SummaryRow("编码器", encoder)
-                SummaryRow("质量参数", quality)
-                SummaryRow("文件名格式", fileNameFormat)
+            DprGroup(tr("输出参数")) {
+                SummaryRow(tr("分辨率"), spec.resolution)
+                SummaryRow(tr("帧率"), "${spec.fps} FPS")
+                SummaryRow(tr("编码器"), encoder)
+                SummaryRow(tr("质量参数"), quality)
+                SummaryRow(tr("文件名格式"), fileNameFormat)
                 Spacer(Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    DprButton("修改输出参数", { showSpecDialog = true })
+                    DprButton(tr("修改输出参数"), { showSpecDialog = true })
                     Spacer(Modifier.width(8.dp))
-                    DprButton("打开渲染页", onConfig)
+                    DprButton(tr("打开渲染页"), onConfig)
                 }
             }
 
-            DprGroup("谱面列表（${selected.size}）") {
+            DprGroup(tr("谱面列表（{0}）", selected.size)) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp)) {
-                    DprButton("添加谱面", onPick, accent = selected.isEmpty())
+                    DprButton(tr("添加谱面"), onPick, accent = selected.isEmpty())
                     Spacer(Modifier.width(8.dp))
-                    DprButton("清空", onClear, enabled = selected.isNotEmpty())
+                    DprButton(tr("清空"), onClear, enabled = selected.isNotEmpty())
                 }
                 if (selected.isEmpty()) {
                     Spacer(Modifier.height(4.dp))
@@ -139,7 +141,7 @@ fun BatchScreen(
                             .clickable(onClick = onPick),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text("点击添加要批量渲染的谱面", color = Phi.TextTertiary, fontSize = 13.sp)
+                        Text(tr("点击添加要批量渲染的谱面"), color = Phi.TextTertiary, fontSize = 13.sp)
                     }
                 } else {
                     selected.forEach { entry ->
@@ -169,7 +171,7 @@ fun BatchScreen(
                                 )
                             }
                             Spacer(Modifier.width(8.dp))
-                            DprTextButton("移除", { onRemove(entry) }, color = Phi.Error)
+                            DprTextButton(tr("移除"), { onRemove(entry) }, color = Phi.Error)
                         }
                     }
                 }

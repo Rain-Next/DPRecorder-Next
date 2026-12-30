@@ -1,5 +1,7 @@
 package com.daogemm.dpr.ui
 
+import com.daogemm.dpr.i18n.tr
+
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -102,12 +104,12 @@ fun ScoreCalcScreen(onTab: (String) -> Unit) {
             probing = false
             val o = raw?.let { runCatching { JSONObject(it) }.getOrNull() }
             if (o == null) {
-                message = "读不出这份谱面"
+                message = tr("读不出这份谱面")
                 inputPath = null
                 return@launch
             }
             if (o.has("error")) {
-                message = "读取失败：${o.optString("error").take(160)}"
+                message = tr("读取失败：{0}", o.optString("error").take(160))
                 inputPath = null
                 return@launch
             }
@@ -129,7 +131,7 @@ fun ScoreCalcScreen(onTab: (String) -> Unit) {
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
             val copied = withContext(Dispatchers.IO) { copyInputToCache(context, uri) }
-            if (copied == null) message = "读不到选中的文件" else probe(copied.absolutePath)
+            if (copied == null) message = tr("读不到选中的文件") else probe(copied.absolutePath)
         }
     }
 
@@ -150,13 +152,13 @@ fun ScoreCalcScreen(onTab: (String) -> Unit) {
             computedTotal = total
             computedTarget = target
             if (raw == null) {
-                message = "计算失败"
+                message = tr("计算失败")
                 return@launch
             }
             val arr = runCatching { JSONArray(raw) }.getOrNull()
             if (arr == null) {
                 val o = runCatching { JSONObject(raw) }.getOrNull()
-                message = o?.optString("error")?.let { "计算失败：${it.take(160)}" } ?: "计算失败"
+                message = o?.optString("error")?.let { tr("计算失败：{0}", it.take(160)) } ?: tr("计算失败")
                 return@launch
             }
             val list = (0 until arr.length()).mapNotNull { i ->
@@ -173,7 +175,7 @@ fun ScoreCalcScreen(onTab: (String) -> Unit) {
                 )
             }
             strategies = list
-            if (list.isEmpty()) message = "这组目标分算不出候选策略，换个目标分试试" else selected = 0
+            if (list.isEmpty()) message = tr("这组目标分算不出候选策略，换个目标分试试") else selected = 0
         }
     }
 
@@ -207,9 +209,9 @@ fun ScoreCalcScreen(onTab: (String) -> Unit) {
                 val parsed = raw?.let { decodeJsonString(it) }
                 val o = raw?.let { runCatching { JSONObject(it) }.getOrNull() }
                 message = when {
-                    raw == null -> "写入失败（native 调用异常）"
-                    raw.trim().startsWith("{") && o?.has("error") == true -> "写入失败：${o.optString("error").take(160)}"
-                    else -> "已写入 ${parsed?.substringAfterLast('/') ?: raw.take(120)} → ${DprPaths.DISPLAY_OUT}"
+                    raw == null -> tr("写入失败（native 调用异常）")
+                    raw.trim().startsWith("{") && o?.has("error") == true -> tr("写入失败：{0}", o.optString("error").take(160))
+                    else -> tr("已写入 {0} → {1}", parsed?.substringAfterLast('/') ?: raw.take(120), DprPaths.DISPLAY_OUT)
                 }
                 refreshOutputs()
             }
@@ -230,23 +232,23 @@ fun ScoreCalcScreen(onTab: (String) -> Unit) {
                 ) {
                     Text(
                         when {
-                            probing -> "读取谱面中…"
-                            computing -> "计算中…"
-                            writing -> "写入中…"
+                            probing -> tr("读取谱面中…")
+                            computing -> tr("计算中…")
+                            writing -> tr("写入中…")
                             message != null -> message!!
-                            current != null -> "判定分 ${judgePoints(current, computedTotal)} + 连击分 ${comboPoints(current, computedTotal)}"
-                            else -> "导入谱面后计算候选"
+                            current != null -> tr("判定分 {0} + 连击分 {1}", judgePoints(current, computedTotal), comboPoints(current, computedTotal))
+                            else -> tr("导入谱面后计算候选")
                         },
-                        color = if (message != null && (message!!.contains("失败") || message!!.contains("读不出"))) Phi.Error else Phi.TextSecondary,
+                        color = if (message != null && (message!!.contains(tr("失败")) || message!!.contains(tr("读不出")))) Phi.Error else Phi.TextSecondary,
                         fontSize = 12.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
                     Spacer(Modifier.width(8.dp))
-                    DprButton("计算候选", { compute() }, enabled = inputPath != null && !computing && !probing)
+                    DprButton(tr("计算候选"), { compute() }, enabled = inputPath != null && !computing && !probing)
                     Spacer(Modifier.width(8.dp))
-                    DprButton("写入谱面", { write() }, accent = true, enabled = current != null && !writing)
+                    DprButton(tr("写入谱面"), { write() }, accent = true, enabled = current != null && !writing)
                 }
             }
         },
@@ -257,20 +259,20 @@ fun ScoreCalcScreen(onTab: (String) -> Unit) {
                 .verticalScroll(rememberScrollState())
                 .padding(start = 24.dp, end = 24.dp, top = 20.dp),
         ) {
-            Text("分数计算器", color = Phi.Text, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            Text(tr("分数计算器"), color = Phi.Text, fontSize = 24.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(6.dp))
-            DprHint("导入一张谱面，按指定分数反推判定策略（漏几颗 / 几颗 Good / 断在哪一段），写进新的谱面包。")
+            DprHint(tr("导入一张谱面，按指定分数反推判定策略（漏几颗 / 几颗 Good / 断在哪一段），写进新的谱面包。"))
 
-            DprGroup("谱面") {
+            DprGroup(tr("谱面")) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    DprButton("选择谱面", { picker.launch(arrayOf("*/*")) }, accent = inputPath == null)
+                    DprButton(tr("选择谱面"), { picker.launch(arrayOf("*/*")) }, accent = inputPath == null)
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
-                            inputPath?.let { infoName.ifBlank { it.substringAfterLast('/') } } ?: "未选择（.pez / .zip 谱面包）",
+                            inputPath?.let { infoName.ifBlank { it.substringAfterLast('/') } } ?: tr("未选择（.pez / .zip 谱面包）"),
                             color = if (inputPath == null) Phi.TextCaption else Phi.Text,
                             fontSize = 14.sp,
                             maxLines = 1,
@@ -290,7 +292,7 @@ fun ScoreCalcScreen(onTab: (String) -> Unit) {
                     ) {
                         listOf(
                             "TAP" to counts[0], "HOLD" to counts[1], "DRAG" to counts[2],
-                            "FLICK" to counts[3], "总按键数" to totalNotes,
+                            "FLICK" to counts[3], tr("总按键数") to totalNotes,
                         ).forEach { (label, value) ->
                             Column(Modifier.weight(1f)) {
                                 Text("$value", color = Phi.Text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
@@ -302,16 +304,16 @@ fun ScoreCalcScreen(onTab: (String) -> Unit) {
                 }
             }
 
-            DprGroup("参数") {
+            DprGroup(tr("参数")) {
                 DprConfigGrid(
                     cells = listOf(
-                        CfgCell("总分") {
+                        CfgCell(tr("总分")) {
                             DprTextField(totalScore, { totalScore = it }, numeric = true, modifier = Modifier.fillMaxWidth())
                         },
-                        CfgCell("目标分数") {
+                        CfgCell(tr("目标分数")) {
                             DprTextField(targetScore, { targetScore = it }, numeric = true, modifier = Modifier.fillMaxWidth())
                         },
-                        CfgCell("候选条数") {
+                        CfgCell(tr("候选条数")) {
                             DprTextField(limit, { limit = it }, numeric = true, modifier = Modifier.fillMaxWidth())
                         },
                     ),
@@ -319,10 +321,10 @@ fun ScoreCalcScreen(onTab: (String) -> Unit) {
                 )
             }
 
-            DprGroup("候选策略") {
+            DprGroup(tr("候选策略")) {
                 if (strategies.isEmpty()) {
                     Text(
-                        if (computing) "计算中…" else "还没有候选策略，点底部「计算候选」生成",
+                        if (computing) tr("计算中…") else tr("还没有候选策略，点底部「计算候选」生成"),
                         color = Phi.TextCaption,
                         fontSize = 13.sp,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
@@ -355,7 +357,7 @@ fun ScoreCalcScreen(onTab: (String) -> Unit) {
                                     modifier = Modifier.weight(1f),
                                 )
                                 Text(
-                                    if (delta == 0) "精确命中" else if (delta > 0) "+$delta" else "$delta",
+                                    if (delta == 0) tr("精确命中") else if (delta > 0) "+$delta" else "$delta",
                                     color = if (delta == 0) Phi.Success else Phi.Accent,
                                     fontSize = 12.sp,
                                 )
@@ -377,10 +379,10 @@ fun ScoreCalcScreen(onTab: (String) -> Unit) {
                 }
             }
 
-            DprGroup("输出 · ${DprPaths.DISPLAY_OUT}") {
+            DprGroup(tr("输出 · {0}", DprPaths.DISPLAY_OUT)) {
                 if (outputs.isEmpty()) {
                     Text(
-                        "写好的谱面包会出现在 ${DprPaths.DISPLAY_OUT}",
+                        tr("写好的谱面包会出现在 {0}", DprPaths.DISPLAY_OUT),
                         color = Phi.TextCaption,
                         fontSize = 13.sp,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
@@ -400,7 +402,7 @@ fun ScoreCalcScreen(onTab: (String) -> Unit) {
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            DprTextButton("删除", {
+                            DprTextButton(tr("删除"), {
                                 f.delete()
                                 scope.launch { refreshOutputs() }
                             }, color = Phi.Error)

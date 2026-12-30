@@ -1,5 +1,7 @@
 package com.daogemm.dpr.ui
 
+import com.daogemm.dpr.i18n.tr
+
 import android.content.Intent
 import android.media.MediaCodecList
 import android.net.Uri
@@ -97,11 +99,11 @@ fun SettingsScreen(onBack: () -> Unit, onTab: (String) -> Unit) {
 
     pendingDelete?.let { pack ->
         PhiDialog(
-            title = "删除资源包",
+            title = tr("删除资源包"),
             onDismissRequest = { pendingDelete = null },
             actions = {
-                PhiDialogButton("取消", { pendingDelete = null })
-                PhiDialogButton("删除", {
+                PhiDialogButton(tr("取消"), { pendingDelete = null })
+                PhiDialogButton(tr("删除"), {
                     AppendantStore.remove(context, pack)
                     pendingDelete = null
                     packRefresh++
@@ -109,7 +111,7 @@ fun SettingsScreen(onBack: () -> Unit, onTab: (String) -> Unit) {
             },
         ) {
             PhiDialogLine(
-                "从 appendant/ 里删除 ${pack.name}.zip？原文件不在别处，删掉就得重新导入。",
+                tr("从 appendant/ 里删除 {0}.zip？原文件不在别处，删掉就得重新导入。", pack.name),
                 dim = false,
             )
         }
@@ -124,11 +126,11 @@ fun SettingsScreen(onBack: () -> Unit, onTab: (String) -> Unit) {
 
     if (confirmReset) {
         PhiDialog(
-            title = "重置设置",
+            title = tr("重置设置"),
             onDismissRequest = { confirmReset = false },
             actions = {
-                PhiDialogButton("取消", { confirmReset = false })
-                PhiDialogButton("重置", {
+                PhiDialogButton(tr("取消"), { confirmReset = false })
+                PhiDialogButton(tr("重置"), {
                     GameSettings.reset(context)
                     s = GameSettings.load(context)
                     (context as? com.daogemm.dpr.MainActivity)?.applyPreviewFullscreen()
@@ -136,7 +138,7 @@ fun SettingsScreen(onBack: () -> Unit, onTab: (String) -> Unit) {
                 }, primary = true)
             },
         ) {
-            PhiDialogLine("恢复全部默认值？渲染面板的参数不会重置。", dim = false)
+            PhiDialogLine(tr("恢复全部默认值？渲染面板的参数不会重置。"), dim = false)
         }
     }
 
@@ -209,36 +211,36 @@ fun SettingsScreen(onBack: () -> Unit, onTab: (String) -> Unit) {
         ) {
             // ── 一、设置（通用）──
             DprPlainGroup(
-                title = "设置",
-                action = { DprTextButton("重置", { confirmReset = true }, color = Phi.TextSecondary) },
+                title = tr("设置"),
+                action = { DprTextButton(tr("重置"), { confirmReset = true }, color = Phi.TextSecondary) },
             ) {
                 DprConfigGrid(
                     cells = listOf(
-                        sw("输出日志到控制台", s.printStderr) { v -> update { it.copy(printStderr = v) } },
-                        sw("输出预览性能到控制台", s.printPreviewStats) { v -> update { it.copy(printPreviewStats = v) } },
-                        sw("列表默认展开", s.listExpand) { v -> update { it.copy(listExpand = v) } },
-                        sw("预览全屏", s.previewFullscreen) { v -> update { it.copy(previewFullscreen = v) } },
-                        sw("启用游玩按钮", s.enablePlayButton) { v -> update { it.copy(enablePlayButton = v) } },
-                        sw("显示帧率", s.showFps) { v -> update { it.copy(showFps = v) } },
-                        sw("低分辨率模式", s.lowResolution) { v -> update { it.copy(lowResolution = v) } },
-                        sw("显示判定范围", s.showJudgeRange) { v -> update { it.copy(showJudgeRange = v) } },
-                        sw("自动调整偏移", s.autoTweakOffset) { v -> update { it.copy(autoTweakOffset = v) } },
-                        sw("双击暂停", s.doubleClickToPause) { v -> update { it.copy(doubleClickToPause = v) } },
-                        slider("音乐音量", s.musicVolume, 0f..1f, "${(s.musicVolume * 100).toInt()}%") { v ->
+                        sw(tr("输出日志到控制台"), s.printStderr) { v -> update { it.copy(printStderr = v) } },
+                        sw(tr("输出预览性能到控制台"), s.printPreviewStats) { v -> update { it.copy(printPreviewStats = v) } },
+                        sw(tr("列表默认展开"), s.listExpand) { v -> update { it.copy(listExpand = v) } },
+                        sw(tr("预览全屏"), s.previewFullscreen) { v -> update { it.copy(previewFullscreen = v) } },
+                        sw(tr("启用游玩按钮"), s.enablePlayButton) { v -> update { it.copy(enablePlayButton = v) } },
+                        sw(tr("显示帧率"), s.showFps) { v -> update { it.copy(showFps = v) } },
+                        sw(tr("低分辨率模式"), s.lowResolution) { v -> update { it.copy(lowResolution = v) } },
+                        sw(tr("显示判定范围"), s.showJudgeRange) { v -> update { it.copy(showJudgeRange = v) } },
+                        sw(tr("自动调整偏移"), s.autoTweakOffset) { v -> update { it.copy(autoTweakOffset = v) } },
+                        sw(tr("双击暂停"), s.doubleClickToPause) { v -> update { it.copy(doubleClickToPause = v) } },
+                        slider(tr("音乐音量"), s.musicVolume, 0f..1f, "${(s.musicVolume * 100).toInt()}%") { v ->
                             update { it.copy(musicVolume = v) }
                         },
-                        slider("音效音量", s.sfxVolume, 0f..1f, "${(s.sfxVolume * 100).toInt()}%") { v ->
+                        slider(tr("音效音量"), s.sfxVolume, 0f..1f, "${(s.sfxVolume * 100).toInt()}%") { v ->
                             update { it.copy(sfxVolume = v) }
                         },
                         slider(
-                            "谱面偏移", s.offsetMs, -200f..200f,
+                            tr("谱面偏移"), s.offsetMs, -200f..200f,
                             String.format(Locale.US, "%+.0f ms", s.offsetMs),
                         ) { v -> update { it.copy(offsetMs = v) } },
                         slider(
-                            "下落速度", s.speed, 0.5f..2f,
+                            tr("下落速度"), s.speed, 0.5f..2f,
                             String.format(Locale.US, "%.2fx", s.speed),
                         ) { v -> update { it.copy(speed = v) } },
-                        slider("任务条宽度", s.stripWidth.toFloat(), 15f..100f, "${s.stripWidth}%") { v ->
+                        slider(tr("任务条宽度"), s.stripWidth.toFloat(), 15f..100f, "${s.stripWidth}%") { v ->
                             update { it.copy(stripWidth = v.toInt()) }
                         },
                     ),
@@ -247,13 +249,13 @@ fun SettingsScreen(onBack: () -> Unit, onTab: (String) -> Unit) {
             }
 
             // ── 判定机制（上游 2026-12：DPS 设置页同款，只作用于手动游玩）──
-            val presetNames = listOf("宽判", "严判（课题模式）", "自定义")
-            val modeNames = listOf("常规判定", "全屏判定", "扫键允许")
+            val presetNames = listOf(tr("宽判"), tr("严判（课题模式）"), tr("自定义"))
+            val modeNames = listOf(tr("常规判定"), tr("全屏判定"), tr("扫键允许"))
             val windowLabels = listOf(
-                "TAP 提前 BAD", "TAP 提前 GOOD", "TAP 提前 PERFECT", "TAP 延后 PERFECT", "TAP 延后 GOOD", "TAP 延后 BAD",
-                "HOLD 提前 BAD", "HOLD 提前 GOOD", "HOLD 提前 PERFECT", "HOLD 延后 PERFECT", "HOLD 延后 GOOD", "HOLD 延后 BAD",
-                "FLICK 提前 PERFECT", "FLICK 延后 PERFECT",
-                "DRAG 提前 PERFECT", "DRAG 延后 PERFECT",
+                tr("TAP 提前 BAD"), tr("TAP 提前 GOOD"), tr("TAP 提前 PERFECT"), tr("TAP 延后 PERFECT"), tr("TAP 延后 GOOD"), tr("TAP 延后 BAD"),
+                tr("HOLD 提前 BAD"), tr("HOLD 提前 GOOD"), tr("HOLD 提前 PERFECT"), tr("HOLD 延后 PERFECT"), tr("HOLD 延后 GOOD"), tr("HOLD 延后 BAD"),
+                tr("FLICK 提前 PERFECT"), tr("FLICK 延后 PERFECT"),
+                tr("DRAG 提前 PERFECT"), tr("DRAG 延后 PERFECT"),
             )
             fun setWindow(index: Int, raw: String) {
                 val cur = s.judgeWindowValues()
@@ -261,12 +263,12 @@ fun SettingsScreen(onBack: () -> Unit, onTab: (String) -> Unit) {
                 cur[index] = v
                 update { it.copy(judgeWindows = cur.joinToString(",") { n -> if (n == n.toInt().toFloat()) n.toInt().toString() else n.toString() }) }
             }
-            DprPlainGroup(title = "判定机制") {
+            DprPlainGroup(title = tr("判定机制")) {
                 DprConfigGrid(
                     cells = buildList {
                         add(
                             CfgCell(
-                                label = "判定宽度",
+                                label = tr("判定宽度"),
                                 labelWidth = labelW,
                                 control = {
                                     DprDropdown(
@@ -283,7 +285,7 @@ fun SettingsScreen(onBack: () -> Unit, onTab: (String) -> Unit) {
                         )
                         add(
                             CfgCell(
-                                label = "判定模式",
+                                label = tr("判定模式"),
                                 labelWidth = labelW,
                                 control = {
                                     DprDropdown(
@@ -321,36 +323,36 @@ fun SettingsScreen(onBack: () -> Unit, onTab: (String) -> Unit) {
                     },
                     fillControl = true,
                 )
-                DprHint("判定宽度与判定模式只作用于手动游玩（预览与渲染照旧宽判）。自定义边界单位毫秒：提前为负、延后为正；TAP / HOLD 依次是 BAD-、GOOD-、PERFECT-、PERFECT+、GOOD+、BAD+，FLICK / DRAG 只有 PERFECT 两侧。")
+                DprHint(tr("判定宽度与判定模式只作用于手动游玩（预览与渲染照旧宽判）。自定义边界单位毫秒：提前为负、延后为正；TAP / HOLD 依次是 BAD-、GOOD-、PERFECT-、PERFECT+、GOOD+、BAD+，FLICK / DRAG 只有 PERFECT 两侧。"))
             }
 
             // ── 二、DPR ──
             DprPlainGroup(title = "DPR") {
                 DprConfigGrid(
                     cells = listOf(
-                        textCell("FFmpeg 路径", "系统内置 MediaCodec（无需 FFmpeg）"),
-                        textCell("AVC 编码器", if (encoders.first) "系统 MediaCodec（可用）" else "不可用"),
-                        textCell("HEVC 编码器", if (encoders.second) "系统 MediaCodec（可用）" else "不可用"),
-                        textCell("MPEG-4 编码器", if (encoders.third) "系统 MediaCodec（可用）" else "不可用"),
+                        textCell(tr("FFmpeg 路径"), tr("系统内置 MediaCodec（无需 FFmpeg）")),
+                        textCell(tr("AVC 编码器"), if (encoders.first) tr("系统 MediaCodec（可用）") else tr("不可用")),
+                        textCell(tr("HEVC 编码器"), if (encoders.second) tr("系统 MediaCodec（可用）") else tr("不可用")),
+                        textCell(tr("MPEG-4 编码器"), if (encoders.third) tr("系统 MediaCodec（可用）") else tr("不可用")),
                     ),
                     fillControl = true,
                 )
             }
 
             // ── 资源包（appendant）──
-            DprPlainGroup(title = "资源包") {
+            DprPlainGroup(title = tr("资源包")) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        if (packs.isEmpty()) "还没有资源包" else "已安装 ${packs.size} 个",
+                        if (packs.isEmpty()) tr("还没有资源包") else tr("已安装 {0} 个", packs.size),
                         color = Phi.Text,
                         fontSize = 16.sp,
                         modifier = Modifier.weight(1f),
                     )
                     DprButton(
-                        "导入 zip",
+                        tr("导入 zip"),
                         { packImporter.launch(arrayOf("application/zip", "application/octet-stream", "*/*")) },
                         accent = true,
                     )
@@ -389,13 +391,13 @@ fun SettingsScreen(onBack: () -> Unit, onTab: (String) -> Unit) {
                                 }
                                 if (!pack.complete) {
                                     Spacer(Modifier.width(6.dp))
-                                    Text("缺 ${pack.missing.size} 项", color = Phi.Error, fontSize = 11.sp)
+                                    Text(tr("缺 {0} 项", pack.missing.size), color = Phi.Error, fontSize = 11.sp)
                                 }
                             }
                             Spacer(Modifier.height(2.dp))
                             Text(
-                                pack.name + " · " + pack.fileCount + " 项" +
-                                    if (pack.complete) "" else " · 缺 " + pack.missing.joinToString("、"),
+                                pack.name + " · " + pack.fileCount + tr(" 项") +
+                                    if (pack.complete) "" else tr(" · 缺 ") + pack.missing.joinToString("、"),
                                 color = Phi.TextCaption,
                                 fontSize = 12.sp,
                                 maxLines = 1,
@@ -403,24 +405,24 @@ fun SettingsScreen(onBack: () -> Unit, onTab: (String) -> Unit) {
                             )
                         }
                         Spacer(Modifier.width(8.dp))
-                        DprTextButton("删除", { pendingDelete = pack }, color = Phi.Error)
+                        DprTextButton(tr("删除"), { pendingDelete = pack }, color = Phi.Error)
                     }
                 }
                 Column(Modifier.padding(horizontal = 16.dp)) {
-                    DprHint("支持 appendant.outline / official / old / retri / rr / milthm（皮肤包）与 lava / spas / qzk / cp / message（演出包）。导入后皮肤在「渲染 → 资源包 → 资源包路径」里选，演出包按谱面自动取用；演出贴图是启动时缓存的，换包后重启应用生效。")
-                    DprHint("也可以直接把 zip 拷到 $dataRoot/appendant，文件名必须是 appendant.<名字>.zip。")
+                    DprHint(tr("支持 appendant.outline / official / old / retri / rr / milthm（皮肤包）与 lava / spas / qzk / cp / message（演出包）。导入后皮肤在「渲染 → 资源包 → 资源包路径」里选，演出包按谱面自动取用；演出贴图是启动时缓存的，换包后重启应用生效。"))
+                    DprHint(tr("也可以直接把 zip 拷到 {0}/appendant，文件名必须是 appendant.<名字>.zip。", dataRoot))
                 }
             }
 
             // ── 输出目录与存储权限 ──
-            DprPlainGroup(title = "输出与存储权限") {
+            DprPlainGroup(title = tr("输出与存储权限")) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
                         Text(
-                            "所有转谱 / 分数计算器 / 谱面修改 / 导出视频的统一输出目录：",
+                            tr("所有转谱 / 分数计算器 / 谱面修改 / 导出视频的统一输出目录："),
                             color = Phi.Text, fontSize = 13.sp,
                         )
                         Text(
@@ -428,26 +430,26 @@ fun SettingsScreen(onBack: () -> Unit, onTab: (String) -> Unit) {
                             color = Phi.Accent, fontSize = 13.sp,
                         )
                         Text(
-                            if (storageGranted) "所有文件访问权限：已授予" else "所有文件访问权限：未授予（写入前会自动申请）",
+                            if (storageGranted) tr("所有文件访问权限：已授予") else tr("所有文件访问权限：未授予（写入前会自动申请）"),
                             color = if (storageGranted) Phi.TextSecondary else Phi.Error, fontSize = 12.sp,
                         )
                     }
                     Spacer(Modifier.width(8.dp))
-                    DprButton(if (storageGranted) "重新授权" else "授予权限", {
+                    DprButton(if (storageGranted) tr("重新授权") else tr("授予权限"), {
                         storage.run { storageGranted = true }
                     })
                 }
             }
 
             // ── 调试 ──
-            DprPlainGroup(title = "调试") {
+            DprPlainGroup(title = tr("调试")) {
                 DprConfigGrid(
                     cells = buildList {
-                        add(sw("显示调试项", s.debugEnabled) { v -> update { it.copy(debugEnabled = v) } })
+                        add(sw(tr("显示调试项"), s.debugEnabled) { v -> update { it.copy(debugEnabled = v) } })
                         if (s.debugEnabled) {
                             add(
                                 CfgCell(
-                                    label = "AVC 编码器名称",
+                                    label = tr("AVC 编码器名称"),
                                     labelWidth = labelW,
                                     control = {
                                         DprTextField(
@@ -461,7 +463,7 @@ fun SettingsScreen(onBack: () -> Unit, onTab: (String) -> Unit) {
                             )
                             add(
                                 CfgCell(
-                                    label = "HEVC 编码器名称",
+                                    label = tr("HEVC 编码器名称"),
                                     labelWidth = labelW,
                                     control = {
                                         DprTextField(
@@ -477,11 +479,11 @@ fun SettingsScreen(onBack: () -> Unit, onTab: (String) -> Unit) {
                     },
                     fillControl = true,
                 )
-                DprHint("留空自动选择系统编码器。")
+                DprHint(tr("留空自动选择系统编码器。"))
             }
 
             // ── 关于 ──
-            DprPlainGroup(title = "关于") {
+            DprPlainGroup(title = tr("关于")) {
                 fun valueCell(label: String, value: String) = fullCell(label) {
                     Text(value, color = Phi.TextSecondary, fontSize = 15.2.sp, lineHeight = 26.sp)
                 }
@@ -495,15 +497,15 @@ fun SettingsScreen(onBack: () -> Unit, onTab: (String) -> Unit) {
                 }
                 DprConfigGrid(
                     cells = listOf(
-                        valueCell("项目", "DPRecorder Android 移植 (v1.4.7-android)"),
-                        valueCell("作者", "DaogeMM"),
-                        valueCell("上游", "github.com/DaogeMM/DPRecorder"),
-                        linkCell("仓库", "查看仓库 ›") { openUrl("https://github.com/DaogeMM/DPRecorder") },
-                        linkCell("上游项目", "Phira-Pro ›") { openUrl("https://github.com/Phira-Pro/Phira-Pro") },
-                        linkCell("许可证", "GPL-3.0 开源许可证 ›") {
+                        valueCell(tr("项目"), tr("DPRecorder Android 移植 (v1.4.7-android)")),
+                        valueCell(tr("作者"), "DaogeMM"),
+                        valueCell(tr("上游"), "github.com/DaogeMM/DPRecorder"),
+                        linkCell(tr("仓库"), tr("查看仓库 ›")) { openUrl("https://github.com/DaogeMM/DPRecorder") },
+                        linkCell(tr("上游项目"), "Phira-Pro ›") { openUrl("https://github.com/Phira-Pro/Phira-Pro") },
+                        linkCell(tr("许可证"), tr("GPL-3.0 开源许可证 ›")) {
                             openUrl("https://github.com/DaogeMM/DPRecorder/blob/master/LICENSE")
                         },
-                        valueCell("声明", "本项目为非官方移植，资源与谱面版权归各自作者所有。"),
+                        valueCell(tr("声明"), tr("本项目为非官方移植，资源与谱面版权归各自作者所有。")),
                     ),
                     preferColumns = 1,
                 )

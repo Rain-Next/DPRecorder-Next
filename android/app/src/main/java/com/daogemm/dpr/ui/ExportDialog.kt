@@ -1,5 +1,7 @@
 package com.daogemm.dpr.ui
 
+import com.daogemm.dpr.i18n.tr
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -155,7 +157,7 @@ fun RenderTaskStrip(
                 if (task.status == ExportStatus.QUEUED) {
                     Icon(
                         Icons.Outlined.HourglassEmpty,
-                        contentDescription = "排队中",
+                        contentDescription = tr("排队中"),
                         tint = Phi.Accent,
                         modifier = Modifier.size(14.dp),
                     )
@@ -163,9 +165,9 @@ fun RenderTaskStrip(
                 }
                 Text(
                     when {
-                        task.muxing -> "合并音频"
-                        task.status == ExportStatus.LOADING -> "装载中"
-                        task.status == ExportStatus.QUEUED -> "排队中"
+                        task.muxing -> tr("合并音频")
+                        task.status == ExportStatus.LOADING -> tr("装载中")
+                        task.status == ExportStatus.QUEUED -> tr("排队中")
                         else -> "${(pct * 100).toInt()}%"
                     },
                     color = Phi.Accent,
@@ -173,7 +175,7 @@ fun RenderTaskStrip(
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    "取消",
+                    tr("取消"),
                     color = Phi.Error,
                     fontSize = 11.sp,
                     modifier = Modifier.clickable { queue.cancel(task.id) },

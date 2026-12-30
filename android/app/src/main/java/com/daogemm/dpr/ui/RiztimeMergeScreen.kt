@@ -1,5 +1,7 @@
 package com.daogemm.dpr.ui
 
+import com.daogemm.dpr.i18n.tr
+
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
@@ -98,7 +100,7 @@ fun RiztimeMergeScreen(onTab: (String) -> Unit) {
             val copied = withContext(Dispatchers.IO) { copyInputToCache(context, uri) }
             if (copied == null) {
                 probing = false
-                message = "读不到选中的文件"
+                message = tr("读不到选中的文件")
                 return@launch
             }
             val raw = withContext(Dispatchers.IO) {
@@ -107,7 +109,7 @@ fun RiztimeMergeScreen(onTab: (String) -> Unit) {
             probing = false
             val o = raw?.let { runCatching { JSONObject(it) }.getOrNull() }
             if (o == null || o.has("error")) {
-                message = "无法识别为 Rizline 或 Phigros 谱面：请检查文件格式"
+                message = tr("无法识别为 Rizline 或 Phigros 谱面：请检查文件格式")
                 return@launch
             }
             when (o.optString("kind")) {
@@ -119,7 +121,7 @@ fun RiztimeMergeScreen(onTab: (String) -> Unit) {
                     phigrosPath = copied.absolutePath
                     phigrosProbe = o.optJSONObject("phigros")
                 }
-                else -> message = "无法识别为 Rizline 或 Phigros 谱面：请检查文件格式"
+                else -> message = tr("无法识别为 Rizline 或 Phigros 谱面：请检查文件格式")
             }
         }
     }
@@ -135,7 +137,7 @@ fun RiztimeMergeScreen(onTab: (String) -> Unit) {
         val rz = rizlinePath
         val pg = phigrosPath
         if (rz == null || pg == null) {
-            message = "需要同时导入一张 Rizline 谱面和一张 Phigros 谱面"
+            message = tr("需要同时导入一张 Rizline 谱面和一张 Phigros 谱面")
             return
         }
         if (busy) return
@@ -160,16 +162,16 @@ fun RiztimeMergeScreen(onTab: (String) -> Unit) {
                 busy = false
                 val o = raw?.let { runCatching { JSONObject(it) }.getOrNull() }
                 if (raw == null) {
-                    message = "合并失败（native 调用异常）"
+                    message = tr("合并失败（native 调用异常）")
                     return@launch
                 }
                 if (o?.has("error") == true) {
-                    message = "合并失败：${o.optString("error").take(160)}"
+                    message = tr("合并失败：{0}", o.optString("error").take(160))
                     return@launch
                 }
                 val notes = o?.optInt("notes", 0) ?: 0
                 val path = o?.optString("path").orEmpty()
-                message = "已生成谱面包（$notes 个音符）：${path.substringAfterLast('/')} → ${DprPaths.DISPLAY_OUT}"
+                message = tr("已生成谱面包（{0} 个音符）：{1} → {2}", notes, path.substringAfterLast('/'), DprPaths.DISPLAY_OUT)
                 refreshOutputs()
             }
         }
@@ -191,11 +193,11 @@ fun RiztimeMergeScreen(onTab: (String) -> Unit) {
             val notes = probe.optInt("notes", 0)
             val challenges = probe.optInt("challenges", 0)
             val themes = probe.optInt("themes", 0)
-            "$notes 个音符 · $challenges 个挑战时段 · $themes 套主题色"
+            tr("{0} 个音符 · {1} 个挑战时段 · {2} 套主题色", notes, challenges, themes)
         } else {
             val notes = probe.optInt("notes", 0)
             val has = probe.optBoolean("hasRiztime", false)
-            "$notes 个音符" + if (has) " · 已含 Riztime（将被覆盖）" else ""
+            tr("{0} 个音符", notes) + if (has) tr(" · 已含 Riztime（将被覆盖）") else ""
         }
     }
 
@@ -212,12 +214,12 @@ fun RiztimeMergeScreen(onTab: (String) -> Unit) {
                 ) {
                     Text(
                         when {
-                            probing -> "读取谱面…"
-                            busy -> "合并中…"
+                            probing -> tr("读取谱面…")
+                            busy -> tr("合并中…")
                             message != null -> message!!
-                            else -> "导入两张谱面后输出"
+                            else -> tr("导入两张谱面后输出")
                         },
-                        color = if (message != null && message!!.contains("失败") || message?.startsWith("无法识别") == true || message?.startsWith("需要") == true) Phi.Error else Phi.TextSecondary,
+                        color = if (message != null && message!!.contains(tr("失败")) || message?.startsWith(tr("无法识别")) == true || message?.startsWith(tr("需要")) == true) Phi.Error else Phi.TextSecondary,
                         fontSize = 12.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -225,7 +227,7 @@ fun RiztimeMergeScreen(onTab: (String) -> Unit) {
                     )
                     Spacer(Modifier.width(8.dp))
                     DprButton(
-                        "输出谱面",
+                        tr("输出谱面"),
                         { merge() },
                         accent = true,
                         enabled = rizlinePath != null && phigrosPath != null && !busy && !probing,
@@ -240,20 +242,20 @@ fun RiztimeMergeScreen(onTab: (String) -> Unit) {
                 .verticalScroll(rememberScrollState())
                 .padding(start = 24.dp, end = 24.dp, top = 20.dp),
         ) {
-            Text("Riztime 合并", color = Phi.Text, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+            Text(tr("Riztime 合并"), color = Phi.Text, fontSize = 24.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(6.dp))
-            DprHint("把一张 Rizline 谱面的 Riztime（挑战时段与主题色）写进一张 Phigros 谱面。选择文件后按内容自动分辨格式，放进对应的位置。")
+            DprHint(tr("把一张 Rizline 谱面的 Riztime（挑战时段与主题色）写进一张 Phigros 谱面。选择文件后按内容自动分辨格式，放进对应的位置。"))
 
-            DprGroup("Rizline 谱面") {
+            DprGroup(tr("Rizline 谱面")) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    DprButton("选择 Rizline 谱面", { rizlinePicker.launch(arrayOf("*/*")) }, accent = rizlinePath == null)
+                    DprButton(tr("选择 Rizline 谱面"), { rizlinePicker.launch(arrayOf("*/*")) }, accent = rizlinePath == null)
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
-                            probeTitle(rizlineProbe, if (rizlinePath == null) "未选择（Rizline 谱面包 / chart.json）" else rizlinePath!!.substringAfterLast('/')),
+                            probeTitle(rizlineProbe, if (rizlinePath == null) tr("未选择（Rizline 谱面包 / chart.json）") else rizlinePath!!.substringAfterLast('/')),
                             color = if (rizlinePath == null) Phi.TextCaption else Phi.Text,
                             fontSize = 14.sp,
                             maxLines = 1,
@@ -267,16 +269,16 @@ fun RiztimeMergeScreen(onTab: (String) -> Unit) {
                 }
             }
 
-            DprGroup("Phigros 谱面") {
+            DprGroup(tr("Phigros 谱面")) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    DprButton("选择 Phigros 谱面", { phigrosPicker.launch(arrayOf("*/*")) }, accent = phigrosPath == null)
+                    DprButton(tr("选择 Phigros 谱面"), { phigrosPicker.launch(arrayOf("*/*")) }, accent = phigrosPath == null)
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
-                            probeTitle(phigrosProbe, if (phigrosPath == null) "未选择（.pez / .zip 谱面包）" else phigrosPath!!.substringAfterLast('/')),
+                            probeTitle(phigrosProbe, if (phigrosPath == null) tr("未选择（.pez / .zip 谱面包）") else phigrosPath!!.substringAfterLast('/')),
                             color = if (phigrosPath == null) Phi.TextCaption else Phi.Text,
                             fontSize = 14.sp,
                             maxLines = 1,
@@ -293,7 +295,7 @@ fun RiztimeMergeScreen(onTab: (String) -> Unit) {
             DprGroup("Riztime") {
                 DprConfigGrid(
                     cells = listOf(
-                        CfgCell("Riztime 偏移（秒）") {
+                        CfgCell(tr("Riztime 偏移（秒）")) {
                             DprTextField(
                                 value = offset,
                                 onValueChange = { offset = it; saveOptions() },
@@ -301,22 +303,22 @@ fun RiztimeMergeScreen(onTab: (String) -> Unit) {
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         },
-                        CfgCell("非 Riztime 背景色") {
+                        CfgCell(tr("非 Riztime 背景色")) {
                             TogglePair(nonRiztimeBg, onChange = { nonRiztimeBg = it; saveOptions() })
                         },
-                        CfgCell("按键描边") {
+                        CfgCell(tr("按键描边")) {
                             TogglePair(noteOutline, onChange = { noteOutline = it; saveOptions() })
                         },
                     ),
                     preferColumns = 3,
                 )
-                DprHint("偏移正值让挑战整体后移，负值相反。非 Riztime 背景色：关闭时非 Riztime 时段退回谱面原背景（虚化曲绘）。按键描边：输出谱面包自带按键描边设置，关闭则不写入。")
+                DprHint(tr("偏移正值让挑战整体后移，负值相反。非 Riztime 背景色：关闭时非 Riztime 时段退回谱面原背景（虚化曲绘）。按键描边：输出谱面包自带按键描边设置，关闭则不写入。"))
             }
 
-            DprGroup("输出文件 · ${DprPaths.DISPLAY_OUT}") {
+            DprGroup(tr("输出文件 · {0}", DprPaths.DISPLAY_OUT)) {
                 if (outputs.isEmpty()) {
                     Text(
-                        "合并后的谱面包（.Riztime.pez）会出现在 ${DprPaths.DISPLAY_OUT}",
+                        tr("合并后的谱面包（.Riztime.pez）会出现在 {0}", DprPaths.DISPLAY_OUT),
                         color = Phi.TextCaption,
                         fontSize = 13.sp,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
@@ -345,7 +347,7 @@ fun RiztimeMergeScreen(onTab: (String) -> Unit) {
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             }
-                            DprTextButton("删除", {
+                            DprTextButton(tr("删除"), {
                                 f.delete()
                                 scope.launch { refreshOutputs() }
                             }, color = Phi.Error)

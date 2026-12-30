@@ -1,5 +1,7 @@
 package com.daogemm.dpr.engine
 
+import com.daogemm.dpr.i18n.tr
+
 import android.content.Context
 import android.net.Uri
 import android.os.SystemClock
@@ -223,7 +225,7 @@ class ExportQueue(private val host: ExportHost, private val context: Context) {
                     // 画面已经编完、正在混音频：引擎那边早就结束了，abortExport 没东西可停。
                     // 把任务标成取消，成品出来时 completeTask 会把它删掉。
                     val i = tasks.indexOfFirst { it.id == task.id }
-                    if (i >= 0) tasks[i] = tasks[i].copy(status = ExportStatus.CANCELED, error = "已取消")
+                    if (i >= 0) tasks[i] = tasks[i].copy(status = ExportStatus.CANCELED, error = tr("已取消"))
                     save()
                 } else {
                     host.abortExport()
@@ -247,7 +249,7 @@ class ExportQueue(private val host: ExportHost, private val context: Context) {
         }
         val i = tasks.indexOfFirst { it.id == id }
         if (i >= 0 && tasks[i].status in setOf(ExportStatus.QUEUED, ExportStatus.LOADING)) {
-            tasks[i] = tasks[i].copy(status = ExportStatus.CANCELED, error = "已取消", finishedAt = System.currentTimeMillis())
+            tasks[i] = tasks[i].copy(status = ExportStatus.CANCELED, error = tr("已取消"), finishedAt = System.currentTimeMillis())
             save()
         }
     }
@@ -256,7 +258,7 @@ class ExportQueue(private val host: ExportHost, private val context: Context) {
         tasks.indices.forEach { i ->
             val t = tasks[i]
             if (t.status in setOf(ExportStatus.QUEUED, ExportStatus.LOADING)) {
-                tasks[i] = t.copy(status = ExportStatus.CANCELED, error = "已取消", finishedAt = System.currentTimeMillis())
+                tasks[i] = t.copy(status = ExportStatus.CANCELED, error = tr("已取消"), finishedAt = System.currentTimeMillis())
             }
         }
         cancelActive()
@@ -359,7 +361,7 @@ class ExportQueue(private val host: ExportHost, private val context: Context) {
             videoRam?.close()
             tasks[i] = tasks[i].copy(ramVideo = null)
             activeId = null
-            fail(id, "编码器启动失败：${err.message ?: err.javaClass.simpleName}")
+            fail(id, tr("编码器启动失败：{0}", err.message ?: err.javaClass.simpleName))
             save()
             NativeEngine.unload()
             startNext()
@@ -433,7 +435,7 @@ class ExportQueue(private val host: ExportHost, private val context: Context) {
         val id = activeId
         if (id == null) {
             // 装载阶段失败（未进入 RUNNING）
-            pendingId?.let { fail(it, reason.ifBlank { "导出失败" }) }
+            pendingId?.let { fail(it, reason.ifBlank { tr("导出失败") }) }
             pendingId = null
             return
         }
@@ -455,7 +457,7 @@ class ExportQueue(private val host: ExportHost, private val context: Context) {
             // 画面编完了，但**没有音轨**。收尾这步交给后台线程：混音频 → 落相册。
             tasks[i] = task.copy(muxing = true)
             save()
-            RenderService.message(context, renderTitle(task), "正在合并音频…")
+            RenderService.message(context, renderTitle(task), tr("正在合并音频…"))
             scope.launch {
                 val result = withContext(Dispatchers.IO) { finishOutput(task) }
                 completeTask(id, result.uri, result.error, result.warning)
@@ -490,7 +492,7 @@ class ExportQueue(private val host: ExportHost, private val context: Context) {
         val videoRam = task.ramVideo
         val video = task.tempVideo.takeIf { it.isNotBlank() }?.let { java.io.File(it) }
         if (videoRam == null && (video == null || !video.isFile || video.length() == 0L)) {
-            return OutputResult(null, "视频临时文件不见了")
+            return OutputResult(null, tr("视频临时文件不见了"))
         }
         // 混音结果也优先放 RAM；装不下则回退内部 cacheDir。
         val finalRam = RamTempStore.allocate(
@@ -539,7 +541,7 @@ class ExportQueue(private val host: ExportHost, private val context: Context) {
             }.getOrNull()
             if (outFile == null) {
                 cleanupTemp(task)
-                return OutputResult(null, "无法创建输出文件（${task.cliOutputPath.ifBlank { DprPaths.DISPLAY_OUT }}），请授予所有文件访问权限")
+                return OutputResult(null, tr("无法创建输出文件（{0}），请授予所有文件访问权限", task.cliOutputPath.ifBlank { DprPaths.DISPLAY_OUT }))
             }
             NativeEngine.pinCurrentThread(NativeEngine.SchedRole.IO)
             val uri = runCatching {
@@ -560,7 +562,7 @@ class ExportQueue(private val host: ExportHost, private val context: Context) {
             if (uri == null) {
                 runCatching { outFile.delete() }
                 cleanupTemp(task)
-                return OutputResult(null, "写入 ${DprPaths.DISPLAY_OUT} 失败")
+                return OutputResult(null, tr("写入 {0} 失败", DprPaths.DISPLAY_OUT))
             }
             cleanupTemp(task)
             return OutputResult(uri, null, warning)
@@ -578,8 +580,8 @@ class ExportQueue(private val host: ExportHost, private val context: Context) {
         val raw = task.cliOutputPath.trim()
         val target = java.io.File(raw)
         if (raw.endsWith('/') || target.isDirectory) {
-            if (!target.isDirectory && !target.mkdirs()) error("无法创建输出目录 ${target.absolutePath}")
-            if (!target.canWrite()) error("输出目录 ${target.absolutePath} 不可写")
+            if (!target.isDirectory && !target.mkdirs()) error(tr("无法创建输出目录 {0}", target.absolutePath))
+            if (!target.canWrite()) error(tr("输出目录 {0} 不可写", target.absolutePath))
             val stem = DprPaths.safeName(formatFileName(task).substringBeforeLast('.'))
             var candidate = java.io.File(target, "$stem.mp4")
             if (!task.cliSkipExisting) {
@@ -588,9 +590,9 @@ class ExportQueue(private val host: ExportHost, private val context: Context) {
             }
             return candidate
         }
-        val parent = target.parentFile ?: error("输出路径必须是绝对路径：$raw")
-        if (!parent.isDirectory && !parent.mkdirs()) error("无法创建输出目录 ${parent.absolutePath}")
-        if (!parent.canWrite()) error("输出目录 ${parent.absolutePath} 不可写")
+        val parent = target.parentFile ?: error(tr("输出路径必须是绝对路径：{0}", raw))
+        if (!parent.isDirectory && !parent.mkdirs()) error(tr("无法创建输出目录 {0}", parent.absolutePath))
+        if (!parent.canWrite()) error(tr("输出目录 {0} 不可写", parent.absolutePath))
         return target
     }
 
@@ -648,15 +650,15 @@ class ExportQueue(private val host: ExportHost, private val context: Context) {
         if (hasNext) return
         isExporting = false
         val title = when (status) {
-            ExportStatus.DONE -> "「${task.chart.name}」渲染完成"
-            ExportStatus.CANCELED -> "「${task.chart.name}」已取消"
-            else -> "「${task.chart.name}」渲染失败"
+            ExportStatus.DONE -> tr("「{0}」渲染完成", task.chart.name)
+            ExportStatus.CANCELED -> tr("「{0}」已取消", task.chart.name)
+            else -> tr("「{0}」渲染失败", task.chart.name)
         }
         val text = when (status) {
-            ExportStatus.DONE -> "已保存到 ${DprPaths.DISPLAY_OUT}（${task.total} 帧）" +
-                if (task.warning.isNotBlank()) " · 警告：${task.warning.take(120)}" else ""
-            ExportStatus.CANCELED -> "已取消，未保存"
-            else -> reason.take(80).ifBlank { "未知错误" }
+            ExportStatus.DONE -> tr("已保存到 {0}（{1} 帧）", DprPaths.DISPLAY_OUT, task.total) +
+                if (task.warning.isNotBlank()) tr(" · 警告：{0}", task.warning.take(120)) else ""
+            ExportStatus.CANCELED -> tr("已取消，未保存")
+            else -> reason.take(80).ifBlank { tr("未知错误") }
         }
         RenderService.end(context, title, text)
     }
@@ -893,7 +895,7 @@ class ExportQueue(private val host: ExportHost, private val context: Context) {
                         frame = o.optInt("frame"),
                         total = o.optInt("total"),
                         outputUri = o.optString("outputUri"),
-                        error = if (normalized == ExportStatus.FAILED && o.optString("error").isBlank()) "应用重启，任务中断" else o.optString("error"),
+                        error = if (normalized == ExportStatus.FAILED && o.optString("error").isBlank()) tr("应用重启，任务中断") else o.optString("error"),
                         createdAt = o.optLong("createdAt"),
                         finishedAt = o.optLong("finishedAt"),
                         tempVideo = o.optString("tempVideo"),
@@ -909,7 +911,7 @@ class ExportQueue(private val host: ExportHost, private val context: Context) {
                         if (interrupted && restored.cliResultFile.isNotBlank()) {
                             CliBridge.writeResult(
                                 restored.cliResultFile, restored.cliJobId, "error",
-                                restored.chart.name, "", restored.error.ifBlank { "应用重启，任务中断" },
+                                restored.chart.name, "", restored.error.ifBlank { tr("应用重启，任务中断") },
                             )
                         }
                     }
@@ -919,7 +921,7 @@ class ExportQueue(private val host: ExportHost, private val context: Context) {
         }
     }
 
-    private fun renderTitle(task: ExportTask): String = "正在渲染「${task.chart.name}」"
+    private fun renderTitle(task: ExportTask): String = tr("正在渲染「{0}」", task.chart.name)
 
     companion object {
         /**

@@ -1,5 +1,7 @@
 package com.daogemm.dpr.engine
 
+import com.daogemm.dpr.i18n.tr
+
 import android.media.Image
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
@@ -140,7 +142,7 @@ class VideoEncoder(
             }
         }
         throw IllegalStateException(
-            "没有可用的视频编码器（试过 $mime${if (mime != MediaFormat.MIMETYPE_VIDEO_AVC) " / AVC" else ""}）",
+            tr("没有可用的视频编码器（试过 {0}{1}）", mime, if (mime != MediaFormat.MIMETYPE_VIDEO_AVC) " / AVC" else ""),
             lastError,
         )
     }

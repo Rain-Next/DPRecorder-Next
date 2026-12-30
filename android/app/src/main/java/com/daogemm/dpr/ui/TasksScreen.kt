@@ -1,5 +1,7 @@
 package com.daogemm.dpr.ui
 
+import com.daogemm.dpr.i18n.tr
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -122,7 +124,7 @@ fun TasksScreen(
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(intent)
-        }.onFailure { toast("打不开成品文件") }
+        }.onFailure { toast(tr("打不开成品文件")) }
     }
 
     fun isRunningTask(task: ExportTask): Boolean =
@@ -171,21 +173,21 @@ fun TasksScreen(
                         .padding(horizontal = 12.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("已选 ${selectedIds.size} 项", color = Phi.TextSecondary, fontSize = 13.sp)
+                    Text(tr("已选 {0} 项", selectedIds.size), color = Phi.TextSecondary, fontSize = 13.sp)
                     Spacer(Modifier.width(8.dp))
-                    DprTextButton("全选", {
+                    DprTextButton(tr("全选"), {
                         selectedIds = tasks.map { it.id }.toSet()
                     }, color = Phi.TextSecondary, enabled = tasks.isNotEmpty())
-                    DprTextButton("反选", {
+                    DprTextButton(tr("反选"), {
                         selectedIds = tasks.map { it.id }.toSet() - selectedIds
                     }, color = Phi.TextSecondary, enabled = tasks.isNotEmpty())
-                    DprTextButton("取消", {
+                    DprTextButton(tr("取消"), {
                         requestCancel(selectedIds.toList())
                     }, color = Phi.TextSecondary, enabled = selectedIds.isNotEmpty())
-                    DprTextButton("移除", {
+                    DprTextButton(tr("移除"), {
                         if (selectedIds.isNotEmpty()) removeIds = selectedIds.toList()
                     }, color = Phi.TextSecondary, enabled = selectedIds.isNotEmpty())
-                    DprTextButton("取消选择", {
+                    DprTextButton(tr("取消选择"), {
                         selectedIds = emptySet()
                     }, color = Phi.TextSecondary, enabled = selectedIds.isNotEmpty())
                 }
@@ -195,7 +197,7 @@ fun TasksScreen(
         Column(Modifier.fillMaxSize()) {
             if (tasks.isEmpty()) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("（暂无任务）", color = Phi.TextSecondary, fontSize = 17.sp)
+                    Text(tr("（暂无任务）"), color = Phi.TextSecondary, fontSize = 17.sp)
                 }
             } else {
                 Column(
@@ -215,14 +217,14 @@ fun TasksScreen(
                             onCancel = { requestCancel(listOf(task.id)) },
                             onRetry = {
                                 queue.retry(task.id)
-                                toast("已重新排进渲染队列")
+                                toast(tr("已重新排进渲染队列"))
                             },
                             onRemove = { removeIds = listOf(task.id) },
                             onShowOutput = { outputTask = task },
                             onOpenOutput = { openOutput(task) },
                             onCopyPath = {
                                 clipboard?.setPrimaryClip(ClipData.newPlainText("chart", task.chart.path))
-                                toast("已复制谱面路径")
+                                toast(tr("已复制谱面路径"))
                             },
                         )
                         Spacer(Modifier.height(8.dp))
@@ -238,32 +240,32 @@ fun TasksScreen(
         val list = ids.mapNotNull { id -> tasks.firstOrNull { it.id == id } }
         val running = list.any { isRunningTask(it) }
         PhiDialog(
-            title = "移除任务",
+            title = tr("移除任务"),
             onDismissRequest = { removeIds = null },
             actions = {
-                PhiDialogButton("取消", { removeIds = null })
-                PhiDialogButton("仅移除任务", { removeTasks(ids, false) })
-                PhiDialogButton("任务和文件都移除", { removeTasks(ids, true) }, primary = true)
+                PhiDialogButton(tr("取消"), { removeIds = null })
+                PhiDialogButton(tr("仅移除任务"), { removeTasks(ids, false) })
+                PhiDialogButton(tr("任务和文件都移除"), { removeTasks(ids, true) }, primary = true)
             },
         ) {
-            PhiDialogLine("确认移除任务？", dim = false)
-            if (running) PhiDialogLine("正在渲染的任务会先被取消")
-            PhiDialogLine("输出文件也一并移除吗？")
+            PhiDialogLine(tr("确认移除任务？"), dim = false)
+            if (running) PhiDialogLine(tr("正在渲染的任务会先被取消"))
+            PhiDialogLine(tr("输出文件也一并移除吗？"))
         }
     }
 
     // ── 取消前的询问（有正在渲染的任务时） ──
     cancelIds?.let { ids ->
         PhiDialog(
-            title = "取消",
+            title = tr("取消"),
             onDismissRequest = { cancelIds = null },
             actions = {
-                PhiDialogButton("关闭", { cancelIds = null })
-                PhiDialogButton("仅取消", { cancelTasks(ids, false) })
-                PhiDialogButton("取消并移除文件", { cancelTasks(ids, true) }, primary = true)
+                PhiDialogButton(tr("关闭"), { cancelIds = null })
+                PhiDialogButton(tr("仅取消"), { cancelTasks(ids, false) })
+                PhiDialogButton(tr("取消并移除文件"), { cancelTasks(ids, true) }, primary = true)
             },
         ) {
-            PhiDialogLine("有正在渲染的任务，取消后要移除已经渲染出来的视频文件吗？", dim = false)
+            PhiDialogLine(tr("有正在渲染的任务，取消后要移除已经渲染出来的视频文件吗？"), dim = false)
         }
     }
 
@@ -273,34 +275,34 @@ fun TasksScreen(
         val body = buildString {
             if (task.error.isNotBlank()) append(task.error)
             else {
-                append("状态：${statusLabel(task)}\n")
-                append("谱面：${task.chart.path}\n")
+                append(tr("状态：{0}\n", statusLabel(task)))
+                append(tr("谱面：{0}\n", task.chart.path))
                 if (task.outputUri.isNotBlank()) {
                     val o = android.net.Uri.parse(task.outputUri)
                     val out = if (o.scheme == "file") com.daogemm.dpr.storage.DprPaths.displayPath(java.io.File(o.path!!))
                     else task.outputUri
-                    append("输出：$out\n")
+                    append(tr("输出：{0}\n", out))
                 }
-                if (task.total > 0) append("帧数：${task.frame}/${task.total}\n")
-                append("\n（安卓端没有保留渲染过程的完整日志，这里只显示失败原因与任务信息）")
+                if (task.total > 0) append(tr("帧数：{0}/{1}\n", task.frame, task.total))
+                append(tr("\n（安卓端没有保留渲染过程的完整日志，这里只显示失败原因与任务信息）"))
             }
         }
         PhiDialog(
-            title = "输出",
+            title = tr("输出"),
             onDismissRequest = { outputTask = null },
             actions = {
                 if (failed) {
-                    PhiDialogButton("删除残缺输出", {
+                    PhiDialogButton(tr("删除残缺输出"), {
                         queue.deleteOutput(task.id)
-                        toast("已删除残缺的输出文件")
+                        toast(tr("已删除残缺的输出文件"))
                         outputTask = null
                     })
                 }
-                PhiDialogButton("复制输出", {
+                PhiDialogButton(tr("复制输出"), {
                     clipboard?.setPrimaryClip(ClipData.newPlainText("output", body))
-                    toast("已复制到剪贴板")
+                    toast(tr("已复制到剪贴板"))
                 })
-                PhiDialogButton("关闭", { outputTask = null }, primary = true)
+                PhiDialogButton(tr("关闭"), { outputTask = null }, primary = true)
             },
         ) {
             Column(
@@ -339,9 +341,9 @@ private fun formatDuration(seconds: Double): String {
     val m = (total % 3600) / 60
     val s = total % 60
     return when {
-        h > 0 -> "$h 时 $m 分 $s 秒"
-        m > 0 -> "$m 分 $s 秒"
-        else -> "$s 秒"
+        h > 0 -> tr("{0} 时 {1} 分 {2} 秒", h, m, s)
+        m > 0 -> tr("{0} 分 {1} 秒", m, s)
+        else -> tr("{0} 秒", s)
     }
 }
 
@@ -349,27 +351,27 @@ private fun formatDuration(seconds: Double): String {
 private fun statusLabel(task: ExportTask): String {
     val pct = if (task.total > 0) task.frame.toFloat() / task.total else 0f
     return when (task.status) {
-        ExportStatus.QUEUED -> "等待中…"
-        ExportStatus.LOADING -> "加载中…"
+        ExportStatus.QUEUED -> tr("等待中…")
+        ExportStatus.LOADING -> tr("加载中…")
         ExportStatus.RUNNING -> {
-            if (task.muxing) "混音中…"
+            if (task.muxing) tr("混音中…")
             else {
                 val elapsed = ((System.currentTimeMillis() - task.createdAt) / 1000.0).coerceAtLeast(0.001)
                 val fps = if (task.frame > 0) task.frame / elapsed else 0.0
                 val estimate = if (fps > 0.01 && task.total > task.frame) (task.total - task.frame) / fps else 0.0
                 val tail = buildString {
                     if (fps > 0.01) append(String.format(Locale.US, ", %.1f FPS", fps))
-                    if (estimate > 0.5) append(", 预计 ${formatDuration(estimate)} 结束")
+                    if (estimate > 0.5) append(tr(", 预计 {0} 结束", formatDuration(estimate)))
                 }
-                String.format(Locale.US, "渲染中 (%.2f%%)", pct * 100f) + tail
+                String.format(Locale.US, tr("渲染中 (%.2f%%)"), pct * 100f) + tail
             }
         }
         ExportStatus.DONE -> {
             val elapsed = if (task.finishedAt > task.createdAt) (task.finishedAt - task.createdAt) / 1000.0 else 0.0
-            if (elapsed > 0.5) "已完成，耗时 ${formatDuration(elapsed)}" else "已完成"
+            if (elapsed > 0.5) tr("已完成，耗时 {0}", formatDuration(elapsed)) else tr("已完成")
         }
-        ExportStatus.CANCELED -> "已取消"
-        ExportStatus.FAILED -> "失败"
+        ExportStatus.CANCELED -> tr("已取消")
+        ExportStatus.FAILED -> tr("失败")
     }
 }
 
@@ -410,7 +412,7 @@ private fun TaskItem(
             contentAlignment = Alignment.Center,
         ) {
             if (selected) {
-                Icon(Icons.Outlined.Check, contentDescription = "选择", tint = Phi.OnPrimary, modifier = Modifier.size(18.dp))
+                Icon(Icons.Outlined.Check, contentDescription = tr("选择"), tint = Phi.OnPrimary, modifier = Modifier.size(18.dp))
             }
         }
 
@@ -458,7 +460,7 @@ private fun TaskItem(
                 Spacer(Modifier.width(4.dp))
                 Icon(
                     Icons.Outlined.KeyboardArrowDown,
-                    contentDescription = if (expanded) "收起" else "展开",
+                    contentDescription = if (expanded) tr("收起") else tr("展开"),
                     tint = Phi.TextCaption,
                     modifier = Modifier.size(22.dp).graphicsLayer { rotationZ = chevronRotation },
                 )
@@ -500,7 +502,7 @@ private fun TaskItem(
                         ) {
                             Icon(
                                 Icons.Outlined.Refresh,
-                                contentDescription = "载入到渲染页",
+                                contentDescription = tr("载入到渲染页"),
                                 tint = Phi.Text,
                                 modifier = Modifier.size(28.dp),
                             )
@@ -530,16 +532,16 @@ private fun TaskItem(
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                             when (task.status) {
                                 ExportStatus.QUEUED, ExportStatus.LOADING, ExportStatus.RUNNING -> {
-                                    IconAction(Icons.Outlined.Cancel, "取消", onCancel)
+                                    IconAction(Icons.Outlined.Cancel, tr("取消"), onCancel)
                                 }
                                 ExportStatus.FAILED, ExportStatus.CANCELED -> {
-                                    IconAction(Icons.Outlined.Refresh, "重试", onRetry)
-                                    IconAction(Icons.Outlined.Delete, "移除任务", onRemove)
-                                    IconAction(Icons.Outlined.BugReport, "查看输出", onShowOutput)
+                                    IconAction(Icons.Outlined.Refresh, tr("重试"), onRetry)
+                                    IconAction(Icons.Outlined.Delete, tr("移除任务"), onRemove)
+                                    IconAction(Icons.Outlined.BugReport, tr("查看输出"), onShowOutput)
                                 }
                                 ExportStatus.DONE -> {
-                                    IconAction(Icons.Outlined.OpenInNew, "打开文件", onOpenOutput)
-                                    IconAction(Icons.Outlined.BugReport, "查看输出", onShowOutput)
+                                    IconAction(Icons.Outlined.OpenInNew, tr("打开文件"), onOpenOutput)
+                                    IconAction(Icons.Outlined.BugReport, tr("查看输出"), onShowOutput)
                                 }
                             }
                         }

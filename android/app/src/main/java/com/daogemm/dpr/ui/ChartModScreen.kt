@@ -1,5 +1,7 @@
 package com.daogemm.dpr.ui
 
+import com.daogemm.dpr.i18n.tr
+
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -84,7 +86,7 @@ private val noteTypes = listOf("tap", "drag", "hold", "flick")
  */
 private val MOD_SPECS = listOf(
     ModSpec(
-        "replace", "按键替换", "chartModReplace",
+        "replace", tr("按键替换"), "chartModReplace",
         listOf(
             ParamSpec("chartModReplaceTap", "TAP →", "tap", noteTypes),
             ParamSpec("chartModReplaceDrag", "DRAG →", "drag", noteTypes),
@@ -92,34 +94,34 @@ private val MOD_SPECS = listOf(
             ParamSpec("chartModReplaceFlick", "FLICK →", "flick", noteTypes),
         ),
     ),
-    ModSpec("random", "随机按键", "chartModRandom"),
+    ModSpec("random", tr("随机按键"), "chartModRandom"),
     ModSpec(
-        "random_speed", "随机流速", "chartModRandomSpeed",
+        "random_speed", tr("随机流速"), "chartModRandomSpeed",
         listOf(
-            ParamSpec("chartModRandomSpeedMin", "最小倍率", 0.8),
-            ParamSpec("chartModRandomSpeedMax", "最大倍率", 1.2),
+            ParamSpec("chartModRandomSpeedMin", tr("最小倍率"), 0.8),
+            ParamSpec("chartModRandomSpeedMax", tr("最大倍率"), 1.2),
         ),
     ),
     ModSpec(
-        "random_pos", "随机位置", "chartModRandomPos",
-        listOf(ParamSpec("chartModRandomPosRange", "位置范围", 0.5)),
+        "random_pos", tr("随机位置"), "chartModRandomPos",
+        listOf(ParamSpec("chartModRandomPosRange", tr("位置范围"), 0.5)),
     ),
     ModSpec(
-        "spread", "长条填充", "chartModSpreadHold",
+        "spread", tr("长条填充"), "chartModSpreadHold",
         listOf(
-            ParamSpec("chartModSpreadHoldNoteType", "填充键型", "tap", noteTypes),
-            ParamSpec("chartModSpreadHoldInterval", "间隔（拍）", 0.25),
+            ParamSpec("chartModSpreadHoldNoteType", tr("填充键型"), "tap", noteTypes),
+            ParamSpec("chartModSpreadHoldInterval", tr("间隔（拍）"), 0.25),
         ),
     ),
     ModSpec(
-        "extend", "长条延长", "chartModExtendHold",
-        listOf(ParamSpec("chartModExtendHoldBlank", "尾部留白（秒）", 0.5)),
+        "extend", tr("长条延长"), "chartModExtendHold",
+        listOf(ParamSpec("chartModExtendHoldBlank", tr("尾部留白（秒）"), 0.5)),
     ),
     ModSpec(
-        "copy", "复制音符", "chartModCopy",
+        "copy", tr("复制音符"), "chartModCopy",
         listOf(
-            ParamSpec("chartModCopyTimes", "复制次数", 2),
-            ParamSpec("chartModCopyOffset", "间隔（秒）", 0.5),
+            ParamSpec("chartModCopyTimes", tr("复制次数"), 2),
+            ParamSpec("chartModCopyOffset", tr("间隔（秒）"), 0.5),
         ),
     ),
 )
@@ -212,22 +214,22 @@ fun ChartModScreen(
             val taken = withContext(Dispatchers.IO) {
                 uris.mapNotNull { uri ->
                     runCatching { repo.take(uri) }.getOrElse {
-                        val name = com.daogemm.dpr.chart.IncomingFile.displayName(context, uri).ifBlank { "未命名文件" }
+                        val name = com.daogemm.dpr.chart.IncomingFile.displayName(context, uri).ifBlank { tr("未命名文件") }
                         rejected += "$name：${it.message.orEmpty()}"
                         null
                     }
                 }
             }
             if (taken.isEmpty()) {
-                info = rejected.firstOrNull() ?: "这些文件里没有能读的谱面"
+                info = rejected.firstOrNull() ?: tr("这些文件里没有能读的谱面")
                 return@launch
             }
             val merged = (charts + taken).distinctBy { it.path }
             charts = merged
             // 新挑进来的自动勾上，省一次点击
             taken.forEach { if (it.path !in selected) selected.add(it.path) }
-            info = if (rejected.isEmpty()) "已加入 ${taken.size} 张"
-            else "已加入 ${taken.size} 张，拒绝 ${rejected.size} 张：${rejected.first()}"
+            info = if (rejected.isEmpty()) tr("已加入 {0} 张", taken.size)
+            else tr("已加入 {0} 张，拒绝 {1} 张：{2}", taken.size, rejected.size, rejected.first())
         }
     }
 
@@ -279,12 +281,12 @@ fun ChartModScreen(
         selected.isNotEmpty() && (pureConfig || hide || rotary || sweep || arrange || merge || activeKeys().isNotEmpty())
 
     fun buildLabels(): List<String> = when {
-        pureConfig -> listOf("纯配置谱面")
-        merge -> listOf("谱面融合")
-        hide -> listOf("隐藏按键")
-        rotary -> listOf("旋转式谱面")
-        sweep -> listOf("扫线式谱面")
-        arrange -> listOf("陈列按键")
+        pureConfig -> listOf(tr("纯配置谱面"))
+        merge -> listOf(tr("谱面融合"))
+        hide -> listOf(tr("隐藏按键"))
+        rotary -> listOf(tr("旋转式谱面"))
+        sweep -> listOf(tr("扫线式谱面"))
+        arrange -> listOf(tr("陈列按键"))
         else -> activeKeys().mapNotNull { key -> MOD_SPECS.firstOrNull { it.key == key }?.label }
     }
 
@@ -327,7 +329,7 @@ fun ChartModScreen(
 
     fun generate() {
         if (!canGenerate()) {
-            info = "先勾谱面，再选至少一类修改"
+            info = tr("先勾谱面，再选至少一类修改")
             return
         }
         storage.run { dir ->
@@ -348,9 +350,9 @@ fun ChartModScreen(
                 }
                 refreshOutputs()
                 info = when {
-                    made.isNotEmpty() -> "已生成 ${made.size} 份到 ${DprPaths.DISPLAY_OUT}：${made.joinToString("、")}"
-                    firstError != null -> "生成失败：$firstError"
-                    else -> "没有生成任何文件"
+                    made.isNotEmpty() -> tr("已生成 {0} 份到 {1}：{2}", made.size, DprPaths.DISPLAY_OUT, made.joinToString("、"))
+                    firstError != null -> tr("生成失败：{0}", firstError)
+                    else -> tr("没有生成任何文件")
                 }
             }
         }
@@ -368,9 +370,9 @@ fun ChartModScreen(
                     Modifier.fillMaxWidth().height(58.dp).padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("已选 ${selected.size} 张", color = Phi.TextTertiary, fontSize = 12.sp)
+                    Text(tr("已选 {0} 张", selected.size), color = Phi.TextTertiary, fontSize = 12.sp)
                     Spacer(Modifier.weight(1f))
-                    DprButton("生成谱面", { generate() }, accent = true, enabled = canGenerate())
+                    DprButton(tr("生成谱面"), { generate() }, accent = true, enabled = canGenerate())
                 }
             }
         },
@@ -382,18 +384,18 @@ fun ChartModScreen(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
                 // 1) 谱面
-                SectionHeader("谱面${if (charts.isEmpty()) "" else "（${charts.size}）"}", listOpen) { listOpen = !listOpen }
+                SectionHeader(tr("谱面{0}", if (charts.isEmpty()) "" else tr("（{0}）", charts.size)), listOpen) { listOpen = !listOpen }
                 if (listOpen) {
                     Row(
                         Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        DprButton("选择谱面", {
+                        DprButton(tr("选择谱面"), {
                             picker.launch(arrayOf("*/*"))
                         }, accent = charts.isEmpty())
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            if (charts.isEmpty()) "选 .pez / .zip，可多选" else "已勾 ${selected.size} / ${charts.size}",
+                            if (charts.isEmpty()) tr("选 .pez / .zip，可多选") else tr("已勾 {0} / {1}", selected.size, charts.size),
                             color = Phi.TextCaption, fontSize = 12.sp,
                         )
                     }
@@ -411,12 +413,12 @@ fun ChartModScreen(
                 }
 
                 // 2) 配置
-                SectionHeader("配置", true) {}
-                SubHeader("谱面修改")
+                SectionHeader(tr("配置"), true) {}
+                SubHeader(tr("谱面修改"))
 
                 // 纯配置谱面（带参数）
                 ModRow(
-                    label = "纯配置谱面",
+                    label = tr("纯配置谱面"),
                     on = pureConfig,
                     badge = null,
                     expandable = true,
@@ -434,24 +436,24 @@ fun ChartModScreen(
                         }
                     },
                 )
-                ModRow("隐藏按键", hide, null, false, emptyList(), params,
+                ModRow(tr("隐藏按键"), hide, null, false, emptyList(), params,
                     onToggle = { on -> if (on) exclusive("hide"); hide = on }, onParam = { _, _ -> })
-                ModRow("旋转式谱面", rotary, null, true, PARAMS_ROTARY, params,
+                ModRow(tr("旋转式谱面"), rotary, null, true, PARAMS_ROTARY, params,
                     onToggle = { on -> if (on) exclusive("rotary"); rotary = on },
                     onParam = { k, v -> params[k] = v })
-                ModRow("扫线式谱面", sweep, null, true, PARAMS_SWEEP, params,
+                ModRow(tr("扫线式谱面"), sweep, null, true, PARAMS_SWEEP, params,
                     onToggle = { on -> if (on) exclusive("sweep"); sweep = on },
                     onParam = { k, v -> params[k] = v })
-                ModRow("陈列按键", arrange, null, true,
+                ModRow(tr("陈列按键"), arrange, null, true,
                     listOf(
-                        ParamSpec("chartModArrangeGap", "间距", 0.1),
-                        ParamSpec("chartModArrangeLineY", "基准线", 0.1),
-                        ParamSpec("chartModArrangeSpeed", "流速", 3.0),
+                        ParamSpec("chartModArrangeGap", tr("间距"), 0.1),
+                        ParamSpec("chartModArrangeLineY", tr("基准线"), 0.1),
+                        ParamSpec("chartModArrangeSpeed", tr("流速"), 3.0),
                     ),
                     params,
                     onToggle = { on -> if (on) exclusive("arrange"); arrange = on },
                     onParam = { k, v -> params[k] = v })
-                ModRow("谱面融合", merge, null, false, emptyList(), params,
+                ModRow(tr("谱面融合"), merge, null, false, emptyList(), params,
                     onToggle = { on -> if (on) exclusive("merge"); merge = on }, onParam = { _, _ -> })
 
                 Spacer(Modifier.height(2.dp))
@@ -473,10 +475,10 @@ fun ChartModScreen(
 
                 // 3) 输出
                 Spacer(Modifier.height(6.dp))
-                SectionHeader("输出 · ${DprPaths.DISPLAY_OUT}", true) {}
+                SectionHeader(tr("输出 · {0}", DprPaths.DISPLAY_OUT), true) {}
                 if (outputs.isEmpty()) {
                     Text(
-                        "生成过的谱面会出现在 ${DprPaths.DISPLAY_OUT}",
+                        tr("生成过的谱面会出现在 {0}", DprPaths.DISPLAY_OUT),
                         color = Phi.TextTertiary, fontSize = 13.sp,
                         modifier = Modifier.padding(vertical = 6.dp),
                     )
@@ -484,7 +486,7 @@ fun ChartModScreen(
                     outputs.forEach { dir ->
                         OutputRow(dir) {
                             outputs = outputs - dir
-                            info = "已删除 ${dir.name}"
+                            info = tr("已删除 {0}", dir.name)
                         }
                     }
                 }
@@ -506,21 +508,21 @@ private val PARAMS_PURE = listOf(
 
 /** 旋转式谱面参数：开关与默认值同桌面端 defaults.json。 */
 private val PARAMS_ROTARY = listOf(
-    ParamSpec("rotaryChartSpeed", "角速度", 150.0),
-    ParamSpec("rotaryChartRadius", "圆半径", 0.35),
-    ParamSpec("rotaryChartOverlap", "重叠按键", true, isBool = true),
-    ParamSpec("rotaryChartOffset", "多押偏移", 0.06),
-    ParamSpec("rotaryChartArc", "弧线长条", true, isBool = true),
+    ParamSpec("rotaryChartSpeed", tr("角速度"), 150.0),
+    ParamSpec("rotaryChartRadius", tr("圆半径"), 0.35),
+    ParamSpec("rotaryChartOverlap", tr("重叠按键"), true, isBool = true),
+    ParamSpec("rotaryChartOffset", tr("多押偏移"), 0.06),
+    ParamSpec("rotaryChartArc", tr("弧线长条"), true, isBool = true),
 )
 
 /** 扫线式谱面参数。 */
 private val PARAMS_SWEEP = listOf(
-    ParamSpec("sweepChartSpeed", "扫动速度", 0.55),
-    ParamSpec("sweepChartSafe", "安全区", 0.28),
-    ParamSpec("sweepChartWindow", "浮现结束", 0.4),
-    ParamSpec("sweepChartFade", "浮现开始", 0.5),
-    ParamSpec("sweepChartEarlyAlpha", "未轮到透明度", 1.0),
-    ParamSpec("sweepChartHintDirection", "双押提示方向", true, isBool = true),
+    ParamSpec("sweepChartSpeed", tr("扫动速度"), 0.55),
+    ParamSpec("sweepChartSafe", tr("安全区"), 0.28),
+    ParamSpec("sweepChartWindow", tr("浮现结束"), 0.4),
+    ParamSpec("sweepChartFade", tr("浮现开始"), 0.5),
+    ParamSpec("sweepChartEarlyAlpha", tr("未轮到透明度"), 1.0),
+    ParamSpec("sweepChartHintDirection", tr("双押提示方向"), true, isBool = true),
 )
 
 private val PARAMS_PURE_NOISE = setOf(
@@ -529,16 +531,16 @@ private val PARAMS_PURE_NOISE = setOf(
 )
 
 private fun pureLabel(key: String): String = when (key) {
-    "pureConfigChartLineY" -> "判定线高度"
-    "pureConfigChartSpeed" -> "按键流速"
-    "pureConfigChartSideLines" -> "竖判定线"
-    "pureConfigChartSideX" -> "竖线 X"
-    "pureConfigChartAngle" -> "竖线角度"
-    "pureConfigChartNoise" -> "按键噪域"
-    "pureConfigChartNoiseHeight" -> "噪域高度"
-    "pureConfigChartNoiseWidth" -> "噪域宽度"
-    "pureConfigChartNoiseTime" -> "时间窗"
-    else -> "延后视窗"
+    "pureConfigChartLineY" -> tr("判定线高度")
+    "pureConfigChartSpeed" -> tr("按键流速")
+    "pureConfigChartSideLines" -> tr("竖判定线")
+    "pureConfigChartSideX" -> tr("竖线 X")
+    "pureConfigChartAngle" -> tr("竖线角度")
+    "pureConfigChartNoise" -> tr("按键噪域")
+    "pureConfigChartNoiseHeight" -> tr("噪域高度")
+    "pureConfigChartNoiseWidth" -> tr("噪域宽度")
+    "pureConfigChartNoiseTime" -> tr("时间窗")
+    else -> tr("延后视窗")
 }
 
 // ───────────────────────── 小部件 ─────────────────────────
@@ -765,16 +767,16 @@ private fun ChartPickList(
             Modifier.fillMaxWidth().height(42.dp).padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("勾选要修改的谱面（勾几张生成几张）", color = Phi.TextTertiary, fontSize = 12.sp, modifier = Modifier.weight(1f))
+            Text(tr("勾选要修改的谱面（勾几张生成几张）"), color = Phi.TextTertiary, fontSize = 12.sp, modifier = Modifier.weight(1f))
             Text(
-                if (selected.size == charts.size && charts.isNotEmpty()) "全不选" else "全选",
+                if (selected.size == charts.size && charts.isNotEmpty()) tr("全不选") else tr("全选"),
                 color = Phi.Accent, fontSize = 13.sp,
                 modifier = Modifier.clickable { onAll() }.padding(8.dp),
             )
         }
         if (charts.isEmpty()) {
             Text(
-                "还没有谱面，先去「渲染 → 渲染」页导入",
+                tr("还没有谱面，先去「渲染 → 渲染」页导入"),
                 color = Phi.TextTertiary, fontSize = 13.sp,
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 16.dp),
             )
@@ -808,7 +810,7 @@ private fun ChartPickList(
         }
         if (charts.size > 30) {
             Text(
-                "还有 ${charts.size - 30} 张未显示，去列表页筛选",
+                tr("还有 {0} 张未显示，去列表页筛选", charts.size - 30),
                 color = Phi.TextDimmed, fontSize = 9.sp,
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
             )
@@ -826,7 +828,7 @@ private fun OutputRow(dir: File, onDelete: () -> Unit) {
     ) {
         Text(dir.name, color = Phi.Text, fontSize = 13.sp, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(
-            "删除", color = Phi.Error, fontSize = 12.sp,
+            tr("删除"), color = Phi.Error, fontSize = 12.sp,
             modifier = Modifier.clickable {
                 kotlinx.coroutines.runBlocking(Dispatchers.IO) { dir.deleteRecursively() }
                 onDelete()

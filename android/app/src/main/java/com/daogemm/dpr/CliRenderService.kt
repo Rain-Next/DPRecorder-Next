@@ -1,5 +1,7 @@
 package com.daogemm.dpr
 
+import com.daogemm.dpr.i18n.tr
+
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -80,8 +82,8 @@ class CliRenderService : Service() {
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_upload)
-            .setContentTitle("DPRecorder 命令行渲染")
-            .setContentText("引擎后台就绪，等待 / 执行导出任务")
+            .setContentTitle(tr("DPRecorder 命令行渲染"))
+            .setContentText(tr("引擎后台就绪，等待 / 执行导出任务"))
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(open)
@@ -94,8 +96,8 @@ class CliRenderService : Service() {
         val manager = getSystemService(NotificationManager::class.java) ?: return
         if (manager.getNotificationChannel(CHANNEL_ID) != null) return
         manager.createNotificationChannel(
-            NotificationChannel(CHANNEL_ID, "渲染进度", NotificationManager.IMPORTANCE_LOW).apply {
-                description = "导出视频时的进度与取消"
+            NotificationChannel(CHANNEL_ID, tr("渲染进度"), NotificationManager.IMPORTANCE_LOW).apply {
+                description = tr("导出视频时的进度与取消")
                 setShowBadge(false)
             },
         )

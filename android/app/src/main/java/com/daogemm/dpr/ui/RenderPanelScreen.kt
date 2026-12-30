@@ -1,5 +1,7 @@
 package com.daogemm.dpr.ui
 
+import com.daogemm.dpr.i18n.tr
+
 import android.graphics.BitmapFactory
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
@@ -192,15 +194,15 @@ fun RenderPanelScreen(
         }
     }
 
-    val hero = remember { DprNavLeaf("谱面信息", "sec-chart-info", sectionIcon("sec-chart-info")) }
+    val hero = remember { DprNavLeaf(tr("谱面信息"), "sec-chart-info", sectionIcon("sec-chart-info")) }
     val navGroups = remember(renderSections, chartSections) {
         listOf(
             DprNavGroup(
-                "渲染", "grp-render", sectionIcon("grp-render"),
+                tr("渲染"), "grp-render", sectionIcon("grp-render"),
                 renderSections.map { DprNavLeaf(it.title, it.id, sectionIcon(it.id)) },
             ),
             DprNavGroup(
-                "谱面", "grp-chart", sectionIcon("grp-chart"),
+                tr("谱面"), "grp-chart", sectionIcon("grp-chart"),
                 chartSections.map { DprNavLeaf(it.title, it.id, sectionIcon(it.id)) },
             ),
         )
@@ -269,7 +271,7 @@ fun RenderPanelScreen(
                         ) {
                             Icon(
                                 if (heroOpen) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
-                                contentDescription = if (heroOpen) "收起" else "展开",
+                                contentDescription = if (heroOpen) tr("收起") else tr("展开"),
                                 tint = Phi.TextSecondary,
                                 modifier = Modifier.size(22.dp),
                             )
@@ -293,7 +295,7 @@ fun RenderPanelScreen(
             // ── 「渲染」组（hero 后面第一组：桌面端把间距放宽到 32 dp） ──
             Spacer(Modifier.height(16.dp))
             Box(Modifier.fillMaxWidth().onGloballyPositioned { record("grp-render", it.positionInRoot().y) }) {
-            DprGroup("渲染") {
+            DprGroup(tr("渲染")) {
                 renderSections.forEachIndexed { index, section ->
                     RenderSection(
                         section = section,
@@ -311,7 +313,7 @@ fun RenderPanelScreen(
                                         presetName = name
                                         RenderPresets.apply(context, name)
                                         configRevision++
-                                        toast("已应用预设：$name")
+                                        toast(tr("已应用预设：{0}", name))
                                     },
                                     onSave = {
                                         presetInput = if (presetName == RenderPresets.DEFAULT) "" else presetName
@@ -323,12 +325,12 @@ fun RenderPanelScreen(
                                             RenderPresets.apply(context, RenderPresets.DEFAULT)
                                             configRevision++
                                             presetNames = RenderPresets.names(context)
-                                            toast("已删除预设")
+                                            toast(tr("已删除预设"))
                                         }
                                     },
                                     onExport = {
                                         clipboard.setText(AnnotatedString(RenderPresets.exportJson(context)))
-                                        toast("已复制预设到剪贴板")
+                                        toast(tr("已复制预设到剪贴板"))
                                     },
                                     onImport = {
                                         presetInput = ""
@@ -342,7 +344,7 @@ fun RenderPanelScreen(
             }
             }
             Box(Modifier.fillMaxWidth().onGloballyPositioned { record("grp-chart", it.positionInRoot().y) }) {
-            DprGroup("谱面") {
+            DprGroup(tr("谱面")) {
                 chartSections.forEachIndexed { index, section ->
                     RenderSection(
                         section = section,
@@ -361,23 +363,23 @@ fun RenderPanelScreen(
 
     if (showSavePreset) {
         PhiDialog(
-            title = "保存预设",
+            title = tr("保存预设"),
             onDismissRequest = { showSavePreset = false },
             actions = {
-                PhiDialogButton("取消", { showSavePreset = false })
-                PhiDialogButton("保存", {
+                PhiDialogButton(tr("取消"), { showSavePreset = false })
+                PhiDialogButton(tr("保存"), {
                     if (RenderPresets.save(context, presetInput)) {
                         presetName = presetInput.trim()
                         presetNames = RenderPresets.names(context)
                         showSavePreset = false
-                        toast("已保存预设：$presetName")
+                        toast(tr("已保存预设：{0}", presetName))
                     } else {
-                        toast("名字不能为空，也不能叫「默认」")
+                        toast(tr("名字不能为空，也不能叫「默认」"))
                     }
                 }, primary = true)
             },
         ) {
-            PhiDialogLine("把当前渲染参数存为一个命名预设。")
+            PhiDialogLine(tr("把当前渲染参数存为一个命名预设。"))
             Spacer(Modifier.height(10.dp))
             DprTextField(
                 value = presetInput,
@@ -389,26 +391,26 @@ fun RenderPanelScreen(
 
     if (showImportPreset) {
         PhiDialog(
-            title = "从剪贴板导入预设",
+            title = tr("从剪贴板导入预设"),
             onDismissRequest = { showImportPreset = false },
             actions = {
-                PhiDialogButton("取消", { showImportPreset = false })
-                PhiDialogButton("读取剪贴板", {
+                PhiDialogButton(tr("取消"), { showImportPreset = false })
+                PhiDialogButton(tr("读取剪贴板"), {
                     presetInput = clipboard.getText()?.text.orEmpty()
                 })
-                PhiDialogButton("导入", {
+                PhiDialogButton(tr("导入"), {
                     val count = RenderPresets.importJson(context, presetInput)
                     if (count > 0) {
                         presetNames = RenderPresets.names(context)
                         showImportPreset = false
-                        toast("已导入 $count 个预设")
+                        toast(tr("已导入 {0} 个预设", count))
                     } else {
-                        toast("剪贴板里没有可导入的预设")
+                        toast(tr("剪贴板里没有可导入的预设"))
                     }
                 }, primary = true)
             },
         ) {
-            PhiDialogLine("粘贴桌面端「导出到剪贴板」得到的预设 JSON。")
+            PhiDialogLine(tr("粘贴桌面端「导出到剪贴板」得到的预设 JSON。"))
             Spacer(Modifier.height(10.dp))
             DprTextField(
                 value = presetInput,
@@ -451,11 +453,11 @@ private fun PresetSection(
         )
         Spacer(Modifier.height(4.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            DprTextButton("保存", onSave, color = Phi.Accent)
-            DprTextButton("删除", onDelete, color = Phi.TextSecondary, enabled = presetName != RenderPresets.DEFAULT)
+            DprTextButton(tr("保存"), onSave, color = Phi.Accent)
+            DprTextButton(tr("删除"), onDelete, color = Phi.TextSecondary, enabled = presetName != RenderPresets.DEFAULT)
             Spacer(Modifier.weight(1f))
-            DprTextButton("导出到剪贴板", onExport, color = Phi.TextSecondary)
-            DprTextButton("从剪贴板导入", onImport, color = Phi.TextSecondary)
+            DprTextButton(tr("导出到剪贴板"), onExport, color = Phi.TextSecondary)
+            DprTextButton(tr("从剪贴板导入"), onImport, color = Phi.TextSecondary)
         }
     }
 }
@@ -476,17 +478,17 @@ private fun RenderActionBar(
             Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            DprTextButton("调整延时", onTweakOffset, enabled = !busy)
+            DprTextButton(tr("调整延时"), onTweakOffset, enabled = !busy)
             Spacer(Modifier.weight(1f))
             if (showPlayButton) {
                 // 导出与游玩已拆成两个进程：导出进行中也能直接进谱面。
-                DprButton("游玩", onPlay, accent = true, enabled = true)
+                DprButton(tr("游玩"), onPlay, accent = true, enabled = true)
                 Spacer(Modifier.width(8.dp))
             }
-            DprButton("预览", onPreview, accent = true, enabled = true)
+            DprButton(tr("预览"), onPreview, accent = true, enabled = true)
             Spacer(Modifier.width(8.dp))
             // 渲染按钮在导出中也保持可点：新任务排进队列，不打断当前渲染。
-            DprButton("渲染", onRender, accent = true, enabled = true)
+            DprButton(tr("渲染"), onRender, accent = true, enabled = true)
         }
     }
 }
@@ -558,7 +560,7 @@ internal fun ChartHero(entry: ChartEntry?, onPick: () -> Unit, fixedHeight: Dp? 
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        "点击选择谱面文件（也可以把谱面拖到这里）",
+                        tr("点击选择谱面文件（也可以把谱面拖到这里）"),
                         color = Phi.TextCaption,
                         fontSize = 15.2.sp,
                     )
@@ -578,7 +580,7 @@ internal fun ChartHero(entry: ChartEntry?, onPick: () -> Unit, fixedHeight: Dp? 
                 ) {
                     Column(Modifier.weight(1f)) {
                         Text(
-                            entry.name.ifBlank { "曲名" },
+                            entry.name.ifBlank { tr("曲名") },
                             color = Phi.Text,
                             fontSize = nameSize,
                             fontWeight = FontWeight.SemiBold,
@@ -604,9 +606,9 @@ internal fun ChartHero(entry: ChartEntry?, onPick: () -> Unit, fixedHeight: Dp? 
                             }
                         }
                         val credits = listOf(
-                            "曲师" to entry.composer,
-                            "画师" to entry.illustrator,
-                            "谱师" to entry.charter,
+                            tr("曲师") to entry.composer,
+                            tr("画师") to entry.illustrator,
+                            tr("谱师") to entry.charter,
                         ).filter { it.second.isNotBlank() }
                         credits.forEach { (k, v) ->
                             Spacer(Modifier.height(8.dp))
@@ -707,7 +709,7 @@ private fun ChartJacket(path: String) {
 private fun ChartInfoForm() {
     val byKey = RenderConfigData.chartInfoFields.associateBy { it.key }
     fun cell(key: String) = CfgCell(
-        label = byKey[key]?.label ?: key,
+        label = tr(byKey[key]?.label ?: key),
         control = { byKey[key]?.let { FieldControl(it) } },
     )
     // 顺序与桌面端一致：
@@ -768,7 +770,7 @@ private fun RenderSection(
             Box(Modifier.width(3.dp).height(15.dp).background(Phi.Border4))
             Spacer(Modifier.width(8.dp))
             Text(
-                section.title,
+                tr(section.title),
                 color = Phi.Text,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -833,7 +835,7 @@ private fun FieldGrid(fields: List<FieldDef>) {
         .map { f ->
             key(f.key, revision) {
                 CfgCell(
-                    label = f.label,
+                    label = tr(f.label),
                     full = f.key in wideKeys,
                     control = { FieldCell(f) },
                 )
@@ -846,12 +848,12 @@ private fun FieldGrid(fields: List<FieldDef>) {
 
 /** 桌面端 `DebugFieldSettings.vue` 的项（顺序即写回名单的顺序）。 */
 private val LINE_DEBUG_FIELDS = listOf(
-    "id" to "判定线序号", "parent" to "父判定线", "height" to "判定线高度", "ulp" to "精度警告",
-    "z" to "层级", "aui" to "界面归属", "anchor" to "锚点", "kind" to "类型", "rot" to "角度",
+    "id" to tr("判定线序号"), "parent" to tr("父判定线"), "height" to tr("判定线高度"), "ulp" to tr("精度警告"),
+    "z" to tr("层级"), "aui" to tr("界面归属"), "anchor" to tr("锚点"), "kind" to tr("类型"), "rot" to tr("角度"),
 )
 private val NOTE_DEBUG_FIELDS = listOf(
-    "line" to "判定线序号", "time" to "判定时刻", "height" to "判定线高度", "base" to "高度差",
-    "angle" to "角度", "speed" to "速度", "above" to "所在侧", "fake" to "假按键",
+    "line" to tr("判定线序号"), "time" to tr("判定时刻"), "height" to tr("判定线高度"), "base" to tr("高度差"),
+    "angle" to tr("角度"), "speed" to tr("速度"), "above" to tr("所在侧"), "fake" to tr("假按键"),
 )
 
 /**
@@ -883,7 +885,7 @@ private fun FieldCell(field: FieldDef) {
             ) {
                 Icon(
                     Icons.Outlined.Settings,
-                    contentDescription = "微调",
+                    contentDescription = tr("微调"),
                     tint = Phi.TextTertiary,
                     modifier = Modifier.size(18.dp),
                 )
@@ -910,14 +912,14 @@ private fun FieldCell(field: FieldDef) {
 @Composable
 private fun SubMenuDialog(field: FieldDef, maxWidth: Dp, onDismiss: () -> Unit) {
     PhiDialog(
-        title = field.label,
+        title = tr(field.label),
         onDismissRequest = onDismiss,
         maxWidth = maxWidth,
         actions = {},
     ) {
         val cells = field.children.map { child ->
             CfgCell(
-                label = child.label,
+                label = tr(child.label),
                 full = child.key in wideKeys,
                 control = { FieldCell(child) },
             )
@@ -947,7 +949,7 @@ private fun DebugFieldDialog(
         RenderConfigData.save(context)
     }
     PhiDialog(
-        title = field.label,
+        title = tr(field.label),
         onDismissRequest = onDismiss,
         maxWidth = maxWidth,
         actions = {},
@@ -1016,7 +1018,7 @@ private fun ResPackField(current: String, onPick: (String) -> Unit) {
         }
     }
 
-    val label = if (current.isBlank()) "[默认]" else AppendantStore.displayName(current)
+    val label = if (current.isBlank()) tr("[默认]") else AppendantStore.displayName(current)
 
     Box {
         Row(
@@ -1043,16 +1045,16 @@ private fun ResPackField(current: String, onPick: (String) -> Unit) {
             Text("▾", color = Phi.TextTertiary, fontSize = 12.sp)
         }
         DprPopupMenu(expanded = expanded, onDismiss = { expanded = false }, minWidth = 240.dp) {
-            DprPopupItem("[默认]  内置皮肤", onClick = { onPick("[默认]"); expanded = false })
+            DprPopupItem(tr("[默认]  内置皮肤"), onClick = { onPick("[默认]"); expanded = false })
             packs.forEach { pack ->
                 DprPopupItemCustom(onClick = { onPick(pack.path); expanded = false }) {
-                    Text("${pack.display}  ${pack.fileCount} 项", color = Phi.Text, fontSize = 14.sp)
+                    Text(tr("{0}  {1} 项", pack.display, pack.fileCount), color = Phi.Text, fontSize = 14.sp)
                     Text(pack.name, color = Phi.TextCaption, fontSize = 11.sp)
                 }
             }
             if (packs.isEmpty()) {
                 DprPopupItem(
-                    "appendant/ 里还没有皮肤包，去「设置 → 资源包」导入",
+                    tr("appendant/ 里还没有皮肤包，去「设置 → 资源包」导入"),
                     onClick = { expanded = false },
                 )
             }

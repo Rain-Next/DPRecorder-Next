@@ -1,5 +1,7 @@
 package com.daogemm.dpr.ui
 
+import com.daogemm.dpr.i18n.tr
+
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -46,8 +48,8 @@ import java.io.File
 
 /** 1.4.0 新增的两个转谱页（桌面端 `BerryImportView.vue` / `PjskImportView.vue`）。 */
 enum class PackageKind(val title: String, val dir: String, val hint: String) {
-    BERRY("Berry 导入", "dpe/berry", "把 Berry Melody 的谱面文本 / 谱面包转成 Phira 谱面（chart.pec + info.yml）"),
-    PJSK("Pjsk 导入", "dpe/pjsk", "把 Project SEKAI 的谱面包（manifest.json + score.json）转成 Phira 谱面"),
+    BERRY(tr("Berry 导入"), "dpe/berry", tr("把 Berry Melody 的谱面文本 / 谱面包转成 Phira 谱面（chart.pec + info.yml）")),
+    PJSK(tr("Pjsk 导入"), "dpe/pjsk", tr("把 Project SEKAI 的谱面包（manifest.json + score.json）转成 Phira 谱面")),
 }
 
 @Composable
@@ -112,11 +114,11 @@ private fun PackageImportScreen(kind: PackageKind, onTab: (String) -> Unit) {
             }
             val o = raw?.let { runCatching { JSONObject(it) }.getOrNull() }
             if (o == null) {
-                message = "读不出这份谱面"
+                message = tr("读不出这份谱面")
                 return@launch
             }
             if (o.has("error")) {
-                message = "解析失败：${o.optString("error").take(160)}"
+                message = tr("解析失败：{0}", o.optString("error").take(160))
                 return@launch
             }
             val arr = o.optJSONArray("charts")
@@ -137,7 +139,7 @@ private fun PackageImportScreen(kind: PackageKind, onTab: (String) -> Unit) {
             }
             charts = list
             selectedIndex = 0
-            if (list.isEmpty()) message = "这个文件里没有能转换的谱面"
+            if (list.isEmpty()) message = tr("这个文件里没有能转换的谱面")
         }
     }
 
@@ -145,7 +147,7 @@ private fun PackageImportScreen(kind: PackageKind, onTab: (String) -> Unit) {
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
             val copied = withContext(Dispatchers.IO) { copyInputToCache(context, uri) }
-            if (copied == null) message = "读不到选中的文件" else open(copied.absolutePath)
+            if (copied == null) message = tr("读不到选中的文件") else open(copied.absolutePath)
         }
     }
 
@@ -188,9 +190,9 @@ private fun PackageImportScreen(kind: PackageKind, onTab: (String) -> Unit) {
                 busy = false
                 val o = raw?.let { runCatching { JSONObject(it) }.getOrNull() }
                 message = when {
-                    o == null -> "转换失败（native 调用异常）"
-                    o.has("error") -> "转换失败：${o.optString("error").take(160)}"
-                    else -> "已生成 ${o.optString("name")}.pez（${o.optInt("notes")} 键）→ ${DprPaths.DISPLAY_OUT}"
+                    o == null -> tr("转换失败（native 调用异常）")
+                    o.has("error") -> tr("转换失败：{0}", o.optString("error").take(160))
+                    else -> tr("已生成 {0}.pez（{1} 键）→ {2}", o.optString("name"), o.optInt("notes"), DprPaths.DISPLAY_OUT)
                 }
                 refreshOutputs()
             }
@@ -209,15 +211,15 @@ private fun PackageImportScreen(kind: PackageKind, onTab: (String) -> Unit) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        message ?: if (charts.isEmpty()) "先选择谱面文件" else "已选：${charts.getOrNull(selectedIndex)?.title ?: ""}",
-                        color = if (message != null && message!!.startsWith("转换") && message!!.contains("失败")) Phi.Error else Phi.TextSecondary,
+                        message ?: if (charts.isEmpty()) tr("先选择谱面文件") else tr("已选：{0}", charts.getOrNull(selectedIndex)?.title ?: ""),
+                        color = if (message != null && message!!.startsWith(tr("转换")) && message!!.contains(tr("失败"))) Phi.Error else Phi.TextSecondary,
                         fontSize = 12.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
                     Spacer(Modifier.width(8.dp))
-                    DprButton("转换并生成 .pez", { convert() }, accent = true, enabled = !busy && charts.isNotEmpty())
+                    DprButton(tr("转换并生成 .pez"), { convert() }, accent = true, enabled = !busy && charts.isNotEmpty())
                 }
             }
         },
@@ -232,15 +234,15 @@ private fun PackageImportScreen(kind: PackageKind, onTab: (String) -> Unit) {
             Spacer(Modifier.height(6.dp))
             DprHint(kind.hint)
 
-            DprGroup("输入") {
+            DprGroup(tr("输入")) {
                 Row(
                     Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    DprButton("选择文件", { picker.launch(arrayOf("*/*")) }, accent = inputPath == null)
+                    DprButton(tr("选择文件"), { picker.launch(arrayOf("*/*")) }, accent = inputPath == null)
                     Spacer(Modifier.width(10.dp))
                     Text(
-                        inputPath?.substringAfterLast('/') ?: "未选择",
+                        inputPath?.substringAfterLast('/') ?: tr("未选择"),
                         color = if (inputPath == null) Phi.TextCaption else Phi.TextSecondary,
                         fontSize = 13.sp,
                         maxLines = 1,
@@ -251,7 +253,7 @@ private fun PackageImportScreen(kind: PackageKind, onTab: (String) -> Unit) {
             }
 
             if (charts.isNotEmpty()) {
-                DprGroup("谱面（${charts.size} 张）") {
+                DprGroup(tr("谱面（{0} 张）", charts.size)) {
                     charts.forEachIndexed { i, entry ->
                         val active = i == selectedIndex
                         if (i > 0) DprHairline(Modifier.background(Phi.Border1))
@@ -276,7 +278,7 @@ private fun PackageImportScreen(kind: PackageKind, onTab: (String) -> Unit) {
                                 )
                                 Spacer(Modifier.height(2.dp))
                                 Text(
-                                    "定数 ${"%.1f".format(entry.level)}  ·  ${entry.notes} 键  ·  ${"%.0f".format(entry.duration)}s  ·  BPM ${"%.0f".format(entry.bpm)}" +
+                                    tr("定数 {0}  ·  {1} 键  ·  {2}s  ·  BPM {3}", "%.1f".format(entry.level), entry.notes, "%.0f".format(entry.duration), "%.0f".format(entry.bpm)) +
                                         if (entry.charter.isNotBlank()) "  ·  ${entry.charter}" else "",
                                     color = Phi.TextCaption,
                                     fontSize = 11.sp,
@@ -290,26 +292,26 @@ private fun PackageImportScreen(kind: PackageKind, onTab: (String) -> Unit) {
             }
 
             if (charts.isNotEmpty()) {
-                DprGroup("排版参数") {
+                DprGroup(tr("排版参数")) {
                     val cells = buildList {
-                        add(CfgCell("判定线高度") {
+                        add(CfgCell(tr("判定线高度")) {
                             DprTextField(lineY, { lineY = it }, numeric = true, modifier = Modifier.fillMaxWidth())
                         })
-                        add(CfgCell("按键宽度") {
+                        add(CfgCell(tr("按键宽度")) {
                             DprTextField(width, { width = it }, numeric = true, modifier = Modifier.fillMaxWidth())
                         })
                         if (kind == PackageKind.PJSK) {
-                            add(CfgCell("黄键宽度") {
+                            add(CfgCell(tr("黄键宽度")) {
                                 DprTextField(dragWidth, { dragWidth = it }, numeric = true, modifier = Modifier.fillMaxWidth())
                             })
                         }
-                        add(CfgCell("按键流速") {
+                        add(CfgCell(tr("按键流速")) {
                             DprTextField(speed, { speed = it }, numeric = true, modifier = Modifier.fillMaxWidth())
                         })
-                        add(CfgCell("难度定数") {
+                        add(CfgCell(tr("难度定数")) {
                             DprTextField(level, { level = it }, numeric = true, modifier = Modifier.fillMaxWidth())
                         })
-                        add(CfgCell("延迟（毫秒）") {
+                        add(CfgCell(tr("延迟（毫秒）")) {
                             DprTextField(delay, { delay = it }, numeric = true, modifier = Modifier.fillMaxWidth())
                         })
                     }
@@ -317,10 +319,10 @@ private fun PackageImportScreen(kind: PackageKind, onTab: (String) -> Unit) {
                 }
             }
 
-            DprGroup("输出 · ${DprPaths.DISPLAY_OUT}") {
+            DprGroup(tr("输出 · {0}", DprPaths.DISPLAY_OUT)) {
                 if (outputs.isEmpty()) {
                     Text(
-                        "转换过的谱面会出现在 ${DprPaths.DISPLAY_OUT}",
+                        tr("转换过的谱面会出现在 {0}", DprPaths.DISPLAY_OUT),
                         color = Phi.TextCaption,
                         fontSize = 13.sp,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
@@ -340,7 +342,7 @@ private fun PackageImportScreen(kind: PackageKind, onTab: (String) -> Unit) {
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            DprTextButton("删除", {
+                            DprTextButton(tr("删除"), {
                                 f.delete()
                                 scope.launch { refreshOutputs() }
                             }, color = Phi.Error)

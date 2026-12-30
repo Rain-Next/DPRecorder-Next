@@ -1,6 +1,9 @@
 package com.daogemm.dpr
 
+import com.daogemm.dpr.i18n.I18n
+
 import android.content.Context
+import android.content.res.Configuration
 import android.content.Intent
 import android.hardware.Sensor
 import android.hardware.SensorEvent
@@ -73,8 +76,14 @@ class MainActivity : ComponentActivity(), SensorEventListener {
         incoming = null
     }
 
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        I18n.init(this)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        I18n.init(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         enableEdgeToEdge()
         applyPreviewFullscreen()

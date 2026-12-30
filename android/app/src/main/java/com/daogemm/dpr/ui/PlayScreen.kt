@@ -1,5 +1,7 @@
 package com.daogemm.dpr.ui
 
+import com.daogemm.dpr.i18n.tr
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -88,7 +90,7 @@ fun PlayScreen(
                 val s = session.state
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    String.format(Locale.US, "时间 %.1fs · 连击 %d · 分数 %d", session.time, s.combo, s.score),
+                    String.format(Locale.US, tr("时间 %.1fs · 连击 %d · 分数 %d"), session.time, s.combo, s.score),
                     color = Color.White,
                     fontSize = 11.sp,
                 )
@@ -122,7 +124,7 @@ private fun LoadingOverlay(entry: ChartEntry, session: PlaySession, onBack: () -
             if (failed != null) {
                 // 装载失败时不能一直转圈：错误必须显示出来，否则看起来就是卡死。
                 Text(
-                    "加载失败",
+                    tr("加载失败"),
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.error,
                 )
@@ -135,7 +137,7 @@ private fun LoadingOverlay(entry: ChartEntry, session: PlaySession, onBack: () -
                     textAlign = TextAlign.Center,
                 )
                 Spacer(Modifier.height(18.dp))
-                TextButton(onClick = onBack) { Text("返回") }
+                TextButton(onClick = onBack) { Text(tr("返回")) }
             } else {
                 CircularProgressIndicator(
                     Modifier.size(30.dp),
@@ -144,7 +146,7 @@ private fun LoadingOverlay(entry: ChartEntry, session: PlaySession, onBack: () -
                 )
                 Spacer(Modifier.height(14.dp))
                 Text(
-                    "正在加载谱面…",
+                    tr("正在加载谱面…"),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

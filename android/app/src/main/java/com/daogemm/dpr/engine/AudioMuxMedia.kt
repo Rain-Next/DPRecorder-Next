@@ -1,5 +1,7 @@
 package com.daogemm.dpr.engine
 
+import com.daogemm.dpr.i18n.tr
+
 import android.media.AudioFormat
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
@@ -95,7 +97,7 @@ object AudioMuxMedia {
     }.getOrElse {
         Log.e(TAG, "mux failed: ${it.stackTraceToString()}")
         out.delete()
-        "混音失败（MediaCodec）：${it.message ?: it.javaClass.simpleName}"
+        tr("混音失败（MediaCodec）：{0}", it.message ?: it.javaClass.simpleName)
     }
 
     /**
@@ -136,9 +138,9 @@ object AudioMuxMedia {
 
         init {
             val (track, format) = findAudioTrack(extractor, file)
-                ?: throw IllegalStateException("音频里没有音轨：${file.name}")
+                ?: throw IllegalStateException(tr("音频里没有音轨：{0}", file.name))
             val mime = format.getString(MediaFormat.KEY_MIME)
-                ?: throw IllegalStateException("音频轨没有 mime：${file.name}")
+                ?: throw IllegalStateException(tr("音频轨没有 mime：{0}", file.name))
             srcRate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
             srcCh = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
             try {
@@ -284,7 +286,7 @@ object AudioMuxMedia {
                     }
                 }
                 if (!progressed && SystemClock.elapsedRealtime() - lastProgress > STALL_TIMEOUT_MS) {
-                    throw IllegalStateException("音频解码无进展超时：${file.name}")
+                    throw IllegalStateException(tr("音频解码无进展超时：{0}", file.name))
                 }
                 if (progressed) lastProgress = SystemClock.elapsedRealtime()
             }
@@ -373,7 +375,7 @@ object AudioMuxMedia {
                     break
                 }
             }
-            if (vTrack < 0) throw IllegalStateException("视频里没有视频轨")
+            if (vTrack < 0) throw IllegalStateException(tr("视频里没有视频轨"))
 
             val encoder = createEncoder()
             enc = encoder
@@ -402,7 +404,7 @@ object AudioMuxMedia {
                     sfx?.fill(pos, chunk, 0, frames)
                     val byteCount = samples * 2
                     if (buf.capacity() < byteCount) {
-                        throw IllegalStateException("AAC 输入缓冲过小：${buf.capacity()} < $byteCount")
+                        throw IllegalStateException(tr("AAC 输入缓冲过小：{0} < {1}", buf.capacity(), byteCount))
                     }
                     buf.order(ByteOrder.LITTLE_ENDIAN)
                     var i = 0
@@ -461,7 +463,7 @@ object AudioMuxMedia {
                 }
                 if (!primed) {
                     if (!progressed && SystemClock.elapsedRealtime() - lastProgress > STALL_TIMEOUT_MS) {
-                        throw IllegalStateException("AAC 编码器初始化超时")
+                        throw IllegalStateException(tr("AAC 编码器初始化超时"))
                     }
                     if (progressed) lastProgress = SystemClock.elapsedRealtime()
                 }
@@ -501,7 +503,7 @@ object AudioMuxMedia {
                 if (feedNext(POLL_US)) progressed = true
                 if (!progressed && drainOnce(IDLE_WAIT_US)) progressed = true
                 if (!progressed && SystemClock.elapsedRealtime() - lastProgress > STALL_TIMEOUT_MS) {
-                    throw IllegalStateException("AAC 编码无进展超时")
+                    throw IllegalStateException(tr("AAC 编码无进展超时"))
                 }
                 if (progressed) lastProgress = SystemClock.elapsedRealtime()
             }

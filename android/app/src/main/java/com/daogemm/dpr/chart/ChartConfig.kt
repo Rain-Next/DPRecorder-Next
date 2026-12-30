@@ -1,5 +1,7 @@
 package com.daogemm.dpr.chart
 
+import com.daogemm.dpr.i18n.tr
+
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -211,12 +213,12 @@ object ChartConfig {
      */
     fun generateModified(source: String, destDir: File, labels: List<String>, entries: JSONObject): File {
         val src = File(source)
-        require(src.isDirectory) { "谱面必须是解压后的目录：$source" }
+        require(src.isDirectory) { tr("谱面必须是解压后的目录：{0}", source) }
         destDir.mkdirs()
 
         val names = labels.map { it.trim() }.filter { it.isNotEmpty() }
         val stem = stripOldMarker(src.name, names)
-        val suffix = if (names.isEmpty()) "修改" else "(${names.joinToString("→")})"
+        val suffix = if (names.isEmpty()) tr("修改") else "(${names.joinToString("→")})"
         val dest = uniqueDir(destDir, "$stem.$suffix")
 
         src.copyRecursively(dest, overwrite = true)

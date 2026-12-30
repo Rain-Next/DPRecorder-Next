@@ -1,6 +1,11 @@
 package com.daogemm.dpr
 
+import com.daogemm.dpr.i18n.I18n
+
+import com.daogemm.dpr.i18n.tr
+
 import android.content.Context
+import android.content.res.Configuration
 import android.content.Intent
 import android.hardware.Sensor
 import android.hardware.SensorEvent
@@ -57,8 +62,14 @@ class PlayActivity : ComponentActivity(), SensorEventListener {
     private var gyroSensor: Sensor? = null
     private var accelSensor: Sensor? = null
 
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        I18n.init(this)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        I18n.init(this)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         enableEdgeToEdge()
         applyPreviewFullscreen()
@@ -285,7 +296,7 @@ private fun PlayRoot(
                         if (session.shell || session.started) {
                             android.widget.Toast.makeText(
                                 context,
-                                "加载失败：${event.message.take(120)}",
+                                tr("加载失败：{0}", event.message.take(120)),
                                 android.widget.Toast.LENGTH_LONG,
                             ).show()
                             onFinish()

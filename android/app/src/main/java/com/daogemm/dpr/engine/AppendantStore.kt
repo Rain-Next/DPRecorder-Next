@@ -1,5 +1,7 @@
 package com.daogemm.dpr.engine
 
+import com.daogemm.dpr.i18n.tr
+
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -31,9 +33,9 @@ object AppendantStore {
     )
 
     enum class Kind(val label: String) {
-        Skin("皮肤"),
-        Effect("演出"),
-        Unknown("未知"),
+        Skin(tr("皮肤")),
+        Effect(tr("演出")),
+        Unknown(tr("未知")),
     }
 
     /**
@@ -58,13 +60,13 @@ object AppendantStore {
 
     /** 已知包的中文说明（名字对不上时后退成包名）。 */
     private val TITLES = mapOf(
-        "appendant.outline" to "描边材质",
-        "appendant.official" to "官方材质",
-        "appendant.old" to "旧版材质",
-        "appendant.retri" to "报应 SP",
+        "appendant.outline" to tr("描边材质"),
+        "appendant.official" to tr("官方材质"),
+        "appendant.old" to tr("旧版材质"),
+        "appendant.retri" to tr("报应 SP"),
         "appendant.rr" to "Rr",
-        "appendant.lava" to "岩浆噪域",
-        "appendant.spas" to "痉挛 SP",
+        "appendant.lava" to tr("岩浆噪域"),
+        "appendant.spas" to tr("痉挛 SP"),
         "appendant.qzk" to "QZKAGO",
         "appendant.cp" to "Clock Paradox",
         "appendant.message" to "Message SP",
@@ -108,7 +110,7 @@ object AppendantStore {
     /** 把某个路径还原成展示名：`[默认]`、或包名（去掉 `.zip`）。 */
     fun displayName(path: String?): String {
         val raw = path?.trim().orEmpty()
-        if (raw.isEmpty() || raw == "[默认]" || raw == "默认") return "[默认]"
+        if (raw.isEmpty() || raw == "[默认]" || raw == "默认") return tr("[默认]")
         return File(raw).name.removeSuffix(".zip")
     }
 

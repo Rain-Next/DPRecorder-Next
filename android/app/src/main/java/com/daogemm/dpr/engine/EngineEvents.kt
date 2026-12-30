@@ -1,5 +1,7 @@
 package com.daogemm.dpr.engine
 
+import com.daogemm.dpr.i18n.tr
+
 import android.util.Log
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -101,7 +103,7 @@ object EngineEvents {
                 // 否则 ExportQueue.activeId 会永远停在 RUNNING，之后所有渲染任务都排队不动。
                 Log.e(TAG, "引擎事件解析失败: ${raw.take(500)}", e)
                 if (raw.contains("export_error")) {
-                    _events.tryEmit(EngineEvent.ExportError("引擎事件解析失败: ${raw.take(300)}"))
+                    _events.tryEmit(EngineEvent.ExportError(tr("引擎事件解析失败: {0}", raw.take(300))))
                 }
             },
         )

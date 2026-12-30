@@ -1,5 +1,7 @@
 package com.daogemm.dpr.ui
 
+import com.daogemm.dpr.i18n.tr
+
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -55,7 +57,7 @@ fun NoisePlayerScreen(onTab: (String) -> Unit) {
     var density by remember { mutableStateOf("50") }
     var rate by remember { mutableStateOf("8") }
     var tolerance by remember { mutableStateOf("6") }
-    var aspect by remember { mutableStateOf("跟视频") }
+    var aspect by remember { mutableStateOf(tr("跟视频")) }
     var start by remember { mutableStateOf("0") }
     var end by remember { mutableStateOf("0") }
     var keepAudio by remember { mutableStateOf(true) }
@@ -85,7 +87,7 @@ fun NoisePlayerScreen(onTab: (String) -> Unit) {
         scope.launch {
             val copied = withContext(Dispatchers.IO) { copyVideoToCache(context, uri) }
             if (copied == null) {
-                message = "读不到选中的视频"
+                message = tr("读不到选中的视频")
                 return@launch
             }
             // ffmpeg 只在第一次用到时从 APK 解出来（7MB），之后直接用
@@ -93,7 +95,7 @@ fun NoisePlayerScreen(onTab: (String) -> Unit) {
                 com.daogemm.dpr.engine.Ffmpeg.ensure(context)
             }
             if (ffmpegPath == null) {
-                message = "这台机器的 ABI 不在支持范围（只带了 arm64-v8a / armeabi-v7a）"
+                message = tr("这台机器的 ABI 不在支持范围（只带了 arm64-v8a / armeabi-v7a）")
                 return@launch
             }
             videoPath = copied.absolutePath
@@ -107,14 +109,14 @@ fun NoisePlayerScreen(onTab: (String) -> Unit) {
     fun start() {
         val path = videoPath
         if (path == null) {
-            message = "先选一段视频"
+            message = tr("先选一段视频")
             return
         }
         if (busy) return
         storage.run { dir ->
             busy = true
             message = null
-            progress = "正在抽帧…"
+            progress = tr("正在抽帧…")
             scope.launch {
                 // 采样密度 → 横向格数：与桌面端 `densityPct` 同义（相对最细可取的网格的百分比）
                 val metaObj = meta?.let { runCatching { org.json.JSONObject(it) }.getOrNull() }
@@ -127,7 +129,7 @@ fun NoisePlayerScreen(onTab: (String) -> Unit) {
                         val p = runCatching { NativeEngine.noiseProgress() }.getOrNull()
                         val o = p?.let { runCatching { org.json.JSONObject(it) }.getOrNull() }
                         if (o != null) {
-                            progress = "阶段 ${o.optString("stage")}  ${o.optLong("frame")}/${o.optLong("frames")}"
+                            progress = tr("阶段 {0}  {1}/{2}", o.optString("stage"), o.optLong("frame"), o.optLong("frames"))
                         }
                         kotlinx.coroutines.delay(400)
                     }
@@ -158,9 +160,9 @@ fun NoisePlayerScreen(onTab: (String) -> Unit) {
                 progress = null
                 val o = result?.let { runCatching { org.json.JSONObject(it) }.getOrNull() }
                 message = when {
-                    o == null -> "生成失败（native 调用异常）"
-                    o.has("error") -> "生成失败：${o.optString("error").take(140)}"
-                    else -> "已生成 ${o.optString("file").substringAfterLast('/')}（${o.optInt("entries")} 条目 / ${o.optInt("frames")} 帧）→ ${DprPaths.DISPLAY_OUT}"
+                    o == null -> tr("生成失败（native 调用异常）")
+                    o.has("error") -> tr("生成失败：{0}", o.optString("error").take(140))
+                    else -> tr("已生成 {0}（{1} 条目 / {2} 帧）→ {3}", o.optString("file").substringAfterLast('/'), o.optInt("entries"), o.optInt("frames"), DprPaths.DISPLAY_OUT)
                 }
                 refreshOutputs()
             }
@@ -179,7 +181,7 @@ fun NoisePlayerScreen(onTab: (String) -> Unit) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        progress ?: if (videoPath == null) "先选择一段视频" else "抽帧后生成 .pez",
+                        progress ?: if (videoPath == null) tr("先选择一段视频") else tr("抽帧后生成 .pez"),
                         color = Phi.TextCaption,
                         fontSize = 11.sp,
                         maxLines = 1,
@@ -187,7 +189,7 @@ fun NoisePlayerScreen(onTab: (String) -> Unit) {
                         modifier = Modifier.weight(1f),
                     )
                     Spacer(Modifier.width(8.dp))
-                    DprButton("生成谱面", { start() }, accent = true, enabled = !busy)
+                    DprButton(tr("生成谱面"), { start() }, accent = true, enabled = !busy)
                 }
             }
         },
@@ -198,9 +200,9 @@ fun NoisePlayerScreen(onTab: (String) -> Unit) {
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = if (compact) 12.dp else 20.dp, vertical = 12.dp),
         ) {
-            Text("噪域播放器", color = Phi.Text, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+            Text(tr("噪域播放器"), color = Phi.Text, fontSize = 21.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(3.dp))
-            Text("把视频逐格取色，写成一张只有噪域的谱面", color = Phi.TextCaption, fontSize = 12.sp)
+            Text(tr("把视频逐格取色，写成一张只有噪域的谱面"), color = Phi.TextCaption, fontSize = 12.sp)
             Spacer(Modifier.height(10.dp))
 
             // ── 视频 ──
@@ -215,7 +217,7 @@ fun NoisePlayerScreen(onTab: (String) -> Unit) {
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
-                        videoPath?.substringAfterLast('/') ?: "（点此选择视频）",
+                        videoPath?.substringAfterLast('/') ?: tr("（点此选择视频）"),
                         color = if (videoPath == null) Phi.TextTertiary else Phi.Text,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Medium,
@@ -240,48 +242,48 @@ fun NoisePlayerScreen(onTab: (String) -> Unit) {
             Spacer(Modifier.height(8.dp))
 
             // ── 噪域网格 ──
-            DprGroup("噪域网格") {
-                DprFieldRow("采样密度（%）") {
+            DprGroup(tr("噪域网格")) {
+                DprFieldRow(tr("采样密度（%）")) {
                     DprTextField(density, { density = it }, numeric = true, modifier = Modifier.fillMaxWidth())
                 }
                 DprHairline(Modifier.background(Phi.Border1))
-                DprFieldRow("噪域频率") {
+                DprFieldRow(tr("噪域频率")) {
                     DprTextField(rate, { rate = it }, numeric = true, modifier = Modifier.fillMaxWidth())
                 }
                 DprHairline(Modifier.background(Phi.Border1))
-                DprFieldRow("颜色容量") {
+                DprFieldRow(tr("颜色容量")) {
                     DprTextField(tolerance, { tolerance = it }, numeric = true, modifier = Modifier.fillMaxWidth())
                 }
             }
 
             // ── 输出配置 ──
-            DprGroup("输出配置") {
-                DprFieldRow("视频比例") {
-                    DprDropdown(aspect, listOf("跟视频", "16:9", "9:16", "1:1", "4:3"), { aspect = it }, Modifier.fillMaxWidth())
+            DprGroup(tr("输出配置")) {
+                DprFieldRow(tr("视频比例")) {
+                    DprDropdown(aspect, listOf(tr("跟视频"), "16:9", "9:16", "1:1", "4:3"), { aspect = it }, Modifier.fillMaxWidth())
                 }
                 DprHairline(Modifier.background(Phi.Border1))
-                DprFieldRow("起点（秒）") {
+                DprFieldRow(tr("起点（秒）")) {
                     DprTextField(start, { start = it }, numeric = true, modifier = Modifier.fillMaxWidth())
                 }
                 DprHairline(Modifier.background(Phi.Border1))
-                DprFieldRow("终点（秒）") {
+                DprFieldRow(tr("终点（秒）")) {
                     DprTextField(end, { end = it }, numeric = true, modifier = Modifier.fillMaxWidth())
                 }
                 DprHairline(Modifier.background(Phi.Border1))
-                DprFieldRow("谱面名称") {
+                DprFieldRow(tr("谱面名称")) {
                     DprTextField(name, { name = it }, modifier = Modifier.fillMaxWidth())
                 }
                 DprHairline(Modifier.background(Phi.Border1))
-                DprFieldRow("保留原声") {
+                DprFieldRow(tr("保留原声")) {
                     TogglePair(keepAudio, onChange = { keepAudio = it })
                 }
             }
 
             // ── 输出 ──
-            DprGroup("输出 · ${DprPaths.DISPLAY_OUT}") {
+            DprGroup(tr("输出 · {0}", DprPaths.DISPLAY_OUT)) {
                 if (outputs.isEmpty()) {
                     Text(
-                        "生成过的噪域谱面会出现在 ${DprPaths.DISPLAY_OUT}",
+                        tr("生成过的噪域谱面会出现在 {0}", DprPaths.DISPLAY_OUT),
                         color = Phi.TextTertiary,
                         fontSize = 13.sp,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 12.dp),
@@ -304,7 +306,7 @@ fun NoisePlayerScreen(onTab: (String) -> Unit) {
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            DprTextButton("删除", {
+                            DprTextButton(tr("删除"), {
                                 f.delete()
                                 scope.launch { refreshOutputs() }
                             }, color = Phi.Error)

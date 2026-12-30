@@ -1,5 +1,7 @@
 package com.daogemm.dpr.editor
 
+import com.daogemm.dpr.i18n.tr
+
 import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipFile
@@ -47,10 +49,10 @@ object EditorExport {
      */
     fun export(draft: EditorDraft, outDir: File): File {
         val title = draft.info.name.trim()
-        check(title.isNotEmpty()) { "还没有写曲名，导出不了" }
-        val music = draft.music ?: error("还没有放音乐，导出不了")
+        check(title.isNotEmpty()) { tr("还没有写曲名，导出不了") }
+        val music = draft.music ?: error(tr("还没有放音乐，导出不了"))
         val musicFile = File(music.path)
-        check(musicFile.isFile) { "音乐文件不在了：${music.path}" }
+        check(musicFile.isFile) { tr("音乐文件不在了：{0}", music.path) }
         val musicName = musicFile.name
 
         outDir.mkdirs()
@@ -60,7 +62,7 @@ object EditorExport {
         val entries = LinkedHashMap<String, EntrySource>()
         var sourceZip: ZipFile? = null
         fun addEntry(name: String, source: EntrySource) {
-            check(safeEntryName(name)) { "谱面包内存在非法条目名：$name" }
+            check(safeEntryName(name)) { tr("谱面包内存在非法条目名：{0}", name) }
             entries[name] = source
         }
         val chart = draft.chart
@@ -78,7 +80,7 @@ object EditorExport {
                 }
                 chartFile.isFile && isArchive(chartFile.name) -> {
                     val zip = runCatching { ZipFile(chartFile) }
-                        .getOrElse { error("读谱面包失败：${chartFile.name}（${it.message}）") }
+                        .getOrElse { error(tr("读谱面包失败：{0}（{1}）", chartFile.name, it.message)) }
                     sourceZip = zip
                     zip.entries().asSequence().filterNot { it.isDirectory }.forEach { entry ->
                         addEntry(entry.name.replace('\\', '/'), EntrySource.FromZip(zip, entry))
@@ -128,7 +130,7 @@ object EditorExport {
                 zip.closeEntry()
             }
         }
-        check(target.length() > 0) { "写出来的谱面包是空的" }
+        check(target.length() > 0) { tr("写出来的谱面包是空的") }
         return target
         } finally {
             sourceZip?.close()

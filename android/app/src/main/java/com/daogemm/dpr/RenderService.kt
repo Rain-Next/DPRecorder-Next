@@ -1,5 +1,7 @@
 package com.daogemm.dpr
 
+import com.daogemm.dpr.i18n.tr
+
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -46,8 +48,8 @@ class RenderService : Service() {
             stopSelf(startId)
             return START_NOT_STICKY
         }
-        val title = intent.getStringExtra(EXTRA_TITLE)?.takeIf { it.isNotBlank() } ?: "正在渲染"
-        startForeground(NOTIFY_ID, build(this, title, "准备中…", 0, 0, cancelable = false))
+        val title = intent.getStringExtra(EXTRA_TITLE)?.takeIf { it.isNotBlank() } ?: tr("正在渲染")
+        startForeground(NOTIFY_ID, build(this, title, tr("准备中…"), 0, 0, cancelable = false))
         running = true
         return START_NOT_STICKY
     }
@@ -81,7 +83,7 @@ class RenderService : Service() {
 
         /** 更新进度。服务已在前台，直接改同一个 id 的通知即可。 */
         fun progress(context: Context, title: String, frame: Int, total: Int) {
-            val text = if (total > 0) "$frame / $total 帧" else "准备中…"
+            val text = if (total > 0) tr("{0} / {1} 帧", frame, total) else tr("准备中…")
             val max = if (total > 0) total else 0
             notify(context, build(context, title, text, frame, max, cancelable = false))
         }
@@ -112,8 +114,8 @@ class RenderService : Service() {
             val manager = context.getSystemService(NotificationManager::class.java) ?: return
             if (manager.getNotificationChannel(CHANNEL_ID) != null) return
             manager.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "渲染进度", NotificationManager.IMPORTANCE_LOW).apply {
-                    description = "导出视频时的进度与取消"
+                NotificationChannel(CHANNEL_ID, tr("渲染进度"), NotificationManager.IMPORTANCE_LOW).apply {
+                    description = tr("导出视频时的进度与取消")
                     setShowBadge(false)
                 },
             )
@@ -156,7 +158,7 @@ class RenderService : Service() {
                     Intent(context, RenderService::class.java).setAction(ACTION_CANCEL),
                     PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
                 )
-                builder.addAction(0, "取消", cancel)
+                builder.addAction(0, tr("取消"), cancel)
             } else {
                 builder.setAutoCancel(true)
             }

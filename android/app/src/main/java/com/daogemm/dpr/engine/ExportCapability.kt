@@ -1,5 +1,7 @@
 package com.daogemm.dpr.engine
 
+import com.daogemm.dpr.i18n.tr
+
 import android.media.MediaCodecInfo
 import android.media.MediaCodecList
 import android.media.MediaFormat
@@ -48,13 +50,13 @@ object ExportCapability {
     /** 超限返回给用户的中文提示（含建议帧率），通过返回 null。 */
     fun check(width: Int, height: Int, fps: Int, mime: String, codecName: String = ""): String? {
         val lim = limits(width, height, mime, codecName)
-            ?: return "设备编码器不支持 ${width}x$height（${mime.substringAfterLast('/')}）"
+            ?: return tr("设备编码器不支持 {0}x{1}（{2}）", width, height, mime.substringAfterLast('/'))
         // 以理论上限与实际可达上限中较小者为准；实际可达通常是更真实的持续编码能力。
         val ceiling = minOf(lim.maxFps, lim.achievableFps ?: Double.MAX_VALUE)
         if (fps.toDouble() > ceiling + 0.5) {
             val suggest = minOf(floor(ceiling).toInt().coerceIn(1, 240), fps)
-            return "设备编码器在 ${width}x$height 下最高约 ${floor(ceiling).toInt()} FPS，" +
-                "当前 $fps FPS 会持续丢帧并占用大量内存；建议降到 ${suggest} FPS 或更低分辨率"
+            return tr("设备编码器在 {0}x{1} 下最高约 {2} FPS，", width, height, floor(ceiling).toInt()) +
+                tr("当前 {0} FPS 会持续丢帧并占用大量内存；建议降到 {1} FPS 或更低分辨率", fps, suggest)
         }
         return null
     }

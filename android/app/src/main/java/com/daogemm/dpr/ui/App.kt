@@ -1,5 +1,7 @@
 package com.daogemm.dpr.ui
 
+import com.daogemm.dpr.i18n.tr
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -206,7 +208,7 @@ fun App(
                         startPlay(entry)
                     }
                 },
-                onFailure = { toast(it.message ?: "读不出这份谱面") },
+                onFailure = { toast(it.message ?: tr("读不出这份谱面")) },
             )
         }
     }
@@ -224,19 +226,19 @@ fun App(
             val taken = withContext(Dispatchers.IO) {
                 uris.mapNotNull { uri ->
                     runCatching { repo.take(uri) }.getOrElse {
-                        val name = IncomingFile.displayName(context, uri).ifBlank { "未命名文件" }
+                        val name = IncomingFile.displayName(context, uri).ifBlank { tr("未命名文件") }
                         rejected += "$name：${it.message.orEmpty()}"
                         null
                     }
                 }
             }
             if (taken.isEmpty()) {
-                toast(rejected.firstOrNull() ?: "这些文件里没有能读的谱面")
+                toast(rejected.firstOrNull() ?: tr("这些文件里没有能读的谱面"))
                 return@launch
             }
             batchSelection = (batchSelection + taken).distinctBy { it.path }
             route = Route.Batch
-            if (rejected.isNotEmpty()) toast("已加入 ${taken.size} 张，拒绝 ${rejected.size} 张：${rejected.first()}")
+            if (rejected.isNotEmpty()) toast(tr("已加入 {0} 张，拒绝 {1} 张：{2}", taken.size, rejected.size, rejected.first()))
         }
     }
 
@@ -262,7 +264,7 @@ fun App(
                         renderEntry = entry
                         route = Route.Render
                     },
-                    onFailure = { toast(it.message ?: "读不出这份谱面") },
+                    onFailure = { toast(it.message ?: tr("读不出这份谱面")) },
                 )
             }
         } finally {
@@ -310,7 +312,7 @@ fun App(
                                 val fmt = RenderConfigData.exportFormat()
                                 val spec = RenderConfigData.exportSpec(fmt.width, fmt.height, fmt.fps)
                                 exportQueue.enqueue(listOf(entry), spec, clearFirst = false)
-                                toast("已加入渲染队列（${exportQueue.pendingCount} 份待渲染）")
+                                toast(tr("已加入渲染队列（{0} 份待渲染）", exportQueue.pendingCount))
                             } ?: pickOne(forRender = true)
                         },
                         onTweakOffset = { route = Route.Settings },

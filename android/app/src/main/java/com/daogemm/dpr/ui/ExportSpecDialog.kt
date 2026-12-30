@@ -1,5 +1,7 @@
 package com.daogemm.dpr.ui
 
+import com.daogemm.dpr.i18n.tr
+
 import com.daogemm.dpr.engine.ExportCapability
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
@@ -56,22 +58,22 @@ fun ExportSpecDialog(
         if (r.isNotEmpty()) {
             val p = RenderConfigData.parseResolution(r)
             if (p == null) {
-                error = "分辨率格式应为「宽x高」，如 1920x1080" +
-                    "（宽 64~${RenderConfigData.MAX_EXPORT_WIDTH}，高 64~${RenderConfigData.MAX_EXPORT_HEIGHT}）"
+                error = tr("分辨率格式应为「宽x高」，如 1920x1080") +
+                    tr("（宽 64~{0}，高 64~{1}）", RenderConfigData.MAX_EXPORT_WIDTH, RenderConfigData.MAX_EXPORT_HEIGHT)
                 return
             }
             if (p.first % 2 != 0 || p.second % 2 != 0) {
-                error = "宽高需为偶数（YUV420 色度半分辨率要求）"
+                error = tr("宽高需为偶数（YUV420 色度半分辨率要求）")
                 return
             }
         }
         if (f.isNotEmpty() && RenderConfigData.parseFps(f) == null) {
-            error = "帧率需为 1~${RenderConfigData.MAX_EXPORT_FPS} 的整数"
+            error = tr("帧率需为 1~{0} 的整数", RenderConfigData.MAX_EXPORT_FPS)
             return
         }
         val format = RenderConfigData.parseExportFormat(r, f)
         if (format == null) {
-            error = "参数不合法，请检查分辨率与帧率"
+            error = tr("参数不合法，请检查分辨率与帧率")
             return
         }
         if (capabilityWarning != null) {
@@ -83,22 +85,22 @@ fun ExportSpecDialog(
     }
 
     PhiDialog(
-        title = "导出参数",
+        title = tr("导出参数"),
         onDismissRequest = onDismiss,
         actions = {
-            PhiDialogButton("恢复默认", {
+            PhiDialogButton(tr("恢复默认"), {
                 resText = ""
                 fpsText = ""
                 error = ""
             })
-            PhiDialogButton("取消", onDismiss)
-            PhiDialogButton("开始渲染", { confirm() }, primary = true)
+            PhiDialogButton(tr("取消"), onDismiss)
+            PhiDialogButton(tr("开始渲染"), { confirm() }, primary = true)
         },
     ) {
-        PhiDialogLine("留空即默认 ${RenderConfigData.DEFAULT_RESOLUTION} · ${RenderConfigData.DEFAULT_FPS} FPS。")
+        PhiDialogLine(tr("留空即默认 {0} · {1} FPS。", RenderConfigData.DEFAULT_RESOLUTION, RenderConfigData.DEFAULT_FPS))
         Spacer(Modifier.height(6.dp))
 
-        PhiDialogLabel("常用分辨率")
+        PhiDialogLabel(tr("常用分辨率"))
         Spacer(Modifier.height(2.dp))
         PhiSegmented(
             options = resolutionPresets,
@@ -106,7 +108,7 @@ fun ExportSpecDialog(
             onSelect = { resText = it; error = "" },
         )
         Spacer(Modifier.height(6.dp))
-        PhiDialogLabel("分辨率（宽x高，留空默认 1920x1080）")
+        PhiDialogLabel(tr("分辨率（宽x高，留空默认 1920x1080）"))
         Spacer(Modifier.height(2.dp))
         DprTextField(
             value = resText,
@@ -116,7 +118,7 @@ fun ExportSpecDialog(
         )
         Spacer(Modifier.height(6.dp))
 
-        PhiDialogLabel("常用帧率")
+        PhiDialogLabel(tr("常用帧率"))
         Spacer(Modifier.height(2.dp))
         PhiSegmented(
             options = fpsPresets,
@@ -124,7 +126,7 @@ fun ExportSpecDialog(
             onSelect = { fpsText = it; error = "" },
         )
         Spacer(Modifier.height(6.dp))
-        PhiDialogLabel("帧率（FPS，留空默认 60）")
+        PhiDialogLabel(tr("帧率（FPS，留空默认 60）"))
         Spacer(Modifier.height(2.dp))
         DprTextField(
             value = fpsText,
@@ -141,7 +143,7 @@ fun ExportSpecDialog(
                 if (suggest < spec.fps) {
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        "一键降到 $suggest FPS",
+                        tr("一键降到 {0} FPS", suggest),
                         color = Phi.Accent,
                         fontSize = 12.sp,
                         modifier = Modifier.clickable {
@@ -153,7 +155,7 @@ fun ExportSpecDialog(
             }
         } else if (preview != null) {
             Text(
-                "将导出：${preview.resolution} · ${preview.fps} FPS",
+                tr("将导出：{0} · {1} FPS", preview.resolution, preview.fps),
                 color = Phi.TextSecondary,
                 fontSize = 12.sp,
             )

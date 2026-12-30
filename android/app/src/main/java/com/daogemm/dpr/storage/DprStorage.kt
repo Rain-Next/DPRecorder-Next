@@ -1,5 +1,7 @@
 package com.daogemm.dpr.storage
 
+import com.daogemm.dpr.i18n.tr
+
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -42,10 +44,10 @@ object DprPaths {
     fun ensureOutDir(): File {
         val dir = outDir
         if (!dir.exists() && !dir.mkdirs()) {
-            throw IllegalStateException("无法创建输出目录 $DISPLAY_OUT，请授予所有文件访问权限")
+            throw IllegalStateException(tr("无法创建输出目录 {0}，请授予所有文件访问权限", DISPLAY_OUT))
         }
         if (!dir.isDirectory || !dir.canWrite()) {
-            throw IllegalStateException("输出目录 $DISPLAY_OUT 不可写，请授予所有文件访问权限")
+            throw IllegalStateException(tr("输出目录 {0} 不可写，请授予所有文件访问权限", DISPLAY_OUT))
         }
         return dir
     }
@@ -118,14 +120,14 @@ class StorageGate(
             val cb = pending
             pending = null
             if (granted && hasAccess()) execute(cb)
-            else onDenied?.invoke("需要授予「所有文件访问权限」，才能把结果写到 ${DprPaths.DISPLAY_OUT}")
+            else onDenied?.invoke(tr("需要授予「所有文件访问权限」，才能把结果写到 {0}", DprPaths.DISPLAY_OUT))
         }
     }
 
     private fun execute(action: ((File) -> Unit)?) {
         if (action == null) return
         runCatching { action(DprPaths.ensureOutDir()) }.onFailure { err ->
-            onDenied?.invoke(err.message ?: "写入 ${DprPaths.DISPLAY_OUT} 失败")
+            onDenied?.invoke(err.message ?: tr("写入 {0} 失败", DprPaths.DISPLAY_OUT))
         }
     }
 

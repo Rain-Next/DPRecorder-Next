@@ -1,5 +1,7 @@
 package com.daogemm.dpr.ui
 
+import com.daogemm.dpr.i18n.tr
+
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -125,7 +127,7 @@ fun EditorScreen(draftId: String, onClose: () -> Unit) {
     val current = draft
     if (current == null) {
         Box(Modifier.fillMaxSize().background(Phi.BgBase), contentAlignment = Alignment.Center) {
-            Text("草稿不存在或读不出来", color = Phi.TextCaption, fontSize = 12.sp)
+            Text(tr("草稿不存在或读不出来"), color = Phi.TextCaption, fontSize = 12.sp)
         }
         return
     }
@@ -144,8 +146,8 @@ fun EditorScreen(draftId: String, onClose: () -> Unit) {
                             runCatching { EditorExport.export(current, dir) }
                         }
                         status = result.fold(
-                            onSuccess = { "已导出：${it.name} → ${DprPaths.DISPLAY_OUT}" },
-                            onFailure = { it.message ?: "导出失败" },
+                            onSuccess = { tr("已导出：{0} → {1}", it.name, DprPaths.DISPLAY_OUT) },
+                            onFailure = { it.message ?: tr("导出失败") },
                         )
                     }
                 }
@@ -190,7 +192,7 @@ private fun EditorTitleBar(
         Box(Modifier.size(14.dp).background(Phi.Accent, RectangleShape))
         Spacer(Modifier.width(10.dp))
         Text(
-            draft.name.ifBlank { "未命名草稿" },
+            draft.name.ifBlank { tr("未命名草稿") },
             color = Phi.Text, fontSize = 15.sp, fontWeight = FontWeight.Medium,
             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(150.dp),
         )
@@ -202,15 +204,15 @@ private fun EditorTitleBar(
             modifier = Modifier.weight(1f),
         )
         Spacer(Modifier.width(8.dp))
-        DprButton("导出 .pez", onExport, accent = true)
+        DprButton(tr("导出 .pez"), onExport, accent = true)
         Spacer(Modifier.width(6.dp))
-        DprButton("关闭", onClose)
+        DprButton(tr("关闭"), onClose)
     }
 }
 
 // ─────────────────────────────── 左侧功能栏 ───────────────────────────────
 
-private enum class PanelTab(val label: String) { Media("素材"), Info("信息") }
+private enum class PanelTab(val label: String) { Media(tr("素材")), Info(tr("信息")) }
 
 @Composable
 private fun SidePanel(
@@ -274,7 +276,7 @@ private fun MediaPanel(
                         val display = IncomingFile.displayName(context, uri)
                         // 校验失败的谱面 / 压缩包不许退回「普通素材」混进草稿
                         if (classifyMedia(display) == KIND_CHART || IncomingFile.extOf(display) in setOf("pez", "zip", "pezp")) {
-                            failures += "${display.ifBlank { "未命名文件" }}：${chart.exceptionOrNull()?.message.orEmpty()}"
+                            failures += tr("{0}：{1}", display.ifBlank { "未命名文件" }, chart.exceptionOrNull()?.message.orEmpty())
                             emptyList()
                         } else {
                             listOfNotNull(runCatching { MediaImport.import(context, uri, mediaDir) }.getOrNull())
@@ -283,13 +285,13 @@ private fun MediaPanel(
                 }
             }
             if (imported.isEmpty()) {
-                onStatus(failures.firstOrNull() ?: "没有可识别的素材（谱面 / 音频 / 图片 / 歌词）")
+                onStatus(failures.firstOrNull() ?: tr("没有可识别的素材（谱面 / 音频 / 图片 / 歌词）"))
                 return@launch
             }
             var next = draft
             imported.forEach { next = next.withMedia(it) }
             onApply(next)
-            onStatus("已导入 ${imported.size} 项素材")
+            onStatus(tr("已导入 {0} 项素材", imported.size))
         }
     }
 
@@ -298,14 +300,14 @@ private fun MediaPanel(
             Modifier.fillMaxWidth().height(32.dp).padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("素材库 ${draft.media.size}", color = Phi.TextTertiary, fontSize = 10.sp)
+            Text(tr("素材库 {0}", draft.media.size), color = Phi.TextTertiary, fontSize = 10.sp)
             Spacer(Modifier.weight(1f))
-            DprButton("+ 导入", { picker.launch(arrayOf("*/*")) })
+            DprButton(tr("+ 导入"), { picker.launch(arrayOf("*/*")) })
         }
 
         if (draft.media.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("点「导入」挑谱面 / 音频 / 曲绘", color = Phi.TextDimmed, fontSize = 10.sp)
+                Text(tr("点「导入」挑谱面 / 音频 / 曲绘"), color = Phi.TextDimmed, fontSize = 10.sp)
             }
             return@Column
         }
@@ -318,11 +320,11 @@ private fun MediaPanel(
                     targets = targetsFor(draft, media),
                     onPick = { label, next ->
                         onApply(next)
-                        onStatus("已把「${media.name}」$label")
+                        onStatus(tr("已把「{0}」{1}", media.name, label))
                     },
                     onRemove = {
                         onApply(draft.forgetMedia(media.path))
-                        onStatus("已移除「${media.name}」")
+                        onStatus(tr("已移除「{0}」", media.name))
                     },
                 )
             }
@@ -344,7 +346,7 @@ private fun targetsFor(draft: EditorDraft, media: DraftMedia): List<Pair<String,
     // 1) 主轨：谱面 / 音乐 / 曲绘各有一条，按素材类型对号入座
     when (media.kind) {
         KIND_CHART, KIND_MUSIC, KIND_COVER -> out +=
-            "放到${kindLabel(media.kind)}主轨" to draft.withMedia(media)
+            tr("放到{0}主轨", kindLabel(media.kind)) to draft.withMedia(media)
     }
 
     // 2) 自己加的轨：图片轨收图片、音频轨收音频、文字轨收歌词
@@ -359,18 +361,18 @@ private fun targetsFor(draft: EditorDraft, media: DraftMedia): List<Pair<String,
             else -> false
         }
         if (accepts) {
-            out += "放到「${lane.name.ifBlank { "轨道" }}」" to inLibrary.replaceLane(lane.copy(media = media))
+            out += tr("放到「{0}」", lane.name.ifBlank { tr("轨道") }) to inLibrary.replaceLane(lane.copy(media = media))
         }
     }
     return out
 }
 
 private fun kindLabel(kind: String): String = when (kind) {
-    KIND_CHART -> "谱面"
-    KIND_MUSIC -> "音乐"
-    KIND_COVER -> "曲绘"
-    KIND_LYRIC -> "歌词"
-    else -> "素材"
+    KIND_CHART -> tr("谱面")
+    KIND_MUSIC -> tr("音乐")
+    KIND_COVER -> tr("曲绘")
+    KIND_LYRIC -> tr("歌词")
+    else -> tr("素材")
 }
 
 /**
@@ -441,14 +443,14 @@ private fun InfoPanel(draft: EditorDraft, onApply: (EditorDraft) -> Unit) {
         Modifier.fillMaxSize().padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        EditorField("草稿名", draft.name) { onApply(draft.copy(name = it)) }
-        EditorField("曲名", info.name) { setInfo(info.copy(name = it)) }
-        EditorField("难度（如 IN Lv.15）", info.difficulty) { setInfo(info.copy(difficulty = it)) }
-        EditorField("谱师", info.charter) { setInfo(info.copy(charter = it)) }
-        EditorField("曲师", info.composer) { setInfo(info.copy(composer = it)) }
+        EditorField(tr("草稿名"), draft.name) { onApply(draft.copy(name = it)) }
+        EditorField(tr("曲名"), info.name) { setInfo(info.copy(name = it)) }
+        EditorField(tr("难度（如 IN Lv.15）"), info.difficulty) { setInfo(info.copy(difficulty = it)) }
+        EditorField(tr("谱师"), info.charter) { setInfo(info.copy(charter = it)) }
+        EditorField(tr("曲师"), info.composer) { setInfo(info.copy(composer = it)) }
         Spacer(Modifier.height(2.dp))
         Text(
-            "曲名和音乐是导出的必需项。",
+            tr("曲名和音乐是导出的必需项。"),
             color = Phi.TextCaption, fontSize = 9.sp,
         )
     }
@@ -505,7 +507,7 @@ private fun PreviewPane(draft: EditorDraft, modifier: Modifier = Modifier) {
                     .background(Color(0xAA000000)).padding(10.dp),
             ) {
                 Text(
-                    draft.info.name.ifBlank { "（还没写曲名）" },
+                    draft.info.name.ifBlank { tr("（还没写曲名）") },
                     color = Phi.Text, fontSize = 13.sp, fontWeight = FontWeight.Bold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
@@ -513,7 +515,7 @@ private fun PreviewPane(draft: EditorDraft, modifier: Modifier = Modifier) {
                 Text(
                     listOf(draft.info.difficulty, draft.info.charter, draft.info.composer)
                         .filter { it.isNotBlank() }.joinToString("  ·  ")
-                        .ifBlank { "难度 / 谱师 / 曲师 还没填" },
+                        .ifBlank { tr("难度 / 谱师 / 曲师 还没填") },
                     color = Phi.TextSecondary, fontSize = 10.sp,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
@@ -547,22 +549,22 @@ private fun Timeline(
         buildList {
             add(
                 TrackRow(
-                    TRACK_MUSIC, "音乐",
-                    draft.music?.name ?: "（空）",
+                    TRACK_MUSIC, tr("音乐"),
+                    draft.music?.name ?: tr("（空）"),
                     0.0, if (draft.music != null) duration else 0.0, null,
                 ),
             )
             add(
                 TrackRow(
-                    TRACK_CHART, "谱面",
-                    draft.chart?.name ?: "（空）",
+                    TRACK_CHART, tr("谱面"),
+                    draft.chart?.name ?: tr("（空）"),
                     0.0, if (draft.chart != null) duration else 0.0, null,
                 ),
             )
             add(
                 TrackRow(
-                    TRACK_COVER, "曲绘",
-                    draft.cover?.name ?: "（空）",
+                    TRACK_COVER, tr("曲绘"),
+                    draft.cover?.name ?: tr("（空）"),
                     0.0, if (draft.cover != null) duration else 0.0, null,
                 ),
             )
@@ -570,8 +572,8 @@ private fun Timeline(
                 add(
                     TrackRow(
                         lane.id,
-                        lane.name.ifBlank { "轨道" },
-                        lane.media?.name ?: lane.text.ifBlank { "（空）" },
+                        lane.name.ifBlank { tr("轨道") },
+                        lane.media?.name ?: lane.text.ifBlank { tr("（空）") },
                         lane.start,
                         if (lane.length > 0) lane.length else duration,
                         lane,
@@ -587,15 +589,15 @@ private fun Timeline(
             Modifier.fillMaxWidth().height(32.dp).padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("时间轴", color = Phi.Text, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+            Text(tr("时间轴"), color = Phi.Text, fontSize = 11.sp, fontWeight = FontWeight.Medium)
             Spacer(Modifier.width(8.dp))
             Text(formatSeconds(duration), color = Phi.TextCaption, fontSize = 10.sp)
             Spacer(Modifier.weight(1f))
-            DprButton("+ 图片轨", { onApply(draft.addLane(LANE_IMAGE)) })
+            DprButton(tr("+ 图片轨"), { onApply(draft.addLane(LANE_IMAGE)) })
             Spacer(Modifier.width(6.dp))
-            DprButton("+ 文字轨", { onApply(draft.addLane(LANE_TEXT)) })
+            DprButton(tr("+ 文字轨"), { onApply(draft.addLane(LANE_TEXT)) })
             Spacer(Modifier.width(6.dp))
-            DprButton("+ 音频轨", { onApply(draft.addLane(LANE_AUDIO)) })
+            DprButton(tr("+ 音频轨"), { onApply(draft.addLane(LANE_AUDIO)) })
         }
         Box(Modifier.fillMaxWidth().height(1.dp).background(Phi.Border2))
 
@@ -751,23 +753,23 @@ private fun SelectionBar(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
-            lane?.name ?: "主轨道", color = Phi.Text, fontSize = 10.sp,
+            lane?.name ?: tr("主轨道"), color = Phi.Text, fontSize = 10.sp,
             modifier = Modifier.width(70.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
         )
 
         if (lane == null) {
-            Text("长度跟着音乐走（${formatSeconds(duration)}）", color = Phi.TextCaption, fontSize = 9.sp)
+            Text(tr("长度跟着音乐走（{0}）", formatSeconds(duration)), color = Phi.TextCaption, fontSize = 9.sp)
             Spacer(Modifier.weight(1f))
             if (mainKind != null && draft.onTrack(mainKind) != null) {
-                DprButton("清空这条轨", {
+                DprButton(tr("清空这条轨"), {
                     onApply(draft.setMainTrack(mainKind, null))
                 })
             }
         } else {
-            SmallNumber("起点", lane.start) { onApply(draft.replaceLane(lane.copy(start = it))) }
-            SmallNumber("长度", lane.length) { onApply(draft.replaceLane(lane.copy(length = it))) }
+            SmallNumber(tr("起点"), lane.start) { onApply(draft.replaceLane(lane.copy(start = it))) }
+            SmallNumber(tr("长度"), lane.length) { onApply(draft.replaceLane(lane.copy(length = it))) }
             Spacer(Modifier.weight(1f))
-            DprButton("删除轨", {
+            DprButton(tr("删除轨"), {
                 onApply(draft.removeLane(lane.id))
             })
         }

@@ -1,5 +1,7 @@
 package com.daogemm.dpr.editor
 
+import com.daogemm.dpr.i18n.tr
+
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -244,10 +246,10 @@ data class EditorDraft(
     fun addLane(kind: String): EditorDraft {
         val stamp = System.currentTimeMillis().toString(36)
         val label = when (kind) {
-            LANE_TEXT -> "文字 ${lanes.count { it.kind == LANE_TEXT } + 1}"
-            LANE_AUDIO -> "音频 ${lanes.count { it.kind == LANE_AUDIO } + 1}"
-            LANE_EFFECT -> "特效 ${lanes.count { it.kind == LANE_EFFECT } + 1}"
-            else -> "轨道 ${lanes.count { it.kind == LANE_IMAGE } + 1}"
+            LANE_TEXT -> tr("文字 {0}", lanes.count { it.kind == LANE_TEXT } + 1)
+            LANE_AUDIO -> tr("音频 {0}", lanes.count { it.kind == LANE_AUDIO } + 1)
+            LANE_EFFECT -> tr("特效 {0}", lanes.count { it.kind == LANE_EFFECT } + 1)
+            else -> tr("轨道 {0}", lanes.count { it.kind == LANE_IMAGE } + 1)
         }
         val lane = DraftLane(id = "lane-$stamp-${lanes.size}", name = label, kind = kind, start = 0.0)
         return copy(lanes = lanes + lane)
@@ -348,7 +350,7 @@ class DraftRepository(private val baseDir: File) {
         val dir = File(draftsDir, id).apply { mkdirs() }
         val draft = EditorDraft(
             id = id,
-            name = name?.takeIf { it.isNotBlank() } ?: "草稿 ${list().size + 1}",
+            name = name?.takeIf { it.isNotBlank() } ?: tr("草稿 {0}", list().size + 1),
             created = now,
             updated = now,
             dir = dir.absolutePath,
@@ -372,7 +374,7 @@ class DraftRepository(private val baseDir: File) {
         if (!tmp.renameTo(target)) {
             if (backup.isFile) backup.renameTo(target)
             tmp.delete()
-            error("保存草稿失败：${dir.name}")
+            error(tr("保存草稿失败：{0}", dir.name))
         }
         return saved
     }

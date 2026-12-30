@@ -1,5 +1,7 @@
 package com.daogemm.dpr.engine
 
+import com.daogemm.dpr.i18n.tr
+
 import android.content.Context
 import android.util.Log
 import java.io.File
@@ -48,13 +50,13 @@ object AudioMux {
         videoFd: java.io.FileDescriptor? = null,
         outFd: java.io.FileDescriptor? = null,
     ): String? {
-        if (videoFd == null && (!video.isFile || video.length() == 0L)) return "视频文件是空的"
+        if (videoFd == null && (!video.isFile || video.length() == 0L)) return tr("视频文件是空的")
         val musicFile = music?.takeIf { it.isFile }
         val sfxFile = sfx?.takeIf { it.isFile && it.length() > 44 }
         // 两样都没有：直接把无声视频搬过去，不要因为「没声音」让整条导出白跑。
         // RAM 后端（videoFd/outFd 非空）不能用路径读写，交给 MediaMuxer 走 fd 纯视频复制。
         if (musicFile == null && sfxFile == null && videoFd == null && outFd == null) {
-            val msg = "谱面没有可用音轨，输出为无声视频"
+            val msg = tr("谱面没有可用音轨，输出为无声视频")
             Log.w(TAG, "$msg（music=${music?.absolutePath}, sfx=${sfx?.absolutePath}）")
             onWarning?.invoke(msg)
             return copy(video, out)
@@ -74,8 +76,8 @@ object AudioMux {
             if (err == null) {
                 Log.i(TAG, "mux ok: music=${m?.name ?: "-"} sfx=${s?.name ?: "-"}")
                 if (index > 0) {
-                    val missing = if (s == null) "打击音" else "背景音乐"
-                    onWarning?.invoke("混音降级：$missing 混入失败，成片缺少该音轨（$last）")
+                    val missing = if (s == null) tr("打击音") else tr("背景音乐")
+                    onWarning?.invoke(tr("混音降级：{0} 混入失败，成片缺少该音轨（{1}）", missing, last))
                 }
                 return null
             }
@@ -85,7 +87,7 @@ object AudioMux {
         }
         // 音频出了问题不该让整条导出失败：退回无声视频，但必须明确警告（R17）。
         Log.e(TAG, "所有混音组合都失败（$last），退回无声视频")
-        onWarning?.invoke("所有音轨混入失败，成片为无声视频：$last")
+        onWarning?.invoke(tr("所有音轨混入失败，成片为无声视频：{0}", last))
         return copy(video, out)
     }
 
@@ -176,7 +178,7 @@ object AudioMux {
             to.outputStream().buffered().use { output -> input.copyTo(output) }
         }
         null
-    }.getOrElse { "写不出成品：${it.message ?: it.javaClass.simpleName}" }
+    }.getOrElse { tr("写不出成品：{0}", it.message ?: it.javaClass.simpleName) }
 
     /** 固定 3 位小数：ffmpeg 认小数点，别让本地化格式插个逗号进来。 */
     private fun fmt(v: Double): String = String.format(java.util.Locale.US, "%.3f", v)

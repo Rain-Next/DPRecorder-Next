@@ -1,5 +1,7 @@
 package com.daogemm.dpr.engine
 
+import com.daogemm.dpr.i18n.tr
+
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -87,8 +89,8 @@ object CliBridge {
         hostError = ""
         val started = runCatching { CliRenderService.start(app) }
         if (started.isFailure) {
-            val detail = started.exceptionOrNull()?.message ?: "被系统限制"
-            hostError = "无法从后台启动渲染服务（$detail）"
+            val detail = started.exceptionOrNull()?.message ?: tr("被系统限制")
+            hostError = tr("无法从后台启动渲染服务（{0}）", detail)
             return null
         }
         val deadline = System.currentTimeMillis() + 20_000
@@ -96,7 +98,7 @@ object CliBridge {
             EngineHost.queueIfReady()?.let { return it }
             Thread.sleep(150)
         }
-        hostError = "渲染服务启动超时（可能被系统或厂商后台限制）"
+        hostError = tr("渲染服务启动超时（可能被系统或厂商后台限制）")
         return null
     }
 
@@ -168,18 +170,18 @@ object CliBridge {
         // 冷启动用前台服务承载引擎宿主，不弹 Activity（避开 Android 10+ BAL / MIUI 后台弹窗）。
         // 若系统/厂商连前台服务也禁止，明确给出原因而不是笼统「启动超时」（R01）。
         val queue = ensureHost(app) ?: run {
-            reject("$hostError：请先手动打开一次 DPRecorder，再重试本命令")
+            reject(tr("{0}：请先手动打开一次 DPRecorder，再重试本命令", hostError))
             return
         }
         if (!StorageGate(app) { _, _ -> }.hasAccess()) {
-            reject("请先在 DPRecorder 内授予「所有文件访问权限」，才能读写谱面与输出目录")
+            reject(tr("请先在 DPRecorder 内授予「所有文件访问权限」，才能读写谱面与输出目录"))
             return
         }
 
         val input = intent.getStringExtra("input").orEmpty()
         val file = File(input)
         if (input.isBlank() || !file.exists()) {
-            reject("谱面不存在：$input")
+            reject(tr("谱面不存在：{0}", input))
             return
         }
         val output = intent.getStringExtra("output").orEmpty()
@@ -189,7 +191,7 @@ object CliBridge {
             val repo = ChartRepository(app)
             if (file.isDirectory) repo.probe(file) else repo.take(Uri.fromFile(file))
         } catch (err: Exception) {
-            reject("谱面校验失败：${err.message ?: err.javaClass.simpleName}")
+            reject(tr("谱面校验失败：{0}", err.message ?: err.javaClass.simpleName))
             return
         }
         val width = intent.getIntExtra("width", 0)
@@ -209,16 +211,16 @@ object CliBridge {
                 val h = if (height > 0) height else fmt.height
                 val f = if (fps > 0) fps else fmt.fps
                 if (w < 64 || h < 64 || w > RenderConfigData.MAX_EXPORT_WIDTH || h > RenderConfigData.MAX_EXPORT_HEIGHT) {
-                    error("分辨率超出范围：$w x $h")
+                    error(tr("分辨率超出范围：{0} x {1}", w, h))
                 }
-                if (f !in 1..RenderConfigData.MAX_EXPORT_FPS) error("帧率超出范围：$f")
+                if (f !in 1..RenderConfigData.MAX_EXPORT_FPS) error(tr("帧率超出范围：{0}", f))
                 val baseSpec = RenderConfigData.exportSpec(w, h, f)
                 val spec = baseSpec.copy(
                     mime = when (mime.lowercase()) {
                         "", "avc", "h264" -> android.media.MediaFormat.MIMETYPE_VIDEO_AVC
                         "hevc", "h265" -> android.media.MediaFormat.MIMETYPE_VIDEO_HEVC
                         "mpeg4" -> android.media.MediaFormat.MIMETYPE_VIDEO_MPEG4
-                        else -> error("不支持的编码器：$mime")
+                        else -> error(tr("不支持的编码器：{0}", mime))
                     },
                     quality = if (quality > 0) quality else baseSpec.quality,
                 )
@@ -242,7 +244,7 @@ object CliBridge {
                 }
 
                 val capErr = ExportCapability.check(spec.width, spec.height, spec.fps, spec.mime)
-                if (capErr != null) error("导出规格超出设备编码能力：$capErr")
+                if (capErr != null) error(tr("导出规格超出设备编码能力：{0}", capErr))
 
                 val task = ExportTask(
                     id = "cli_${System.currentTimeMillis()}_${(Math.random() * 1e6).toInt()}",
@@ -258,7 +260,7 @@ object CliBridge {
                 queue.enqueueTask(task)
                 Log.i(TAG, "CLI 入队：$jobId ${entry.path} -> ${spec.width}x${spec.height}@${spec.fps}")
             } catch (err: Exception) {
-                reject("参数或配置错误：${err.message ?: err.javaClass.simpleName}")
+                reject(tr("参数或配置错误：{0}", err.message ?: err.javaClass.simpleName))
             }
         }
     }
@@ -267,7 +269,7 @@ object CliBridge {
      * 把预设快照（UI 键）换算成引擎配置 JSON，不改动用户当前配置与磁盘设置。
      */
     private fun presetEngineJson(context: Context, name: String, chartPath: String): JSONObject {
-        if (RenderPresets.snapshot(context, name) == null) error("找不到预设：$name")
+        if (RenderPresets.snapshot(context, name) == null) error(tr("找不到预设：{0}", name))
         val backup = HashMap(RenderConfigData.values)
         try {
             RenderConfigData.reset()

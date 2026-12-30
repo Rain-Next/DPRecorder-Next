@@ -1,5 +1,9 @@
 package com.daogemm.dpr.engine
 
+import com.daogemm.dpr.i18n.I18n
+
+import com.daogemm.dpr.i18n.tr
+
 import android.content.Context
 import android.util.Log
 import com.daogemm.dpr.CliRenderService
@@ -59,7 +63,7 @@ object EngineHost : ExportHost {
 
     /** 供 UI 与服务访问的唯一导出队列；必须先 [attach]。 */
     val queue: ExportQueue
-        get() = _queue ?: error("引擎宿主尚未 attach")
+        get() = _queue ?: error(tr("引擎宿主尚未 attach"))
 
     fun queueIfReady(): ExportQueue? = _queue
 
@@ -76,6 +80,7 @@ object EngineHost : ExportHost {
     @Synchronized
     fun attach(context: Context): ExportQueue {
         val app = context.applicationContext
+        I18n.init(app)
         if (!initialized) {
             NativeEngine.ensureLoaded()
             NativeEngine.warmUp()

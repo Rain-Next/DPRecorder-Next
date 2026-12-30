@@ -1,5 +1,7 @@
 package com.daogemm.dpr.engine
 
+import com.daogemm.dpr.i18n.tr
+
 import android.media.Image
 import android.media.MediaCodec
 import android.media.MediaExtractor
@@ -64,7 +66,7 @@ class VideoDecoder(path: String) : Closeable {
             extractor.getTrackFormat(i).getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true
         } ?: -1
 
-        require(trackIndex >= 0) { "没有视频轨：$path" }
+        require(trackIndex >= 0) { tr("没有视频轨：{0}", path) }
         extractor.selectTrack(trackIndex)
 
         val format = extractor.getTrackFormat(trackIndex)
@@ -77,7 +79,7 @@ class VideoDecoder(path: String) : Closeable {
             0L
         }
 
-        val mime = format.getString(MediaFormat.KEY_MIME) ?: error("视频轨没有 mime")
+        val mime = format.getString(MediaFormat.KEY_MIME) ?: error(tr("视频轨没有 mime"))
         codec = MediaCodec.createDecoderByType(mime).apply {
             configure(format, null, null, 0)
             start()

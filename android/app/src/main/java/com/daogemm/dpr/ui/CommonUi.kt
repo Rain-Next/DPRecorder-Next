@@ -1,5 +1,7 @@
 package com.daogemm.dpr.ui
 
+import com.daogemm.dpr.i18n.tr
+
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.animation.AnimatedVisibility
@@ -463,7 +465,7 @@ private fun DprSidebar(
             ) {
                 Icon(
                     if (collapsed) Icons.Outlined.KeyboardArrowRight else Icons.Outlined.KeyboardArrowLeft,
-                    contentDescription = if (collapsed) "展开侧栏" else "折叠侧栏",
+                    contentDescription = if (collapsed) tr("展开侧栏") else tr("折叠侧栏"),
                     tint = collapseTint,
                     modifier = Modifier.size(18.dp),
                 )
@@ -590,7 +592,7 @@ private fun SidebarMainItem(
         ) {
             Icon(
                 icon,
-                contentDescription = label,
+                contentDescription = tr(label),
                 tint = tint,
                 modifier = Modifier.size(18.dp),
             )
@@ -618,7 +620,7 @@ private fun SidebarMainItem(
             )
             Spacer(Modifier.width(8.dp))
             Text(
-                label,
+                tr(label),
                 color = Phi.Text,
                 fontSize = 14.sp,
                 maxLines = 1,
@@ -673,7 +675,7 @@ private fun SidebarSubItem(
             Spacer(Modifier.width(8.dp))
         }
         Text(
-            label,
+            tr(label),
             color = Phi.Text,
             fontSize = 13.sp,
             fontWeight = if (group) FontWeight.SemiBold else FontWeight.Normal,
@@ -731,7 +733,7 @@ private fun SidebarLeafItem(
             Spacer(Modifier.width(8.dp))
         }
         Text(
-            label,
+            tr(label),
             color = fg,
             fontSize = 13.sp,
             maxLines = 1,
@@ -1011,7 +1013,7 @@ fun DprDropdown(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                current,
+                tr(current),
                 modifier = Modifier.weight(1f),
                 color = if (enabled) Phi.Text else Phi.TextTertiary,
                 fontSize = 16.sp,
@@ -1022,7 +1024,7 @@ fun DprDropdown(
         }
         DprPopupMenu(expanded = expanded, onDismiss = { expanded = false }, minWidth = 180.dp) {
             options.forEach { item ->
-                DprPopupItem(text = item, onClick = {
+                DprPopupItem(text = tr(item), onClick = {
                     onPick(item)
                     expanded = false
                 })
@@ -1267,7 +1269,7 @@ fun DprFieldRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            label,
+            tr(label),
             color = Phi.Text,
             fontSize = 15.sp,
             modifier = Modifier.weight(1f),
@@ -1375,7 +1377,7 @@ private fun CfgItemRow(cell: CfgCell, modifier: Modifier, fillControl: Boolean, 
         ) {
             if (cell.label.isNotEmpty()) {
                 Text(
-                    cell.label,
+                    tr(cell.label),
                     color = Phi.Text,
                     fontSize = 16.sp,
                     maxLines = 1,
@@ -1398,7 +1400,7 @@ private fun CfgItemRow(cell: CfgCell, modifier: Modifier, fillControl: Boolean, 
                 contentAlignment = Alignment.CenterStart,
             ) {
                 Text(
-                    cell.label,
+                    tr(cell.label),
                     color = Phi.Text,
                     fontSize = 16.sp,
                     maxLines = 1,

@@ -1,5 +1,7 @@
 package com.daogemm.dpr.ui
 
+import com.daogemm.dpr.i18n.tr
+
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -108,12 +110,12 @@ fun ChartEditScreen(
                     )
                     val saved = withContext(Dispatchers.IO) { drafts.save(next) }
                     refresh()
-                    message = "已导入「${saved.name}」"
+                    message = tr("已导入「{0}」", saved.name)
                     onOpen(saved)
                 },
                 onFailure = { error ->
                     withContext(Dispatchers.IO) { drafts.delete(created.id) }
-                    message = error.message ?: "导入失败"
+                    message = error.message ?: tr("导入失败")
                 },
             )
         }
@@ -125,7 +127,7 @@ fun ChartEditScreen(
         scope.launch {
             val draft = withContext(Dispatchers.IO) { drafts.create() }
             refresh()
-            message = "已新建「${draft.name}」"
+            message = tr("已新建「{0}」", draft.name)
             onOpen(draft)
         }
     }
@@ -138,9 +140,9 @@ fun ChartEditScreen(
                 Modifier.fillMaxWidth().height(40.dp).padding(horizontal = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("编辑窗口", color = Phi.Text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                Text(tr("编辑窗口"), color = Phi.Text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.width(6.dp))
-                Text("${items.size} 份", color = Phi.TextCaption, fontSize = 11.sp)
+                Text(tr("{0} 份", items.size), color = Phi.TextCaption, fontSize = 11.sp)
                 Spacer(Modifier.weight(1f))
                 message?.let {
                     Text(it, color = Phi.Accent, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -156,7 +158,7 @@ fun ChartEditScreen(
                     scope.launch {
                         withContext(Dispatchers.IO) { drafts.delete(draft.id) }
                         refresh()
-                        message = "已删除「${draft.name}」"
+                        message = tr("已删除「{0}」", draft.name)
                     }
                 },
             )
@@ -176,9 +178,9 @@ fun ChartEditScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text("编辑窗口", color = Phi.Text, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                        Text(tr("编辑窗口"), color = Phi.Text, fontSize = 21.sp, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.height(2.dp))
-                        Text("${items.size} 份草稿 · 点卡片打开编辑器", color = Phi.TextCaption, fontSize = 12.sp)
+                        Text(tr("{0} 份草稿 · 点卡片打开编辑器", items.size), color = Phi.TextCaption, fontSize = 12.sp)
                     }
                     message?.let {
                         Text(
@@ -201,7 +203,7 @@ fun ChartEditScreen(
                         scope.launch {
                             withContext(Dispatchers.IO) { drafts.delete(draft.id) }
                             refresh()
-                            message = "已删除「${draft.name}」"
+                            message = tr("已删除「{0}」", draft.name)
                         }
                     },
                 )
@@ -242,10 +244,10 @@ private fun DraftGrid(
             )
         }
         item {
-            NewDraftCard(compact, "新建草稿", "从空白开始", onNew)
+            NewDraftCard(compact, tr("新建草稿"), tr("从空白开始"), onNew)
         }
         item {
-            NewDraftCard(compact, "导入谱面", "选 .pez / .zip", onImport)
+            NewDraftCard(compact, tr("导入谱面"), tr("选 .pez / .zip"), onImport)
         }
     }
 }
@@ -294,7 +296,7 @@ private fun DraftCard(
         }
         Column(Modifier.padding(horizontal = if (compact) 8.dp else 12.dp, vertical = if (compact) 6.dp else 9.dp)) {
             Text(
-                draft.name.ifBlank { "未命名草稿" },
+                draft.name.ifBlank { tr("未命名草稿") },
                 color = Phi.Text,
                 fontSize = if (compact) 11.sp else 14.sp,
                 fontWeight = FontWeight.Medium,
@@ -376,7 +378,7 @@ fun EditorRail(active: String, onTab: (String) -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Spacer(Modifier.width(12.dp))
-            Text("设置", color = Phi.TextTertiary, fontSize = 13.sp)
+            Text(tr("设置"), color = Phi.TextTertiary, fontSize = 13.sp)
         }
     }
 }

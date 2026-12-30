@@ -179,6 +179,19 @@ semi-planar / tiled，`Image` 会把 rowStride / pixelStride 规整好），按�
 **编辑器**：`EditorActivity` 通过 `androidx.window` 的 Activity Embedding 与 `MainActivity`
 并排（`SplitLayout`），`resizeableActivity="true"` 必须保留，否则嵌入后端直接拒绝。
 
+### 3.7 多语言（i18n）
+
+界面文案支持简体中文（默认）、English、日本語、繁體中文（zh-TW / zh-HK / zh-MO）、한국어，跟随系统语言切换
+（其他语言回落到 English）。实现是轻量的「中文原文即 key」方案：
+
+- `i18n/I18n.kt`：`tr(zh, vararg args)` 按当前语言查表并填充 `{0}` 占位符；`I18n.lang` 是 Compose 状态。
+  三个 Activity 在 `onCreate` / `onConfigurationChanged` 调 `I18n.init(this)`，`EngineHost.attach` 也会初始化（服务进程用）。
+- `i18n/StringsEn.kt` / `StringsJa.kt` / `StringsTw.kt` / `StringsKo.kt`：`HashMap<中文原文, 译文>`，按块填充避免单方法过大。
+- 界面代码里用户可见文案统一写 `tr("中文")`，带插值写成 `tr("已保存到 {0}", path)`；日志（`Log.*`）不翻译。
+- **导航标签与配置键保持中文原文**：`Part.nav`、`activeTab`、`routeForTab`、`RenderConfigData` 的字段标签/选项值都是内部 key，
+  只在显示层翻译（侧栏组件、`DprDropdown`、`CfgCell`、渲染面板字段标题），避免翻译后键对不上。
+- 新增文案时：在 `tr("...")` 写中文原文，并在四个 `Strings*.kt` 里各补一条映射；缺译文会回落中文原文。
+
 ### 3.6 依赖地址
 
 `Cargo.toml` / `Cargo.lock` 里 4 个 git 依赖指向 `github.com/2278535805/*`，该账号已改名
