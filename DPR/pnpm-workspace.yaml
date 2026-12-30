@@ -1,3 +1,6 @@
+packages:
+  - .
+
 # nodeLinker: hoisted —— pnpm 在 Windows 上生成的 junction 的 substitute name 带了一个
 # 无效的 `Global\` 前缀（`\??\Global\<drive>:\...`），Windows 能遍历但 Node 的
 # realpath 解析不了，导致 `node_modules/vite` 里找不到 rollup 等依赖而无法构建。

@@ -1,3 +1,4 @@
+<!-- SPDX-License-Identifier: Apache-2.0 -->
 <script setup lang="ts">
 /**
  * 网上渲染：用 LocalSend 协议在局域网里接收谱面，自动调用桌面渲染器出片并回传给发送方。

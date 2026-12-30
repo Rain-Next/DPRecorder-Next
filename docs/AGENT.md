@@ -28,7 +28,7 @@
 | `android/app/build.gradle.kts` | `versionName` / `versionCode`、`minSdk 26`、`targetSdk 28`、三 ABI（arm64-v8a / armeabi-v7a / x86）、`noCompress` 列表、`syncEngineAssets` |
 | `assets/` | 运行资源的**唯一真源**（桌面直接读；Android 由 Gradle 同步进 APK） |
 | `docs/` | `docs/rpen-rendering.md`（RPEN 噪域/渲染改动表）、本文件 |
-| `LICENSES/` | 第三方许可证原文（Apache-2.0 / MIT-ch-rzl-rust / MPL-2.0） |
+| `LICENSES/` | 第三方许可证原文（Apache-2.0 / Apache-2.0-LocalSend / MIT-ch-rzl-rust / MPL-2.0） |
 | `.github/workflows/` | `android.yml`（main 推送 / 手动 → 三 ABI 构建 + artifact）、`release.yml`（`v*` 标签 / 手动填 tag → 构建并发布 Release） |
 
 ## 3. 必须守住的约束
