@@ -141,7 +141,7 @@ semi-planar / tiled，`Image` 会把 rowStride / pixelStride 规整好），按�
 
 | 项 | 要求 |
 | --- | --- |
-| Rust | stable + `rustup target add aarch64-linux-android` |
+| Rust | stable + `rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android` |
 | cargo-ndk | `cargo install cargo-ndk` |
 | JDK | **21**。JDK 27 上 Gradle 8.13 会报一句 `27.0.1.1` 就退出 |
 | Android SDK | `platforms;android-36`、`build-tools;36.x` |
@@ -150,21 +150,28 @@ semi-planar / tiled，`Image` 会把 rowStride / pixelStride 规整好），按�
 
 ### 4.2 两条命令
 
+出三个 ABI：`arm64-v8a`（64 位真机）、`armeabi-v7a`（32 位 ROM）、`x86`（模拟器）。
+
 ```bash
-# 1) Rust -> libdps_engine.so（输出到 app/src/main/jniLibs/arm64-v8a/）
-cargo ndk -t arm64-v8a -o android/app/src/main/jniLibs build --release -p dps-android
+# 1) Rust -> libdps_engine.so（分别输出到 app/src/main/jniLibs/<abi>/）
+for abi in arm64-v8a armeabi-v7a x86; do
+  cargo ndk -t "$abi" -o android/app/src/main/jniLibs build --release -p dps-android
+done
 
 # 2) APK
 cd android && ./gradlew assembleRelease
 # 产物: android/app/build/outputs/apk/release/app-release.apk
 ```
 
+只想编一个 ABI 时用 `ABIS="arm64-v8a" bash android/build-native.sh` 覆盖（CI 也是三 ABI 全编，
+artifact 名 `DPRecorder-<run_number>-triple-abi`）。
+
 平时就用 `--release` / `assembleRelease`。debug 版（`build` / `assembleDebug`）只用来排错：
 判定层在 dev profile 下虽然也开到了 `opt-level = 2`（见根 `Cargo.toml`），但整条链路的
 边界检查、日志、未内联的迭代都会让噪域那类全屏特效明显掉帧。
 
-`build-native.sh [release|dev]` 把这两步的前半段都包好了（含 `libc++_shared.so` 拷贝与 strip），
-Windows 上是 `build-native.ps1`。
+`build-native.sh [release|dev]` 把这两步的前半段都包好了（默认三 ABI，含 `libc++_shared.so` 拷贝与 strip），
+Windows 上是 `build-native.ps1`（同样默认三 ABI）。
 
 首次构建前要给 git 依赖做地址重写（否则 404）：
 
@@ -201,9 +208,11 @@ logcat 里只有一行 `nativeloader ... ok`，很容易误判成 Rust 代码有
 
 ```bash
 # 用同一个 NDK 里那一份（版本/ABI 才对得上），未剥离 8.9MB，strip 后 1.4MB
-cp "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" \
-   android/app/src/main/jniLibs/arm64-v8a/
-llvm-strip --strip-unneeded android/app/src/main/jniLibs/arm64-v8a/libc++_shared.so
+SYSROOT="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib"
+cp "$SYSROOT/aarch64-linux-android/libc++_shared.so" android/app/src/main/jniLibs/arm64-v8a/
+cp "$SYSROOT/arm-linux-androideabi/libc++_shared.so"  android/app/src/main/jniLibs/armeabi-v7a/
+cp "$SYSROOT/i686-linux-android/libc++_shared.so"     android/app/src/main/jniLibs/x86/
+llvm-strip --strip-unneeded android/app/src/main/jniLibs/*/libc++_shared.so
 ```
 
 `build-native.sh` 已经把这步自动化了，不用手拷。
@@ -312,7 +321,9 @@ debug 构建下必然掉帧，这是主要矛盾。
 1. **只在 24018RPACC（arm64-v8a / API 36 / HyperOS 3，3048×2032）上验证过**：能启动、
    谱面能装载并进入游玩（`load [1.34s] started`）、Compose 页面正常渲染。
    **音画同步、判定手感、重特效谱面的帧率还没有系统测过**（噪域掉帧按 §4.6 处理）。
-2. **只出 arm64-v8a**。x86_64 没有对应的 NDK 目标配置，模拟器跑不了。
+2. **三 ABI：`arm64-v8a`、`armeabi-v7a`、`x86`**（`x86_64` 暂未出）。
+   - `x86` 给模拟器用；导出管线的 RGBA→NV12 在非 aarch64 上走标量实现（NEON 路径仅 aarch64），速度慢一些但结果一致。
+   - 噪域播放器依赖的 ffmpeg 二进制只带了 `arm64-v8a` / `armeabi-v7a` 两份，x86 上该功能会提示不支持的 ABI。
 3. **视频走 CPU 拷贝**。每帧把 I420 从 Java 堆拷到 native（1080p 约 3MB/帧）。
    背景视频一般 720p 以下够用；要更快得改用 `SurfaceTexture` + `samplerExternalOES`，
    那是另一套渲染管线（引擎现在是三张 Y/U/V 纹理）。
