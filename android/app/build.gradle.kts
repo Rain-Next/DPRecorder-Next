@@ -32,7 +32,8 @@ android {
         // 手上那台测试机 `7T641_S75E` 只报了 `armeabi-v7a,armeabi`（SDK 33、32 位 ROM），
         // 只打 arm64 会 INSTALL_FAILED_NO_MATCHING_ABIS，所以两个都留着。
         ndk {
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+            // arm64-v8a（真机 64 位）、armeabi-v7a（32 位 ROM 测试机）、x86（模拟器）
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86")
         }
     }
 

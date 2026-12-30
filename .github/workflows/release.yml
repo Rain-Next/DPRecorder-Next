@@ -1,6 +1,6 @@
 name: release
 
-# 推 v* 标签 → 编译双 ABI → 打包 APK → 发布 GitHub Release（附带 APK）。
+# 推 v* 标签 → 编译三 ABI（arm64 / arm32 / x86）→ 打包 APK → 发布 GitHub Release（附带 APK）。
 # 也可在 Actions 页面手动 Run workflow 并填 tag（例如 v1.4.0）。
 on:
   push:
@@ -65,18 +65,18 @@ jobs:
       - name: Rust + Android targets
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android,armv7-linux-androideabi
+          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android
 
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: .
-          key: android-dual-abi-v1
+          key: android-triple-abi-v1
 
       - name: cargo-ndk
         run: cargo install cargo-ndk --locked
 
-      - name: 编译双 ABI native 库
+      - name: 编译三 ABI native 库（arm64 / arm32 / x86）
         run: |
           set -euo pipefail
           export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
@@ -98,8 +98,8 @@ jobs:
           export CARGO_NET_GIT_FETCH_WITH_CLI=true
           export GIT_TERMINAL_PROMPT=0
 
-          mkdir -p android/app/src/main/jniLibs/arm64-v8a android/app/src/main/jniLibs/armeabi-v7a
-          for abi in arm64-v8a armeabi-v7a; do
+          mkdir -p android/app/src/main/jniLibs/arm64-v8a android/app/src/main/jniLibs/armeabi-v7a android/app/src/main/jniLibs/x86
+          for abi in arm64-v8a armeabi-v7a x86; do
             echo "=== building $abi ==="
             cargo ndk -t "$abi" -o android/app/src/main/jniLibs build -p dps-android --release
           done
@@ -107,6 +107,7 @@ jobs:
           SYSROOT="$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib"
           cp "$SYSROOT/aarch64-linux-android/libc++_shared.so" android/app/src/main/jniLibs/arm64-v8a/
           cp "$SYSROOT/arm-linux-androideabi/libc++_shared.so" android/app/src/main/jniLibs/armeabi-v7a/
+          cp "$SYSROOT/i686-linux-android/libc++_shared.so" android/app/src/main/jniLibs/x86/
           ls -lh android/app/src/main/jniLibs/*/
 
       - name: Gradle 8.13
@@ -133,7 +134,7 @@ jobs:
           set -euo pipefail
           echo "TAG=$TAG"
           mkdir -p release-assets
-          cp android/app/build/outputs/apk/debug/app-debug.apk "release-assets/DPRecorder-${TAG}-android-dual-abi.apk"
+          cp android/app/build/outputs/apk/debug/app-debug.apk "release-assets/DPRecorder-${TAG}-android-triple-abi.apk"
           cp cli/dist/DPRecorder-cli.zip "release-assets/DPRecorder-cli-${TAG}.zip"
           cp cli/dist/DPRecorder-cli-magisk.zip "release-assets/DPRecorder-cli-magisk-${TAG}.zip"
           ls -lh release-assets
@@ -161,7 +162,7 @@ jobs:
 
           ## 产物
 
-          - `DPRecorder-<TAG>-android-dual-abi.apk`：arm64-v8a + armeabi-v7a 双 ABI
+          - `DPRecorder-<TAG>-android-triple-abi.apk`：arm64-v8a + armeabi-v7a + x86 三 ABI
           - `DPRecorder-cli-<TAG>.zip`：通用 CLI（无需 Root / Magisk）
           - `DPRecorder-cli-magisk-<TAG>.zip`：可选 Magisk 模块形式
           EOF
@@ -172,6 +173,6 @@ jobs:
             gh release edit "$TAG" --notes-file release-notes.md
           else
             gh release create "$TAG" release-assets/* \
-              --title "DPRecorder-android ${TAG} · Android（双 ABI）" \
+              --title "DPRecorder-android ${TAG} · Android（三 ABI）" \
               --notes-file release-notes.md
           fi

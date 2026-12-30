@@ -6,7 +6,7 @@
 #   bash android/build-native.sh dev        # 调试版，体积大、跑得慢，仅排错用
 #
 # 前置：
-#   rustup target add aarch64-linux-android
+#   rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android
 #   cargo install cargo-ndk
 #   Android SDK（platforms;android-36 / build-tools）+ NDK
 #
@@ -25,10 +25,10 @@ esac
 
 # android/ 的上一级是仓库根
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-# 两个 ABI 都出：引擎现在是纯 Rust，没有预编译第三方 .a 需要对齐，32 位也能编。
-# 手上那台测试机只报了 armeabi-v7a，只打 arm64 会 INSTALL_FAILED_NO_MATCHING_ABIS。
+# 三个 ABI 都出：arm64-v8a（64 位真机）、armeabi-v7a（32 位 ROM）、x86（模拟器）。
+# 引擎现在是纯 Rust，没有预编译第三方 .a 需要对齐，32 位与 x86 也能编。
 # 只想编一个时可以 `ABIS="arm64-v8a" bash android/build-native.sh` 覆盖。
-ABIS="${ABIS:-arm64-v8a armeabi-v7a}"
+ABIS="${ABIS:-arm64-v8a armeabi-v7a x86}"
 OUT_DIR="$ROOT/android/app/src/main/jniLibs"
 
 # ABI -> rust target triple（cargo ndk 自己认 ABI 名，这里只是给 cargo fetch 用）

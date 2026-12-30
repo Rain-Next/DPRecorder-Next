@@ -25,11 +25,11 @@
 | `DPS/vendor/` | `prpr-macroquad` / `prpr-miniquad` / `sasa` 三个 fork 的源码，由根 `Cargo.toml` 的 `[patch]` 引入 |
 | `DPR/src/` | 桌面前端（Vue 3 + Vuetify）；`DPR/src-tauri/` 是桌面后端 |
 | `android/app/src/main/java/com/daogemm/dpr/` | Android Kotlin 代码：`MainActivity.kt`（主进程：渲染面板 / 导出）、`PlayActivity.kt`（`:play` 进程：游玩 / 预览）、`EditorActivity.kt`、`QuadSurface.java`、`engine/`（`NativeEngine`、`EngineEvents`、`VideoDecoder`、`Ffmpeg`…）、`chart/`、`settings/GameSettings.kt`、`editor/`、`ui/` |
-| `android/app/build.gradle.kts` | `versionName` / `versionCode`、`minSdk 26`、`targetSdk 28`、双 ABI、`noCompress` 列表、`syncEngineAssets` |
+| `android/app/build.gradle.kts` | `versionName` / `versionCode`、`minSdk 26`、`targetSdk 28`、三 ABI（arm64-v8a / armeabi-v7a / x86）、`noCompress` 列表、`syncEngineAssets` |
 | `assets/` | 运行资源的**唯一真源**（桌面直接读；Android 由 Gradle 同步进 APK） |
 | `docs/` | `docs/rpen-rendering.md`（RPEN 噪域/渲染改动表）、本文件 |
 | `LICENSES/` | 第三方许可证原文（Apache-2.0 / MIT-ch-rzl-rust / MPL-2.0） |
-| `.github/workflows/` | `android.yml`（main 推送 / 手动 → 双 ABI 构建 + artifact）、`release.yml`（`v*` 标签 / 手动填 tag → 构建并发布 Release） |
+| `.github/workflows/` | `android.yml`（main 推送 / 手动 → 三 ABI 构建 + artifact）、`release.yml`（`v*` 标签 / 手动填 tag → 构建并发布 Release） |
 
 ## 3. 必须守住的约束
 
@@ -49,11 +49,11 @@
 依赖：**JDK 21**（JDK 27 会让 Gradle 8.13 直接退出）、Android SDK（`platforms;android-36`、`build-tools;36.x`）、NDK（r29）、Rust 目标 `aarch64-linux-android` / `armv7-linux-androideabi`、`cargo-ndk`。
 
 ```bash
-# 1) 双 ABI 原生库（输出到 android/app/src/main/jniLibs/<abi>/，目录已被忽略）
+# 1) 三 ABI 原生库（输出到 android/app/src/main/jniLibs/<abi>/，目录已被忽略）
 cargo ndk -t arm64-v8a   -o android/app/src/main/jniLibs build -p dps-android --release
 cargo ndk -t armeabi-v7a -o android/app/src/main/jniLibs build -p dps-android --release
 
-# 2) 从同一个 NDK sysroot 拷 libc++_shared.so 到两个 ABI 目录（缺了一打开就闪退）
+# 2) 从同一个 NDK sysroot 拷 libc++_shared.so 到各 ABI 目录（缺了一打开就闪退）
 
 # 3) 打包（首次或改了 assets 时，preBuild 会自动跑 syncEngineAssets）
 cd android && ./gradlew assembleDebug     # CI 与 release 工作流用的就是 assembleDebug
@@ -62,7 +62,7 @@ cd android && ./gradlew assembleDebug     # CI 与 release 工作流用的就是
 
 本机有封装脚本：`android/build-native.sh [release|dev]`（Windows 为 `build-native.ps1`）、`android/build-apk.sh [debug|release]`。`release` 变体同样用 debug 签名（`build.gradle.kts` 里显式配置，侧载用），不是生产签名。
 
-**首选验证方式**：提交后看 GitHub Actions `android` 工作流（推 `main` 且命中 `paths` 过滤，或手动 `Run workflow`）。成功产物名 `DPRecorder-<run_number>-dual-abi`，内含 `app-debug.apk`。
+**首选验证方式**：提交后看 GitHub Actions `android` 工作流（推 `main` 且命中 `paths` 过滤，或手动 `Run workflow`）。成功产物名 `DPRecorder-<run_number>-triple-abi`，内含 `app-debug.apk`。
 
 ### 桌面端
 
@@ -96,7 +96,7 @@ cd DPR && cargo tauri build     # 出安装包 → <仓库根>\target\release\bu
 详细版见 `android/README.md`，改代码前务必过一遍相关小节：
 
 - **资源**：APK 内 `assets/` 必须是平铺的根 `assets/` 内容；`ttf/toml/frag/yml…` 必须在 `noCompress` 里，否则启动即「加载 font.ttf 失败」→ 主循环退出 → `miniquad` 调 `finish()` 把 Activity 一起关掉（表现为闪退）。
-- **`libc++_shared.so`**：两个 ABI 都要带（`dps-android` 的 `DT_NEEDED`），缺了 `loadLibrary` 直接 `UnsatisfiedLinkError`。
+- **`libc++_shared.so`**：每个 ABI 都要带（`dps-android` 的 `DT_NEEDED`），缺了 `loadLibrary` 直接 `UnsatisfiedLinkError`。
 - **Tokio 运行时**：`engine.rs::run()` 必须建 **multi-thread** 运行时并 `enter()`；引擎的 `ExternalFileSystem::load_file` 里是 `spawn_blocking`，没有运行时上下文会 panic，表现为进谱面一直转圈。
 - **日志与 panic**：Android 上 `tracing` 无输出；用 `diag` 通道 / `diag!` 宏，panic 由 `NativeEngine.ensureLoaded()` 装的 hook 打到 logcat，查看：`adb logcat -s DPS`。`engine::run()` 里的错误分支要显式打日志，别静默 `?` 返回。
 - **进程拆分（导出与游玩并行）**：主进程的引擎实例只负责离线导出（`ExportQueue`）；游玩 / 预览由 `PlayActivity` 在独立进程 `:play`（manifest `android:process=":play"`）里再起一份引擎，对应桌面端 `render` / `play` 各一个子进程。每个进程只有一份 `dps_engine` 静态状态、GL 线程与 EGL 上下文：`QuadNative.initializeContext` / `activityOnCreate` 每进程只能初始化一次（`PlayActivity` 退出时直接结束 `:play` 进程），不要把游玩装载搬回主进程（`engine.rs` 在导出中会拒绝 `Cmd::Load`），也不要在 `:play` 里做导出。
@@ -129,7 +129,7 @@ cd DPR && cargo tauri build     # 出安装包 → <仓库根>\target\release\bu
 1. 改版本：根 `Cargo.toml` `[workspace.package] version` = `X.Y.Z`；`android/app/build.gradle.kts` `versionName = "X.Y.Z"`、`versionCode` 递增（当前 1.4.7-android → 10601）；必要时同步文档中的版本描述。
 2. 合并/推送到 `main`，等 `android` 工作流通过。
 3. 打 tag 并推送：`git tag vX.Y.Z && git push origin vX.Y.Z`；或在 Actions 手动运行 `release` 工作流，输入 tag（如 `v1.4.0`）。
-4. `release.yml` 会编译双 ABI → 打包 `app-debug.apk` → 命名为 `DPRecorder-<TAG>-android-dual-abi.apk` → `gh release create "$TAG" ... --generate-notes`（Release 已存在时改为 `gh release upload --clobber`）。
+4. `release.yml` 会编译三 ABI → 打包 `app-debug.apk` → 命名为 `DPRecorder-<TAG>-android-triple-abi.apk` → `gh release create "$TAG" ... --generate-notes`（Release 已存在时改为 `gh release upload --clobber`）。
 5. 到 Releases 核对：标题、tag、APK 资产、自动生成的说明。**不要移动或复用已发布的 tag**；若只是重传产物，重跑 `release` 工作流并检查 APK 校验值。
 
 ## 8. 资料索引

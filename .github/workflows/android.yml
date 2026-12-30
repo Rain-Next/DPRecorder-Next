@@ -71,13 +71,13 @@ jobs:
       - name: Rust + Android targets
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android,armv7-linux-androideabi
+          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android
 
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: .
-          key: android-dual-abi-v1
+          key: android-triple-abi-v1
 
       - name: dps 宿主单元测试（谱面校验 / 配置 / PEC / 粒子曲线）
         run: |
@@ -107,7 +107,7 @@ jobs:
       - name: cargo-ndk
         run: cargo install cargo-ndk --locked
 
-      - name: 编译双 ABI native 库
+      - name: 编译三 ABI native 库（arm64 / arm32 / x86）
         run: |
           set -euo pipefail
           export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
@@ -129,8 +129,8 @@ jobs:
           export CARGO_NET_GIT_FETCH_WITH_CLI=true
           export GIT_TERMINAL_PROMPT=0
 
-          mkdir -p android/app/src/main/jniLibs/arm64-v8a android/app/src/main/jniLibs/armeabi-v7a
-          for abi in arm64-v8a armeabi-v7a; do
+          mkdir -p android/app/src/main/jniLibs/arm64-v8a android/app/src/main/jniLibs/armeabi-v7a android/app/src/main/jniLibs/x86
+          for abi in arm64-v8a armeabi-v7a x86; do
             echo "=== building $abi ==="
             cargo ndk -t "$abi" -o android/app/src/main/jniLibs build -p dps-android --release
           done
@@ -138,6 +138,7 @@ jobs:
           SYSROOT="$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib"
           cp "$SYSROOT/aarch64-linux-android/libc++_shared.so" android/app/src/main/jniLibs/arm64-v8a/
           cp "$SYSROOT/arm-linux-androideabi/libc++_shared.so" android/app/src/main/jniLibs/armeabi-v7a/
+          cp "$SYSROOT/i686-linux-android/libc++_shared.so" android/app/src/main/jniLibs/x86/
           ls -lh android/app/src/main/jniLibs/*/
 
       - name: Gradle 8.13
@@ -158,7 +159,7 @@ jobs:
       - name: 上传 APK
         uses: actions/upload-artifact@v4
         with:
-          name: DPRecorder-${{ github.run_number }}-dual-abi
+          name: DPRecorder-${{ github.run_number }}-triple-abi
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           compression-level: 0

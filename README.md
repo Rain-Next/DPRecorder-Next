@@ -9,7 +9,7 @@
 
 ## 下载安装
 
-- **Android**：到 [Releases](https://github.com/RainSapce/DPRecorder-android/releases) 下载最新的 `DPRecorder-vX.Y.Z-android-dual-abi.apk`（arm64-v8a + armeabi-v7a 双 ABI，debug 签名，侧载测试用）。
+- **Android**：到 [Releases](https://github.com/RainSapce/DPRecorder-android/releases) 下载最新的 `DPRecorder-vX.Y.Z-android-triple-abi.apk`（arm64-v8a + armeabi-v7a + x86 三 ABI，debug 签名，侧载测试用）。
 - **桌面端**：见下方「桌面端」或上游 [DaogeMM/DPRecorder](https://github.com/DaogeMM/DPRecorder)。
 
 ## 目录
@@ -29,14 +29,14 @@
 
 需要 JDK 21、Android SDK（`platforms;android-36`、build-tools 36.x）、NDK r29、`cargo-ndk`，以及 Rust 目标 `aarch64-linux-android` / `armv7-linux-androideabi`。
 
-- **CI（推荐）**：推送到 `main` 自动触发 `.github/workflows/android.yml`，产物在 Actions 的 artifact `DPRecorder-<run_number>-dual-abi`（内含 `app-debug.apk`）；也可手动 `Run workflow`。
-- **发布**：推送 `v*` 标签（如 `git push origin v1.4.0`），或手动运行 `release` 工作流并填 tag；`.github/workflows/release.yml` 会构建并发布 `DPRecorder-<tag>-android-dual-abi.apk`。发版前同步根 `Cargo.toml` 的 `[workspace.package] version` 与 `android/app/build.gradle.kts` 的 `versionName` / `versionCode`。
+- **CI（推荐）**：推送到 `main` 自动触发 `.github/workflows/android.yml`，产物在 Actions 的 artifact `DPRecorder-<run_number>-triple-abi`（内含 `app-debug.apk`）；也可手动 `Run workflow`。
+- **发布**：推送 `v*` 标签（如 `git push origin v1.4.0`），或手动运行 `release` 工作流并填 tag；`.github/workflows/release.yml` 会构建并发布 `DPRecorder-<tag>-android-triple-abi.apk`。发版前同步根 `Cargo.toml` 的 `[workspace.package] version` 与 `android/app/build.gradle.kts` 的 `versionName` / `versionCode`。
 - **本地构建**：
 
 ```bash
 cargo ndk -t arm64-v8a   -o android/app/src/main/jniLibs build -p dps-android --release
 cargo ndk -t armeabi-v7a -o android/app/src/main/jniLibs build -p dps-android --release
-# 从同一 NDK sysroot 拷 libc++_shared.so 到两个 ABI 目录（缺了会一打开就闪退）
+# 从同一 NDK sysroot 拷 libc++_shared.so 到各 ABI 目录（缺了会一打开就闪退）
 cd android && ./gradlew assembleDebug   # 产物: app/build/outputs/apk/debug/app-debug.apk
 ```
 
