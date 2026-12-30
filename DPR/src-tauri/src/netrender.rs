@@ -2,7 +2,7 @@
 //
 // 本模块实现 LocalSend 的文件传输协议（https://github.com/localsend/localsend ，Apache-2.0），
 // 协议格式参照 LocalSend v2 文档与协议行为独立实现，未拷贝其源码。
-// 版权声明：LocalSend — Copyright 2022-2026 Tien Nam Do；许可原文见 LICENSES/Apache-2.0-LocalSend.txt。
+// 版权声明：LocalSend — Copyright 2022-2026 Tien Nam Do；许可原文见 LICENSES/Apache-2.0.txt。
 
 //! 网上渲染：用 LocalSend 的文件传输协议在局域网里接收谱面，自动调用桌面渲染器渲染成片，
 //! 再把成片通过同一协议回传给发送设备。

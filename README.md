@@ -49,7 +49,7 @@ cd android && ./gradlew assembleDebug   # 产物: app/build/outputs/apk/debug/ap
 ## 许可与反馈
 
 - 以 [GNU GPL-3.0](LICENSE) 发布；逐项出处、版权与致谢见 [`NOTICE`](NOTICE)，第三方许可证见 [`LICENSES/`](LICENSES/)。
-- 「网上渲染」的 LocalSend 协议实现（`DPR/src-tauri/src/netrender.rs`）按 **Apache-2.0** 授权（协议来自 [localsend/localsend](https://github.com/localsend/localsend)，原文见 [`LICENSES/Apache-2.0-LocalSend.txt`](LICENSES/Apache-2.0-LocalSend.txt)），并入本仓库后整体按 GPL-3.0 分发。
+- 「网上渲染」的 LocalSend 协议实现（`DPR/src-tauri/src/netrender.rs`）按 **Apache-2.0** 授权（协议来自 [localsend/localsend](https://github.com/localsend/localsend)，原文见 [`LICENSES/Apache-2.0.txt`](LICENSES/Apache-2.0.txt)），并入本仓库后整体按 GPL-3.0 分发。
 - **非官方**：与 Pigeon Games（Phigros）、TeamFlos（Phira）均无任何隶属、授权或赞助关系；相关游戏名与商标归各自权利人。请勿用它伪造游玩成绩或官方内容。
 - 本仓库（维护者 **RainSpace** / [@RainSapce](https://github.com/RainSapce)）的问题与建议请在本仓库开 [Issue](https://github.com/RainSapce/DPRecorder-android/issues)；桌面端上游问题请找 [DaogeMM/DPRecorder](https://github.com/DaogeMM/DPRecorder)。
 
