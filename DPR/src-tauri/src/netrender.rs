@@ -2,7 +2,7 @@
 //! 再把成片通过同一协议回传给发送设备。
 //!
 //! 本模块只用标准库实现 HTTP 服务端与组播发现，不引入额外依赖：
-//! - HTTP 服务端监听 `0.0.0.0:<port>`（默认 53317），实现 LocalSend v2 协议：
+//! - HTTP 服务端监听 `0.0.0.0:<port>`（默认 1016，避开 LocalSend 默认 53317），实现 LocalSend v2 协议：
 //!   `POST /api/localsend/v2/register`、`POST /api/localsend/v2/prepare-upload`、
 //!   `POST /api/localsend/v2/upload`、`POST /api/localsend/v2/cancel`、`GET /api/localsend/v2/info`；
 //! - UDP 组播 224.0.0.167:53317 监听 LocalSend 的 announce 并回 register，让对方发现本机；
@@ -32,6 +32,10 @@ use tauri::{AppHandle, Emitter, State};
 const EVENT: &str = "netrender://update";
 const CHART_EXTS: &[&str] = &[".pez", ".zip", ".json", ".pec"];
 const MULTICAST_ADDR: Ipv4Addr = Ipv4Addr::new(224, 0, 0, 167);
+/// HTTP 服务默认端口（避开 LocalSend 默认 53317，可与本机运行的 LocalSend 共存）。
+const DEFAULT_PORT: u16 = 1016;
+/// LocalSend 组播/SDP 发现固定使用的端口：发现报文仍监听它，回 register 时通告我们自己的 [DEFAULT_PORT]。
+const MULTICAST_PORT: u16 = 53317;
 
 /// 同一时刻只跑一个渲染子进程（DPRecorder 的渲染引擎独占 GL 上下文 / 音频设备）。
 static RENDER_LOCK: Mutex<()> = Mutex::new(());
@@ -94,7 +98,7 @@ impl Default for NetRenderConfig {
             .unwrap_or_else(|_| "PC".into());
         Self {
             alias: format!("DPRecorder@{host}"),
-            port: 53317,
+            port: DEFAULT_PORT,
             auto_render: true,
             auto_send_back: true,
             output_dir: String::new(),
@@ -327,7 +331,7 @@ pub fn netrender_set_config(
         let mut i = lock_inner(&state.inner);
         let mut cfg = config;
         if cfg.port == 0 {
-            cfg.port = 53317;
+            cfg.port = DEFAULT_PORT;
         }
         cfg.pin = cfg.pin.trim().to_string();
         cfg.alias = cfg.alias.trim().to_string();
@@ -468,7 +472,8 @@ fn start_server(state: &NetRenderState, app: AppHandle) -> Result<()> {
     let inner = state.inner.clone();
     let app3 = app.clone();
     let stop3 = stop.clone();
-    thread::spawn(move || udp_loop(inner, app3, stop3, port));
+    // 发现端口固定 53317：LocalSend 只会往这个端口发 announce；我们回 register 时带的是自己的 HTTP 端口。
+    thread::spawn(move || udp_loop(inner, app3, stop3, MULTICAST_PORT));
     emit_view(&state.inner, &app);
     Ok(())
 }
