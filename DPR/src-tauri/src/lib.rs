@@ -17,6 +17,7 @@ mod icon;
 mod ipc;
 mod lyrics;
 mod malody_convert;
+mod netrender;
 mod merge;
 mod noise_player;
 mod pjsk_convert;
@@ -145,6 +146,7 @@ pub fn run() -> Result<()> {
                     .build(),
             )
             .manage(TaskQueue::new())
+            .manage(netrender::NetRenderState::new())
             .setup(|_app| {
                 // 安装包只写 ProgID 与文件类型；装完第一次启动把曲绘图标处理器补上，
                 // 用户不用再去设置页点「关联到本程序」。
@@ -171,6 +173,14 @@ pub fn run() -> Result<()> {
                 read_chart_config,
                 read_chart_config_engine,
                 post_render,
+                netrender::netrender_state,
+                netrender::netrender_start,
+                netrender::netrender_stop,
+                netrender::netrender_set_config,
+                netrender::netrender_clear_tasks,
+                netrender::netrender_remove_task,
+                netrender::netrender_render_task,
+                netrender::netrender_send_back_task,
                 get_tasks,
                 cancel_task,
                 pause_task,

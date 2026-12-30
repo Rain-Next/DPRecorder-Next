@@ -45,8 +45,10 @@ export const PARTS: Part[] = [
       // DPR 自己的谱面列表，只用来批量渲染（DPE 的谱面列表是另一份，两边不共用）
       { name: 'batch', icon: 'mdi-filmstrip-box-multiple' },
       { name: 'tasks', icon: 'mdi-server' },
+      // 网上渲染：局域网 LocalSend 接收谱面 → 自动渲染 → 回传
+      { name: 'net-render', icon: 'mdi-lan-connect' },
     ],
-    routes: ['render', 'bind', 'batch', 'tasks', 'settings'],
+    routes: ['render', 'bind', 'batch', 'tasks', 'net-render', 'settings'],
   },
   {
     id: 'dpe',

@@ -22,6 +22,8 @@ const router = createRouter({
     { path: '/score-calc', name: 'score-calc', component: () => import('../ScoreCalcView.vue') },
     { path: '/bind', name: 'bind', component: () => import('../RPEView.vue') },
     { path: '/tasks', name: 'tasks', component: () => import('../TasksView.vue') },
+    // 网上渲染：LocalSend 协议接收谱面 → 自动渲染 → 回传
+    { path: '/net-render', name: 'net-render', component: () => import('../NetRenderView.vue') },
     { path: '/noise', name: 'noise-player', component: () => import('../VideoNoiseView.vue') },
     { path: '/malody', name: 'malody-import', component: () => import('../MalodyImportView.vue') },
     { path: '/berry', name: 'berry-import', component: () => import('../BerryImportView.vue') },
