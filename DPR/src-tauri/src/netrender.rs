@@ -42,6 +42,14 @@ const MULTICAST_ADDR: Ipv4Addr = Ipv4Addr::new(224, 0, 0, 167);
 const DEFAULT_PORT: u16 = 1016;
 /// LocalSend 组播/SDP 发现固定使用的端口：发现报文仍监听它，回 register 时通告我们自己的 [DEFAULT_PORT]。
 const MULTICAST_PORT: u16 = 53317;
+/// 单次 prepare-upload 允许的最大文件数。
+const MAX_FILES_PER_UPLOAD: usize = 64;
+/// 单文件大小上限（2 GB）。
+const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024 * 1024;
+/// 同时处理的 HTTP 连接上限（防止狂连耗光线程/内存）。
+const MAX_CONNECTIONS: u64 = 64;
+/// 当前正在处理的 HTTP 连接数。
+static ACTIVE_CONNECTIONS: AtomicU64 = AtomicU64::new(0);
 
 /// 同一时刻只跑一个渲染子进程（DPRecorder 的渲染引擎独占 GL 上下文 / 音频设备）。
 static RENDER_LOCK: Mutex<()> = Mutex::new(());
@@ -451,15 +459,37 @@ fn start_server(state: &NetRenderState, app: AppHandle) -> Result<()> {
     thread::spawn(move || {
         while !stop2.load(Ordering::Relaxed) {
             match listener.accept() {
-                Ok((stream, peer)) => {
+                Ok((mut stream, peer)) => {
+                    if ACTIVE_CONNECTIONS.fetch_add(1, Ordering::AcqRel) >= MAX_CONNECTIONS {
+                        ACTIVE_CONNECTIONS.fetch_sub(1, Ordering::AcqRel);
+                        let _ = stream.set_write_timeout(Some(Duration::from_millis(500)));
+                        let _ = write_response(
+                            &mut stream,
+                            503,
+                            "Service Unavailable",
+                            "application/json",
+                            b"{\"message\":\"too many connections\"}",
+                        );
+                        continue;
+                    }
                     let inner = inner.clone();
                     let app = app2.clone();
                     let run = move || {
+                        struct ConnGuard;
+                        impl Drop for ConnGuard {
+                            fn drop(&mut self) {
+                                ACTIVE_CONNECTIONS.fetch_sub(1, Ordering::AcqRel);
+                            }
+                        }
+                        let _guard = ConnGuard;
                         if let Err(e) = handle_connection(stream, peer, inner.clone(), app.clone()) {
                             tracing::warn!("[网上渲染] 连接 {} 处理失败：{e:#}", peer);
                         }
                     };
-                    thread::spawn(run);
+                    if let Err(e) = thread::Builder::new().name("netrender-conn".into()).spawn(run) {
+                        ACTIVE_CONNECTIONS.fetch_sub(1, Ordering::AcqRel);
+                        tracing::warn!("[网上渲染] 创建连接线程失败：{e}");
+                    }
                 }
                 Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                     thread::sleep(Duration::from_millis(12));
@@ -696,7 +726,7 @@ fn read_body_vec(stream: &mut TcpStream, headers: &HashMap<String, String>, max:
                 let _ = read_line_crlf(stream);
                 break;
             }
-            if out.len() as u64 + size > max {
+            if size > max.saturating_sub(out.len() as u64) {
                 bail!("请求体过大");
             }
             let start = out.len();
@@ -742,14 +772,24 @@ fn respond_json(stream: &mut TcpStream, status: u16, value: &Value) -> Result<()
     write_response(stream, status, reason, "application/json", &body)
 }
 
+fn hex_val(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
 fn percent_decode(s: &str) -> String {
     let bytes = s.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] == b'%' && i + 2 < bytes.len() {
-            if let Ok(v) = u8::from_str_radix(&s[i + 1..i + 3], 16) {
-                out.push(v);
+            // 按字节取十六进制，避免对含非 ASCII 字符的 &str 做字节切片时 panic。
+            if let (Some(h), Some(l)) = (hex_val(bytes[i + 1]), hex_val(bytes[i + 2])) {
+                out.push((h << 4) | l);
                 i += 3;
                 continue;
             }
@@ -838,6 +878,12 @@ fn handle_prepare(
     if files.is_empty() {
         return (400, json!({"message": "没有要接收的文件"}));
     }
+    if files.len() > MAX_FILES_PER_UPLOAD {
+        return (
+            400,
+            json!({"message": format!("一次最多接收 {MAX_FILES_PER_UPLOAD} 个文件")}),
+        );
+    }
 
     let sid = rand_hex(16);
     let session_dir = base_inbox.join(&sid);
@@ -853,6 +899,13 @@ fn handle_prepare(
         let raw_name = meta.get("fileName").and_then(|v| v.as_str()).unwrap_or("file");
         let name = safe_file_name(raw_name);
         let size = meta.get("size").and_then(|v| v.as_u64()).unwrap_or(0);
+        if size > MAX_FILE_BYTES {
+            let _ = fs::remove_dir_all(&session_dir);
+            return (
+                400,
+                json!({"message": format!("文件 {name} 超过单文件上限（{} GB）", MAX_FILE_BYTES / (1024 * 1024 * 1024))}),
+            );
+        }
         let token = rand_hex(16);
         let task_id = rand_hex(12);
         let mut path = session_dir.join(&name);
@@ -1025,70 +1078,89 @@ fn stream_to_file(
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    let tmp = path.with_extension("part");
-    let mut file = File::create(&tmp)?;
-    let mut total: u64 = 0;
-    let mut last_emit = Instant::now() - Duration::from_secs(1);
-    let total_hint = size.max(1);
+    // 临时文件按 task_id 命名：同一目录下同主名不同扩展名的文件（a.pez / a.zip）不会共用一个 .part。
+    let tmp = path.with_file_name(format!(".{task_id}.part"));
+    let result = (|| -> Result<()> {
+        let mut file = File::create(&tmp)?;
+        let mut total: u64 = 0;
+        let mut last_emit = Instant::now() - Duration::from_secs(1);
+        let total_hint = size.max(1);
+        // 实际上限：不超过声明的 size（声明为 0 时不按声明限制），同时绝不超过单文件上限。
+        let limit = if size > 0 { size.min(MAX_FILE_BYTES) } else { MAX_FILE_BYTES };
 
-    let mut check_progress = |total: u64| {
-        if last_emit.elapsed() >= Duration::from_millis(150) {
-            last_emit = Instant::now();
-            {
-                let mut i = lock_inner(inner);
-                if let Some(t) = i.tasks.iter_mut().find(|t| t.id == task_id) {
-                    t.received = total;
-                    t.progress = ((total as f64 / total_hint as f64) * 100.0).clamp(0.0, 99.0);
-                    t.updated_at = now_ms();
+        let mut check_progress = |total: u64| {
+            if last_emit.elapsed() >= Duration::from_millis(150) {
+                last_emit = Instant::now();
+                {
+                    let mut i = lock_inner(inner);
+                    if let Some(t) = i.tasks.iter_mut().find(|t| t.id == task_id) {
+                        t.received = total;
+                        t.progress = ((total as f64 / total_hint as f64) * 100.0).clamp(0.0, 99.0);
+                        t.updated_at = now_ms();
+                    }
+                }
+                emit_view(inner, app);
+            }
+        };
+
+        if is_chunked(headers) {
+            loop {
+                let line = read_line_crlf(stream)?;
+                let chunk = u64::from_str_radix(line.split(';').next().unwrap_or("").trim(), 16)
+                    .map_err(|_| anyhow!("非法的 chunk 长度：{line}"))?;
+                if chunk == 0 {
+                    let _ = read_line_crlf(stream);
+                    break;
+                }
+                let mut remaining = chunk;
+                let mut buf = [0u8; 64 * 1024];
+                while remaining > 0 {
+                    let want = remaining.min(buf.len() as u64) as usize;
+                    if want as u64 > limit.saturating_sub(total) {
+                        bail!("上传内容超过大小上限（{limit} 字节）");
+                    }
+                    stream.read_exact(&mut buf[..want])?;
+                    file.write_all(&buf[..want])?;
+                    remaining -= want as u64;
+                    total += want as u64;
+                    check_progress(total);
+                }
+                let _ = read_line_crlf(stream);
+            }
+        } else {
+            let len = content_length(headers).ok_or_else(|| anyhow!("缺少 Content-Length"))?;
+            if len > limit {
+                bail!("上传内容超过大小上限（{limit} 字节）");
+            }
+            if len > 0 {
+                let mut remaining = len;
+                let mut buf = [0u8; 64 * 1024];
+                while remaining > 0 {
+                    let want = remaining.min(buf.len() as u64) as usize;
+                    if want as u64 > limit.saturating_sub(total) {
+                        bail!("上传内容超过大小上限（{limit} 字节）");
+                    }
+                    stream.read_exact(&mut buf[..want])?;
+                    file.write_all(&buf[..want])?;
+                    remaining -= want as u64;
+                    total += want as u64;
+                    check_progress(total);
                 }
             }
-            emit_view(inner, app);
         }
-    };
-
-    if is_chunked(headers) {
-        loop {
-            let line = read_line_crlf(stream)?;
-            let chunk = u64::from_str_radix(line.split(';').next().unwrap_or("").trim(), 16)
-                .map_err(|_| anyhow!("非法的 chunk 长度：{line}"))?;
-            if chunk == 0 {
-                let _ = read_line_crlf(stream);
-                break;
-            }
-            let mut remaining = chunk;
-            let mut buf = [0u8; 64 * 1024];
-            while remaining > 0 {
-                let want = remaining.min(buf.len() as u64) as usize;
-                stream.read_exact(&mut buf[..want])?;
-                file.write_all(&buf[..want])?;
-                remaining -= want as u64;
-                total += want as u64;
-                check_progress(total);
-            }
-            let _ = read_line_crlf(stream);
+        file.flush()?;
+        drop(file);
+        if path.exists() {
+            let _ = fs::remove_file(path);
         }
-    } else {
-        let len = content_length(headers).ok_or_else(|| anyhow!("缺少 Content-Length"))?;
-        if len > 0 {
-            let mut remaining = len;
-            let mut buf = [0u8; 64 * 1024];
-            while remaining > 0 {
-                let want = remaining.min(buf.len() as u64) as usize;
-                stream.read_exact(&mut buf[..want])?;
-                file.write_all(&buf[..want])?;
-                remaining -= want as u64;
-                total += want as u64;
-                check_progress(total);
-            }
-        }
+        fs::rename(&tmp, path).with_context(|| format!("重命名到 {} 失败", path.display()))?;
+        Ok(())
+    })();
+    if result.is_err() {
+        // 失败时删除半截的临时文件，不留垃圾。
+        let _ = fs::remove_file(&tmp);
     }
-    file.flush()?;
-    drop(file);
-    if path.exists() {
-        let _ = fs::remove_file(path);
-    }
-    fs::rename(&tmp, path).with_context(|| format!("重命名到 {} 失败", path.display()))?;
-    Ok(())
+    result
 }
 
 fn cancel_session(inner: &Arc<Mutex<Inner>>, app: &AppHandle, sid: &str) {
