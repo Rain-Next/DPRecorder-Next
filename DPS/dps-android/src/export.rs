@@ -170,7 +170,7 @@ impl ExportState {
                                     // 丢帧也要留墓碑：编码线程按 next_seq 严格等帧，
                                     // 少了这一条它会永远停在这个帧号上（后面的帧全被憋住）。
                                     q.frames.insert(seq, None);
-                                    drop(q);
+                                    // 持锁通知，避免编码线程恰好在解锁与 notify 之间进入 wait 丢唤醒。
                                     ready.1.notify_all();
                                     dropped.fetch_add(1, Ordering::Relaxed);
                                     let _ = buf_tx.try_send(rgba);
@@ -199,7 +199,9 @@ impl ExportState {
                             let _ = buf_tx.try_send(rgba);
                         }
                         // 最后一个 worker 退出时唤醒编码线程排空剩余帧。
+                        // 必须持 ready 锁再 notify，否则编码线程可能刚好错过唤醒而永久 wait。
                         if remaining.fetch_sub(1, Ordering::AcqRel) == 1 {
+                            let _q = ready.0.lock().unwrap();
                             ready.1.notify_all();
                         }
                     })
@@ -346,8 +348,8 @@ impl ExportState {
                     {
                         let mut q = self.ready.0.lock().unwrap();
                         q.frames.insert(job.seq, None);
+                        self.ready.1.notify_all();
                     }
-                    self.ready.1.notify_all();
                     let idle = std::mem::replace(&mut self.rgba_buf, job.rgba);
                     self.idle_rgba = Some(idle);
                     self.dropped.fetch_add(1, Ordering::Relaxed);

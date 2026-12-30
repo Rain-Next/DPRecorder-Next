@@ -194,10 +194,14 @@ object AudioMuxMedia {
         private fun pumpUntil(from: Long): Boolean {
             if (bufStartFrame >= 0 && from >= bufStartFrame && from < bufEndFrame) return true
             if (eos) return false
+            // 当前块整体还在 [from] 之后（起始 / 中途空洞）：不能再 pump 下一块，
+            // 否则这一块会被下一次 pump 覆盖丢掉，空洞之后整段音乐被逐帧吞掉。
+            // 保留现有块，让 fill 补静音直到 srcFrame 追上来。
+            if (bufStartFrame >= 0 && from < bufStartFrame) return false
             while (!eos) {
                 if (!pump()) break
                 if (from >= bufStartFrame && from < bufEndFrame) return true
-                if (bufStartFrame > from) break
+                if (bufStartFrame > from) return false
             }
             return false
         }

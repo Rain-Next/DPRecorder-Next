@@ -967,13 +967,15 @@ impl GameScene {
         self.state = State::Playing;
         self.res.alpha = 1.;
         self.first_in = false;
-        // 谱面与判定退回 0 秒。`loadChart` 到 `startExport` 之间引擎会空跑若干帧（宿主还在
+        // 「渲染起始时间」：成片从谱面 `play_start_time` 这一秒开始。
+        let start_time = self.res.config.play_start_time.max(0.);
+        // 谱面与判定退回到起始时刻。`loadChart` 到 `startExport` 之间引擎会空跑若干帧（宿主还在
         // 起编码器），那段时间谱面时间往前走、已经判过的音符会被 `JudgeLine::update` 从
         // `update_order` 里**永久剔除** —— 不退回的话成片里那些按键根本不画，判定也对不上。
         // 这里不走 `rewind!`：那个宏会顺手把 `disable_hit_fx` 打开并挂一段静音倒计时，
         // 成片头一两秒的打击特效与打击音就又没了。
-        self.chart.rewind_to(0.);
-        self.judge.rewind_to(&self.chart, 0.);
+        self.chart.rewind_to(start_time);
+        self.judge.rewind_to(&self.chart, start_time);
         self.bad_notes.clear();
         self.pause_rewind = PauseRewind { time: None, duration: None, dim: false };
         self.res.disable_hit_fx = false;
@@ -985,13 +987,15 @@ impl GameScene {
         tm.reset();
         tm.seek_to(offset);
         self.last_update_time = tm.real_time();
-        self.export_prev_time = Some(0.);
-        self.res.time = 0.;
+        self.export_prev_time = Some(start_time);
+        self.res.time = start_time;
     }
 
-    /// 导出时 `res.time` 与 `tm.now()` 的差（谱面偏移，秒）：`res.time = tm.now() - offset`。
+    /// 导出时第 0 帧对应的时钟值：谱面偏移 + `play_start_time`（秒）。
+    /// 导出循环把 `tm.fixed_time` 拨到 `t + export_offset`，于是 `res.time = t + play_start_time`，
+    /// 成片第 0 秒正好落在谱面的「渲染起始时间」上。
     pub fn export_offset(&self) -> f64 {
-        self.offset()
+        self.offset() + self.res.config.play_start_time.max(0.)
     }
 
     /// 把谱面里每个按键的音头离线铺成一条 f32 立体声轨（交错），给导出混进视频音轨。
@@ -1004,8 +1008,10 @@ impl GameScene {
             return out;
         }
         let gain = cfg.volume_sfx;
-        // 视频第 0 秒 = `res.time` 0：`prepare_export` 把时钟拨到 `offset`，导出循环再按
-        // `t + offset` 逐帧拨表，所以 `res.time` 就等于视频时刻；按键音直接落在 `note.time` 上。
+        // 视频第 0 秒 = 谱面 `play_start_time`：`prepare_export` 与导出循环把 `res.time` 拨到
+        // `t + play_start_time`，所以按键音要落在 `note.time - play_start_time` 上；
+        // 起始时间之前的按键不在成片画面里，打击音轨也必须跳过（否则开头静音段还会响）。
+        let start_time = cfg.play_start_time.max(0.);
         for line in &self.chart.lines {
             for note in &line.notes {
                 if note.fake {
@@ -1021,7 +1027,10 @@ impl GameScene {
                         None => continue,
                     },
                 };
-                let pos = note.time;
+                if note.time < start_time {
+                    continue;
+                }
+                let pos = note.time - start_time;
                 if pos < 0. {
                     continue;
                 }

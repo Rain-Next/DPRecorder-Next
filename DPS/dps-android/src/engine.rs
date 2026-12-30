@@ -428,9 +428,10 @@ async fn load_offline(
         .context("创建 GameScene 失败")?;
     stage("GameScene ok");
 
-    // 谱面时长（音乐长度，秒）：导出功能靠它算总帧数。
-    let track_length = game.res.track_length;
-    // 谱面偏移：导出时视频第 0 秒对应音乐文件的第 `offset` 秒，宿主要拿它裁音乐轨。
+    // 谱面时长（音乐长度，秒）：导出功能靠它算总帧数；「渲染起始时间」之前的部分不导出。
+    let start_time = game.res.config.play_start_time.max(0.);
+    let track_length = (game.res.track_length - start_time).max(0.);
+    // 谱面偏移：导出时视频第 0 秒对应音乐文件的第 `offset` 秒（含 play_start_time），宿主要拿它裁音乐轨。
     let offset = game.export_offset();
     let boxed: Box<dyn Scene> = Box::new(EngineScene { inner: game, finished: false, exited: false });
     match main {
@@ -637,7 +638,9 @@ pub async fn run() -> Result<()> {
                         {
                             let (scenes, _) = m.scenes_and_time();
                             if let Some(game) = game_in(scenes) {
-                                let track_length = game.res.track_length;
+                                // 「渲染起始时间」从成片里裁掉：时长上限是 track_length - play_start_time。
+                                let start_time = game.res.config.play_start_time.max(0.);
+                                let track_length = (game.res.track_length - start_time).max(0.);
                                 if duration > track_length + 1e-3 {
                                     crate::log_error(&format!(
                                         "export duration clamped: {duration:.3}s -> {track_length:.3}s"
