@@ -16,6 +16,7 @@
 | --- | --- | --- |
 | `DPR/`、`DPS/` 及仓库原有文件（本仓库继承自） | [DaogeMM/DPRecorder](https://github.com/DaogeMM/DPRecorder) —— 本仓库是它的 fork，桌面端跟随它同步 | GPL-3.0 |
 | `android/`、`DPS/dps-android/`（Android 移植：Compose 界面 + JNI 宿主） | 本仓库新增，基于上方 GPL-3.0 的 `DPS/` 引擎与 `assets/` 素材 | GPL-3.0 |
+| `DPR/src/android/`（移动界面、触控适配、开发者选项与性能覆盖层） | 本仓库新增；移动端界面适配思路与部分实现参考 [XylosK14/DPRecorder-Android](https://github.com/XylosK14/DPRecorder-Android)（同为 GPL-3.0） | GPL-3.0 |
 | `DPR/`（渲染器，crate `dpr`，exe `dpr.exe`） | [2278535805/Phi-Recorder](https://github.com/2278535805/Phi-Recorder)（旧名 `phigros-recorder`、`Not-Phira-render`，旧地址会重定向） | GPL-3.0 |
 | ↑ DPR 谱系的源头 | [TeamFlos/phira-render](https://github.com/TeamFlos/phira-render) —— Phira 谱面渲染器，Phi-Recorder 是它的 fork | Apache-2.0（与 GPL-3.0 单向兼容，并入本仓库后按 GPL-3.0 分发） |
 | `DPS/`（引擎，crate `dps` / `dps-ui` / `dps-main` / `prpr-avc` / `prpr-pbc`） | [2278535805/phire](https://github.com/2278535805/phire) —— 上游 crate 原名 `phire` / `phire-ui` | GPL-3.0 |
@@ -52,7 +53,7 @@
 
 ## 5. 致谢
 
-**DaogeMM**（[DaogeMM/DPRecorder](https://github.com/DaogeMM/DPRecorder)，本仓库的 fork 来源与桌面端基础）；Phi-Recorder 的作者 **HLMC**、**Mivik**；Phira 与 phira-render 的 **TeamFlos** 及其贡献者；Phira-Pro 的维护者；RE:CH-RZL-RUST 的作者 **CHCAT1320**（Rizline 谱面渲染器，`DPS/dps/src/rizline/` 由它移植而来）；**Maturing-Etern** 的 [Mil-Recorder](https://github.com/Maturing-Etern/Mil-Recorder)（Milthm UI 的参考实现，HUD、判定线、命中特效与背景处理照它改写）；[PhiZone/player](https://github.com/PhiZone/player) 的作者与贡献者（内置片段着色器与谱面着色器约定）；以及所有被直接或间接引用的开源项目作者；**LocalSend** 的作者 **Tien Nam Do** 与贡献者（[localsend/localsend](https://github.com/localsend/localsend)，其 Apache-2.0 协议的 LocalSend v2 文件传输协议是「网上渲染」的协议依据）；**RainSpace**（[@RainSapce](https://github.com/RainSapce)，本仓库 Android 移植的维护者）。
+**DaogeMM**（[DaogeMM/DPRecorder](https://github.com/DaogeMM/DPRecorder)，本仓库的 fork 来源与桌面端基础）；Phi-Recorder 的作者 **HLMC**、**Mivik**；Phira 与 phira-render 的 **TeamFlos** 及其贡献者；Phira-Pro 的维护者；RE:CH-RZL-RUST 的作者 **CHCAT1320**（Rizline 谱面渲染器，`DPS/dps/src/rizline/` 由它移植而来）；**Maturing-Etern** 的 [Mil-Recorder](https://github.com/Maturing-Etern/Mil-Recorder)（Milthm UI 的参考实现，HUD、判定线、命中特效与背景处理照它改写）；[PhiZone/player](https://github.com/PhiZone/player) 的作者与贡献者（内置片段着色器与谱面着色器约定）；以及所有被直接或间接引用的开源项目作者；**LocalSend** 的作者 **Tien Nam Do** 与贡献者（[localsend/localsend](https://github.com/localsend/localsend)，其 Apache-2.0 协议的 LocalSend v2 文件传输协议是「网上渲染」的协议依据）；**RainSpace**（[@RainSapce](https://github.com/RainSapce)，本仓库 Android 移植的维护者）；**XylosK14**（[XylosK14/DPRecorder-Android](https://github.com/XylosK14/DPRecorder-Android)，Android 端移动界面适配的参考实现，其点击导入、全屏/返回键处理、开发者选项与性能覆盖层等适配思路为本仓库 Android 界面提供了参考）。
 
 ## 6. 非官方声明
 
