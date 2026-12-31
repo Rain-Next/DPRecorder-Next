@@ -11,6 +11,9 @@ use {
         },
         Context, CursorIcon, GraphicsContext,
     },
+    raw_window_handle::{
+        AppKitDisplayHandle, AppKitWindowHandle, RawDisplayHandle, RawWindowHandle,
+    },
     std::{collections::HashMap, os::raw::c_void},
 };
 
@@ -262,19 +265,20 @@ pub fn define_cocoa_window_delegate() -> *const Class {
 pub fn define_cocoa_view_class() -> *const Class {
     //extern "C" fn dealloc(this: &Object, _sel: Sel) {}
 
-    extern "C" fn reshape(this: &Object, _sel: Sel) {
+    extern "C" fn view_did_change_backing_properties(this: &Object, _sel: Sel) {
         let payload = get_window_payload(this);
 
         unsafe {
-            let superclass = superclass(this);
-            let () = msg_send![super(this, superclass), reshape];
-
             if let Some((w, h)) = payload.display.update_dimensions() {
                 if let Some((context, event_handler)) = payload.context() {
                     event_handler.resize_event(context, w as _, h as _);
                 }
             }
         }
+    }
+
+    extern "C" fn layer_class(_this: &Class, _sel: Sel) -> *const Class {
+        class!(CAMetalLayer) as *const Class
     }
 
     extern "C" fn reset_cursor_rects(this: &Object, _sel: Sel) {
@@ -304,37 +308,10 @@ pub fn define_cocoa_view_class() -> *const Class {
         }
 
         unsafe {
-            let ctx: ObjcId = msg_send![this, openGLContext];
-            assert!(!ctx.is_null());
-            let () = msg_send![ctx, flushBuffer];
-
             if payload.display.data.quit_requested || payload.display.data.quit_ordered {
                 let () = msg_send![payload.display.window, performClose: nil];
             }
         }
-    }
-
-    extern "C" fn prepare_open_gl(this: &Object, _sel: Sel) {
-        let payload = get_window_payload(this);
-        unsafe {
-            let superclass = superclass(this);
-            let () = msg_send![super(this, superclass), prepareOpenGL];
-            let mut swap_interval = 1;
-            let ctx: ObjcId = msg_send![this, openGLContext];
-            let () = msg_send![ctx,
-                               setValues:&mut swap_interval
-                               forParameter:NSOpenGLContextParameterSwapInterval];
-            let () = msg_send![ctx, makeCurrentContext];
-        }
-
-        payload.context = Some(GraphicsContext::new(false));
-
-        let f = payload.f.take().unwrap();
-        payload.event_handler = Some(f(payload
-            .context
-            .as_mut()
-            .unwrap()
-            .with_display(&mut payload.display)));
     }
 
     extern "C" fn timer_fired(this: &Object, _sel: Sel, _: ObjcId) {
@@ -427,19 +404,21 @@ pub fn define_cocoa_view_class() -> *const Class {
             }
         }
     }
-    let superclass = class!(NSOpenGLView);
+    let superclass = class!(NSView);
     let mut decl = ClassDecl::new("RenderViewClass", superclass).unwrap();
     unsafe {
         //decl.add_method(sel!(dealloc), dealloc as extern "C" fn(&Object, Sel));
+        decl.add_class_method(
+            sel!(layerClass),
+            layer_class as extern "C" fn(&Class, Sel) -> *const Class,
+        );
         decl.add_method(
             sel!(timerFired:),
             timer_fired as extern "C" fn(&Object, Sel, ObjcId),
         );
-
-        decl.add_method(sel!(reshape), reshape as extern "C" fn(&Object, Sel));
         decl.add_method(
-            sel!(prepareOpenGL),
-            prepare_open_gl as extern "C" fn(&Object, Sel),
+            sel!(viewDidChangeBackingProperties),
+            view_did_change_backing_properties as extern "C" fn(&Object, Sel),
         );
         decl.add_method(
             sel!(canBecomeKey),
@@ -521,55 +500,37 @@ fn get_window_payload(this: &Object) -> &mut WindowPayload {
     }
 }
 
-unsafe fn create_opengl_view(window_frame: NSRect, sample_count: i32, high_dpi: bool) -> ObjcId {
-    use NSOpenGLPixelFormatAttribute::*;
-
-    let mut attrs: Vec<u32> = vec![];
-
-    attrs.push(NSOpenGLPFAAccelerated as _);
-    attrs.push(NSOpenGLPFADoubleBuffer as _);
-    attrs.push(NSOpenGLPFAOpenGLProfile as _);
-    attrs.push(NSOpenGLPFAOpenGLProfiles::NSOpenGLProfileVersion3_2Core as _);
-    attrs.push(NSOpenGLPFAColorSize as _);
-    attrs.push(24);
-    attrs.push(NSOpenGLPFAAlphaSize as _);
-    attrs.push(8);
-    attrs.push(NSOpenGLPFADepthSize as _);
-    attrs.push(24);
-    attrs.push(NSOpenGLPFAStencilSize as _);
-    attrs.push(8);
-    if sample_count > 1 {
-        attrs.push(NSOpenGLPFAMultisample as _);
-        attrs.push(NSOpenGLPFASampleBuffers as _);
-        attrs.push(1 as _);
-        attrs.push(NSOpenGLPFASamples as _);
-        attrs.push(sample_count as _);
-    } else {
-        attrs.push(NSOpenGLPFASampleBuffers as _);
-        attrs.push(0);
-    }
-    attrs.push(0);
-
-    let glpixelformat_obj: ObjcId = msg_send![class!(NSOpenGLPixelFormat), alloc];
-    let glpixelformat_obj: ObjcId =
-        msg_send![glpixelformat_obj, initWithAttributes: attrs.as_ptr()];
-    assert!(!glpixelformat_obj.is_null());
-
+unsafe fn create_metal_view(window_frame: NSRect, _high_dpi: bool) -> ObjcId {
     let view_class = define_cocoa_view_class();
     let view: ObjcId = msg_send![view_class, alloc];
-    let view: ObjcId = msg_send![
-        view,
-        initWithFrame: window_frame
-        pixelFormat: glpixelformat_obj
-    ];
-
-    if high_dpi {
-        let () = msg_send![view, setWantsBestResolutionOpenGLSurface: YES];
-    } else {
-        let () = msg_send![view, setWantsBestResolutionOpenGLSurface: NO];
-    }
-
+    let view: ObjcId = msg_send![view, initWithFrame: window_frame];
+    // layerClass returns CAMetalLayer; wantsLayer makes AppKit create and
+    // maintain the backing layer (including bounds and Retina scale changes).
+    let () = msg_send![view, setWantsLayer: YES];
     view
+}
+
+fn setup_context(payload: &mut WindowPayload) {
+    let view = payload.display.view;
+    assert!(!view.is_null());
+    let raw_window = RawWindowHandle::AppKit(AppKitWindowHandle::new(
+        unsafe { std::ptr::NonNull::new_unchecked(view as *mut c_void) },
+    ));
+    let raw_display = RawDisplayHandle::AppKit(AppKitDisplayHandle::new());
+    let width = payload.display.data.screen_width.max(1) as u32;
+    let height = payload.display.data.screen_height.max(1) as u32;
+    payload.context = Some(GraphicsContext::new_wgpu(
+        Some(raw_display),
+        Some(raw_window),
+        width,
+        height,
+    ));
+    let f = payload.f.take().unwrap();
+    payload.event_handler = Some(f(payload
+        .context
+        .as_mut()
+        .unwrap()
+        .with_display(&mut payload.display)));
 }
 
 pub unsafe fn run<F>(conf: crate::conf::Conf, f: F)
@@ -642,7 +603,7 @@ where
     let () = msg_send![window, center];
     let () = msg_send![window, setAcceptsMouseMovedEvents: YES];
 
-    let view = create_opengl_view(window_frame, conf.sample_count, conf.high_dpi);
+    let view = create_metal_view(window_frame, conf.high_dpi);
     (*view).set_ivar("display_ptr", &mut payload as *mut _ as *mut c_void);
 
     payload.display.window = window;
@@ -670,6 +631,7 @@ where
     let () = msg_send![window, makeKeyAndOrderFront: nil];
 
     let _ = payload.display.update_dimensions();
+    setup_context(&mut payload);
 
     let ns_app: ObjcId = msg_send![class!(NSApplication), sharedApplication];
     let () = msg_send![ns_app, run];

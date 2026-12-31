@@ -606,7 +606,7 @@ impl Texture2D {
 
     /// Updates this texture from the screen.
     pub fn grab_screen(&self) {
-        #[cfg(any(target_os = "macos", target_os = "ios", target_arch = "wasm32", target_env = "ohos"))]
+        #[cfg(any(target_os = "ios", target_arch = "wasm32", target_env = "ohos"))]
         {
             use miniquad::*;
 
@@ -625,7 +625,7 @@ impl Texture2D {
                 );
             }
         }
-        #[cfg(not(any(target_os = "macos", target_os = "ios", target_arch = "wasm32", target_env = "ohos")))]
+        #[cfg(not(any(target_os = "ios", target_arch = "wasm32", target_env = "ohos")))]
         {
             get_quad_context().copy_default_to_texture(self.texture);
         }

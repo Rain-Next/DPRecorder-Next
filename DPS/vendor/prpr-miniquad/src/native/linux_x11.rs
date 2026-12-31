@@ -698,7 +698,7 @@ where
         display.screen,
     ));
     let raw_window = RawWindowHandle::Xlib(XlibWindowHandle::new(window as libc::c_ulong));
-    let mut context = GraphicsContext::new_vulkan(
+    let mut context = GraphicsContext::new_wgpu(
         Some(raw_display),
         Some(raw_window),
         w.max(1) as u32,

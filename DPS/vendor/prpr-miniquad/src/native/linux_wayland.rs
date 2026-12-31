@@ -462,7 +462,7 @@ where
         let raw_window = RawWindowHandle::Wayland(WaylandWindowHandle::new(
             NonNull::new(payload.display.surface as *mut c_void).unwrap(),
         ));
-        payload.context = Some(crate::GraphicsContext::new_vulkan(
+        payload.context = Some(crate::GraphicsContext::new_wgpu(
             Some(raw_display),
             Some(raw_window),
             conf.window_width.max(1) as u32,

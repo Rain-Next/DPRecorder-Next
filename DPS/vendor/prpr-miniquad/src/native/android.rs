@@ -424,7 +424,7 @@ where
         let raw_display = RawDisplayHandle::Android(AndroidDisplayHandle::new());
         let raw_window = NonNull::new(window as *mut c_void)
             .map(|p| RawWindowHandle::AndroidNdk(AndroidNdkWindowHandle::new(p)));
-        let mut context = GraphicsContext::new_vulkan(
+        let mut context = GraphicsContext::new_wgpu(
             Some(raw_display),
             raw_window,
             screen_width.max(1.0) as u32,

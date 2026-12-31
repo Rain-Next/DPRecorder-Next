@@ -1,4 +1,4 @@
-#[cfg(all(any(target_os = "macos", target_os = "ios", target_arch = "wasm32", target_env = "ohos")))]
+#[cfg(all(any(target_os = "ios", target_arch = "wasm32", target_env = "ohos")))]
 mod gl_backend {
     use macroquad::{
         texture::{RenderTarget, Texture2D},
@@ -170,7 +170,7 @@ impl Drop for MSRenderTarget {
 
 }
 
-#[cfg(all(not(target_os = "macos"), not(target_os = "ios"), not(target_arch = "wasm32"), not(target_env = "ohos")))]
+#[cfg(all(not(target_os = "ios"), not(target_arch = "wasm32"), not(target_env = "ohos")))]
 mod vk_backend {
     use macroquad::{
         texture::{RenderTarget, Texture2D},
@@ -306,7 +306,7 @@ impl Drop for MSRenderTarget {
 
 }
 
-#[cfg(all(any(target_os = "macos", target_os = "ios", target_arch = "wasm32", target_env = "ohos")))]
+#[cfg(all(any(target_os = "ios", target_arch = "wasm32", target_env = "ohos")))]
 pub use gl_backend::*;
-#[cfg(all(not(target_os = "macos"), not(target_os = "ios"), not(target_arch = "wasm32"), not(target_env = "ohos")))]
+#[cfg(all(not(target_os = "ios"), not(target_arch = "wasm32"), not(target_env = "ohos")))]
 pub use vk_backend::*;

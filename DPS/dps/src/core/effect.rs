@@ -536,7 +536,7 @@ impl Effect {
             let input_fbo = super::internal_id(input.target);
             let output_fbo = super::internal_id(output);
             // Preserve the full frame and initialize the local output for blending.
-            #[cfg(any(target_os = "macos", target_os = "ios", target_arch = "wasm32", target_env = "ohos"))]
+            #[cfg(any(target_os = "ios", target_arch = "wasm32", target_env = "ohos"))]
             let copied = unsafe {
                 use miniquad::gl::*;
                 glDisable(GL_SCISSOR_TEST);
@@ -546,7 +546,7 @@ impl Effect {
                 glEnable(GL_SCISSOR_TEST);
                 result
             };
-            #[cfg(not(any(target_os = "macos", target_os = "ios", target_arch = "wasm32", target_env = "ohos")))]
+            #[cfg(not(any(target_os = "ios", target_arch = "wasm32", target_env = "ohos")))]
             let copied = super::copy_fbo(source, destination, target.dim())
                 && super::render::copy_fbo_region(source, input_fbo, (x0, y0), (0, 0), size)
                 && super::copy_fbo(input_fbo, output_fbo, (w as u32, h as u32));
@@ -582,7 +582,7 @@ impl Effect {
         if let Some((_, _, w, h)) = clip {
             gl.flush();
             gl.quad_gl.viewport(saved_viewport);
-            #[cfg(any(target_os = "macos", target_os = "ios", target_arch = "wasm32", target_env = "ohos"))]
+            #[cfg(any(target_os = "ios", target_arch = "wasm32", target_env = "ohos"))]
             let copied = unsafe {
                 use miniquad::gl::*;
                 glDisable(GL_SCISSOR_TEST);
@@ -592,7 +592,7 @@ impl Effect {
                 glEnable(GL_SCISSOR_TEST);
                 result
             };
-            #[cfg(not(any(target_os = "macos", target_os = "ios", target_arch = "wasm32", target_env = "ohos")))]
+            #[cfg(not(any(target_os = "ios", target_arch = "wasm32", target_env = "ohos")))]
             let copied = super::render::copy_fbo_region(
                 super::internal_id(output), super::internal_id(full_output), (0, 0), (x0, y0), (w, h),
             );

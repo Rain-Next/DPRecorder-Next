@@ -1,5 +1,5 @@
 //! Drawing, pass recording, resource creation and presentation for the wgpu
-//! Vulkan backend.
+//! backend (Vulkan on Windows/Linux/Android, Metal on macOS).
 
 use super::{copy_res_region, shader, texture, ActivePass, Bindings, BlendFactor, BlendState,
             BlendValue, Buffer, BufferRes, BufferType, CullFace, DrawCmd,
@@ -17,16 +17,21 @@ use std::sync::atomic::Ordering;
 const TARGET_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
 impl GraphicsContext {
-    /// Create a Vulkan context. `raw_display`/`raw_window` may be `None` for
-    /// a headless context that only renders to the offscreen default texture.
-    pub fn new_vulkan(
+    /// Create a wgpu context: Vulkan on Windows/Linux/Android, Metal on macOS.
+    /// `raw_display`/`raw_window` may be `None` for a headless context that only
+    /// renders to the offscreen default texture.
+    pub fn new_wgpu(
         raw_display: Option<RawDisplayHandle>,
         raw_window: Option<RawWindowHandle>,
         width: u32,
         height: u32,
     ) -> GraphicsContext {
+        #[cfg(target_os = "macos")]
+        const BACKEND: wgpu::Backends = wgpu::Backends::METAL;
+        #[cfg(not(target_os = "macos"))]
+        const BACKEND: wgpu::Backends = wgpu::Backends::VULKAN;
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-            backends: wgpu::Backends::VULKAN,
+            backends: BACKEND,
             ..Default::default()
         });
         let surface = match (raw_display, raw_window) {
@@ -48,7 +53,7 @@ impl GraphicsContext {
                 force_fallback_adapter: false,
             },
         ))
-        .expect("DPR: Vulkan adapter unavailable (no Vulkan-capable GPU/driver found)");
+        .expect("DPR: wgpu adapter unavailable (no Vulkan/Metal-capable GPU/driver found)");
         // wgpu's guaranteed format features only allow 4x MSAA. DPR defaults
         // to sample_count = 8, so enable adapter-specific format features when
         // available and clamp MSAA samples to what Rgba8Unorm actually supports.
@@ -78,7 +83,7 @@ impl GraphicsContext {
             },
             None,
         ))
-        .expect("DPR: failed to create Vulkan device");
+        .expect("DPR: failed to create wgpu device");
         let device = Arc::new(device);
         let queue = Arc::new(queue);
         let (present_pipeline, present_bgl, present_sampler) =
@@ -122,9 +127,9 @@ impl GraphicsContext {
         ctx
     }
 
-    /// Create a headless Vulkan context (used by linux_headless and tests).
+    /// Create a headless wgpu context (used by linux_headless and tests).
     pub fn new_headless(width: u32, height: u32) -> GraphicsContext {
-        Self::new_vulkan(None, None, width, height)
+        Self::new_wgpu(None, None, width, height)
     }
 
     /// Replace the native window backing the swapchain (Android surface

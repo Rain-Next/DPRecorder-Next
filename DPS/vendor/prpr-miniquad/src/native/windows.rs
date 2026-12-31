@@ -940,7 +940,7 @@ where
                 raw_window_handle::Win32WindowHandle::new(hwnd),
             )
         });
-        let mut context = GraphicsContext::new_vulkan(
+        let mut context = GraphicsContext::new_wgpu(
             Some(raw_display),
             raw_window,
             p_screen_w(&display).max(1),

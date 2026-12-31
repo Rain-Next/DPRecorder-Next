@@ -94,7 +94,7 @@ impl SafeTexture {
     }
 
     pub fn with_mipmap(self) -> Self {
-        #[cfg(any(target_os = "macos", target_os = "ios", target_arch = "wasm32", target_env = "ohos"))]
+        #[cfg(any(target_os = "ios", target_arch = "wasm32", target_env = "ohos"))]
         {
             let id = self.0 .0.raw_miniquad_texture_handle().gl_internal_id();
             unsafe {
@@ -104,7 +104,7 @@ impl SafeTexture {
                 glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR as _);
             }
         }
-        #[cfg(not(any(target_os = "macos", target_os = "ios", target_arch = "wasm32", target_env = "ohos")))]
+        #[cfg(not(any(target_os = "ios", target_arch = "wasm32", target_env = "ohos")))]
         {
             let tex = self.0 .0.raw_miniquad_texture_handle();
             let ctx = unsafe { macroquad::window::get_internal_gl() }.quad_context;
@@ -114,7 +114,7 @@ impl SafeTexture {
     }
 
     pub fn with_filter(self, filter: GLenum) -> Self{
-        #[cfg(any(target_os = "macos", target_os = "ios", target_arch = "wasm32", target_env = "ohos"))]
+        #[cfg(any(target_os = "ios", target_arch = "wasm32", target_env = "ohos"))]
         {
             let id = self.0 .0.raw_miniquad_texture_handle().gl_internal_id();
             unsafe {
@@ -124,7 +124,7 @@ impl SafeTexture {
                 glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter as _);
             }
         }
-        #[cfg(not(any(target_os = "macos", target_os = "ios", target_arch = "wasm32", target_env = "ohos")))]
+        #[cfg(not(any(target_os = "ios", target_arch = "wasm32", target_env = "ohos")))]
         {
             let mode = if filter == 0x2600 { miniquad::FilterMode::Nearest } else { miniquad::FilterMode::Linear };
             let tex = self.0 .0.raw_miniquad_texture_handle();

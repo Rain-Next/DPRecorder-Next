@@ -1,9 +1,8 @@
-//! Vulkan rendering backend (via wgpu) for miniquad.
-//!
-//! Used on Windows, Linux and Android. macOS/iOS/WASM keep the original GL backend.
+//! wgpu rendering backend for miniquad: Vulkan on Windows/Linux/Android and
+//! Metal on macOS. iOS/WASM/OHOS keep the original GL backend.
 //! All offscreen textures use the GL memory layout (row 0 = bottom) by rendering
-//! with an unflipped Vulkan viewport; the default framebuffer is an offscreen
-//! texture too and is vertically flipped while presenting to the swapchain.
+//! with an unflipped viewport; the default framebuffer is an offscreen texture
+//! too and is vertically flipped while presenting to the swapchain.
 
 pub mod texture;
 mod shader;
