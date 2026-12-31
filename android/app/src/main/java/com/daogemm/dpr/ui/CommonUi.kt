@@ -129,7 +129,7 @@ enum class Part(val label: String, val nav: List<String>, val home: String) {
     /** 谱面编辑与工具：编辑窗口 / 谱面修改 / 噪域播放器 / Malody 导入。 */
     Editor(
         "Editor",
-        listOf("编辑窗口", "谱面修改", "分数计算器", "噪域播放器", "Malody 导入", "Berry 导入", "Riztime 合并", "Pjsk 导入"),
+        listOf("编辑窗口", "谱面修改", "分数计算器", "噪域播放器", "Malody 导入", "Berry 导入", "Riztime 合并", "Pjsk 导入", "网上渲染"),
         "编辑窗口",
     );
 
@@ -179,7 +179,7 @@ private fun navIcon(label: String): ImageVector = when (label) {
     "编辑窗口" -> Icons.Outlined.Edit
     "谱面修改" -> Icons.Outlined.Build
     "分数计算器" -> Icons.Outlined.Star
-    "Berry 导入", "Riztime 合并", "Pjsk 导入" -> Icons.Outlined.Add
+    "Berry 导入", "Riztime 合并", "Pjsk 导入", "网上渲染" -> Icons.Outlined.Add
     "噪域播放器" -> Icons.Outlined.PlayArrow
     "Malody 导入" -> Icons.Outlined.Add
     "设置" -> Icons.Outlined.Settings

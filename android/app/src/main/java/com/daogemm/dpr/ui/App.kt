@@ -65,6 +65,8 @@ sealed interface Route {
     data object PjskImport : Route
     /** Riztime 合并：把 Rizline 的挑战时段与主题色写进 Phigros 谱面（上游 2026-12）。 */
     data object RiztimeMerge : Route
+    /** 网上渲染：LocalSend 协议把谱面发到电脑端 DPR 渲染并接收回传成片。 */
+    data object NetRender : Route
 }
 
 /** 游玩期间由引擎推上来的实时状态，HUD 直接读它。 */
@@ -148,7 +150,7 @@ fun App(
         if (askedStorage || storage.hasAccess()) return@LaunchedEffect
         if (route in setOf(
                 Route.ChartMod, Route.NoisePlayer, Route.MalodyImport,
-                Route.ScoreCalc, Route.BerryImport, Route.PjskImport, Route.RiztimeMerge,
+                Route.ScoreCalc, Route.BerryImport, Route.PjskImport, Route.RiztimeMerge, Route.NetRender,
             )
         ) {
             askedStorage = true
@@ -381,6 +383,9 @@ fun App(
                     Route.RiztimeMerge -> RiztimeMergeScreen(
                         onTab = { tab -> route = routeForTab(tab) },
                     )
+                    Route.NetRender -> NetRenderScreen(
+                        onTab = { tab -> route = routeForTab(tab) },
+                    )
                 }
 
                 // 浮动渲染任务条：和页面同处一层，右下角 align。不额外盖全屏 Box，
@@ -418,5 +423,6 @@ fun routeForTab(tab: String): Route = when (tab) {
     "Berry 导入" -> Route.BerryImport
     "Pjsk 导入" -> Route.PjskImport
     "Riztime 合并" -> Route.RiztimeMerge
+    "网上渲染" -> Route.NetRender
     else -> Route.Render
 }
