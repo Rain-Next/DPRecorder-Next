@@ -34,6 +34,12 @@ pub const EGL_HEIGHT: u32 = 12374;
 pub const EGL_SURFACE_TYPE: u32 = 12339;
 pub const EGL_NONE: u32 = 12344;
 pub const EGL_CONTEXT_CLIENT_VERSION: u32 = 12440;
+pub const EGL_PBUFFER_BIT: u32 = 1;
+pub const EGL_RENDERABLE_TYPE: u32 = 12368;
+pub const EGL_OPENGL_ES2_BIT: u32 = 0x0004;
+pub const EGL_OPENGL_ES_API: u32 = 0x30A0;
+/// `EGL_PLATFORM_SURFACELESS_MESA`（Mesa 的 surfaceless 平台，无 X11 / Wayland 也能建上下文）
+pub const EGL_PLATFORM_SURFACELESS_MESA: u32 = 0x31DD;
 
 pub type NativeDisplayType = EGLNativeDisplayType;
 pub type NativePixmapType = EGLNativePixmapType;
@@ -176,6 +182,14 @@ pub type PFNEGLSURFACEATTRIBPROC = ::std::option::Option<
 >;
 pub type PFNEGLSWAPINTERVALPROC =
     ::std::option::Option<unsafe extern "C" fn(dpy: EGLDisplay, interval: EGLint) -> EGLBoolean>;
+pub type PFNEGLBINDAPIPROC = ::std::option::Option<unsafe extern "C" fn(api: u32) -> EGLBoolean>;
+pub type PFNEGLGETPLATFORMDISPLAYPROC = ::std::option::Option<
+    unsafe extern "C" fn(
+        platform: u32,
+        native_display: *mut std::ffi::c_void,
+        attrib_list: *const EGLint,
+    ) -> EGLDisplay,
+>;
 
 pub struct LibEgl {
     pub module: crate::native::module::Module,
@@ -207,6 +221,8 @@ pub struct LibEgl {
     pub eglReleaseTexImage: PFNEGLRELEASETEXIMAGEPROC,
     pub eglSurfaceAttrib: PFNEGLSURFACEATTRIBPROC,
     pub eglSwapInterval: PFNEGLSWAPINTERVALPROC,
+    pub eglBindAPI: PFNEGLBINDAPIPROC,
+    pub eglGetPlatformDisplay: PFNEGLGETPLATFORMDISPLAYPROC,
 }
 
 impl LibEgl {
@@ -242,6 +258,8 @@ impl LibEgl {
                 eglReleaseTexImage: module.get_symbol("eglReleaseTexImage").ok(),
                 eglSurfaceAttrib: module.get_symbol("eglSurfaceAttrib").ok(),
                 eglSwapInterval: module.get_symbol("eglSwapInterval").ok(),
+                eglBindAPI: module.get_symbol("eglBindAPI").ok(),
+                eglGetPlatformDisplay: module.get_symbol("eglGetPlatformDisplay").ok(),
                 module,
             })
             .ok()
@@ -339,4 +357,122 @@ pub unsafe fn create_egl_context(
     }
 
     return Ok((context, config, display));
+}
+
+/// 无窗口（headless）EGL 上下文：不依赖 X11 / Wayland / 显示服务器。
+///
+/// 优先用 EGL 1.5 的 `eglGetPlatformDisplay(EGL_PLATFORM_SURFACELESS_MESA)`（旧版 libEGL 走
+/// `eglGetPlatformDisplayEXT`，再不行退回 `eglGetDisplay(EGL_DEFAULT_DISPLAY)`），建 GLES2 上下文，
+/// 并用 1×1 的 pbuffer surface 绑定（不依赖 `EGL_KHR_surfaceless_context`）。
+/// 返回 `(context, config, display, surface)`；`surface` 可能为空（surfaceless 绑定成功时）。
+pub unsafe fn create_headless_egl_context(
+    egl: &mut LibEgl,
+    alpha: bool,
+) -> Result<(EGLContext, EGLConfig, EGLDisplay, EGLSurface), EglError> {
+    let mut display: EGLDisplay = null_mut();
+    if let Some(get_platform_display) = egl.eglGetPlatformDisplay {
+        display = get_platform_display(EGL_PLATFORM_SURFACELESS_MESA, null_mut(), null_mut());
+    }
+    if display.is_null() {
+        if let Some(get_proc) = egl.eglGetProcAddress {
+            let name = b"eglGetPlatformDisplayEXT\0";
+            if let Some(func) = get_proc(name.as_ptr() as _) {
+                let f: unsafe extern "C" fn(u32, *mut std::ffi::c_void, *const EGLint) -> EGLDisplay =
+                    std::mem::transmute(func);
+                display = f(EGL_PLATFORM_SURFACELESS_MESA, null_mut(), null_mut());
+            }
+        }
+    }
+    if display.is_null() {
+        display = (egl.eglGetDisplay.unwrap())(null_mut());
+    }
+    if display.is_null() {
+        return Err(EglError::NoDisplay);
+    }
+    if (egl.eglInitialize.unwrap())(display, null_mut(), null_mut()) == 0 {
+        return Err(EglError::InitializeFailed);
+    }
+    if let Some(bind_api) = egl.eglBindAPI {
+        bind_api(EGL_OPENGL_ES_API);
+    }
+
+    let alpha_size = if alpha { 8 } else { 0 };
+    #[rustfmt::skip]
+    let mut cfg_attributes = vec![
+        EGL_SURFACE_TYPE, EGL_PBUFFER_BIT,
+        EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
+        EGL_RED_SIZE, 8,
+        EGL_GREEN_SIZE, 8,
+        EGL_BLUE_SIZE, 8,
+        EGL_ALPHA_SIZE, alpha_size,
+        EGL_DEPTH_SIZE, 16,
+        EGL_STENCIL_SIZE, 8,
+        EGL_NONE,
+    ];
+    let mut available_cfgs: Vec<EGLConfig> = vec![null_mut(); 32];
+    let mut cfg_count: EGLint = 0;
+    (egl.eglChooseConfig.unwrap())(
+        display,
+        cfg_attributes.as_ptr() as _,
+        available_cfgs.as_ptr() as _,
+        32,
+        &mut cfg_count as *mut _,
+    );
+    if cfg_count <= 0 {
+        // 有些驱动不提供带 stencil 的 pbuffer 配置：放宽要求再试一次
+        #[rustfmt::skip]
+        let relaxed = vec![
+            EGL_SURFACE_TYPE, EGL_PBUFFER_BIT,
+            EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT,
+            EGL_RED_SIZE, 8,
+            EGL_GREEN_SIZE, 8,
+            EGL_BLUE_SIZE, 8,
+            EGL_NONE,
+        ];
+        cfg_attributes = relaxed;
+        (egl.eglChooseConfig.unwrap())(
+            display,
+            cfg_attributes.as_ptr() as _,
+            available_cfgs.as_ptr() as _,
+            32,
+            &mut cfg_count as *mut _,
+        );
+    }
+    if cfg_count <= 0 {
+        return Err(EglError::CreateContextFailed);
+    }
+    let config = available_cfgs[0];
+
+    let ctx_attributes = vec![EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE];
+    let context = (egl.eglCreateContext.unwrap())(
+        display,
+        config,
+        null_mut(),
+        ctx_attributes.as_ptr() as _,
+    );
+    if context.is_null() {
+        return Err(EglError::CreateContextFailed);
+    }
+
+    // 1×1 pbuffer：几乎所有 EGL 实现（Mesa / NVIDIA / 软件渲染）都支持
+    let surface_attributes = vec![EGL_WIDTH, 1, EGL_HEIGHT, 1, EGL_NONE];
+    let surface = (egl.eglCreatePbufferSurface.unwrap())(
+        display,
+        config,
+        surface_attributes.as_ptr() as _,
+    );
+    if surface.is_null() {
+        // 没有 pbuffer 时退回 EGL_NO_SURFACE（需要 EGL_KHR_surfaceless_context）
+        if (egl.eglMakeCurrent.unwrap())(display, null_mut(), null_mut(), context) == 0 {
+            (egl.eglDestroyContext.unwrap())(display, context);
+            return Err(EglError::CreateContextFailed);
+        }
+        return Ok((context, config, display, null_mut()));
+    }
+    if (egl.eglMakeCurrent.unwrap())(display, surface, surface, context) == 0 {
+        (egl.eglDestroySurface.unwrap())(display, surface);
+        (egl.eglDestroyContext.unwrap())(display, context);
+        return Err(EglError::CreateContextFailed);
+    }
+    Ok((context, config, display, surface))
 }

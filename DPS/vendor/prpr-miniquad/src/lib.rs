@@ -198,6 +198,11 @@ where
     {
         let mut f = Some(f);
         let f = &mut f;
+        // 纯命令行（headless）优先走 EGL 无窗口上下文：不依赖 X11 / Wayland / 桌面会话；
+        // 没有 libEGL 或驱动不支持 surfaceless 时再回退到原来的 X11 / Wayland 路径。
+        if conf.headless && native::linux_headless::run(&conf, f).is_some() {
+            return;
+        }
         match conf.platform.linux_backend {
             conf::LinuxBackend::X11Only => {
                 native::linux_x11::run(&conf, f).expect("X11 backend failed")
