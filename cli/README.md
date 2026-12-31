@@ -1,15 +1,15 @@
-# DPRecorder CLI
+# DPRecorder 命令行说明
 
 两套命令行入口，参数语义与退出码保持一致（`0` 成功，`1` 失败，`2` 参数错误，`3` 因 `--skip-existing` 跳过）：
 
-- **桌面端 CLI**：Windows / macOS（Apple Silicon）/ Linux 的 `DPRecorder` 可执行文件自带 `--render` / `--batch` / `--watch` 等模式；
-- **Android CLI**：`cli/dpr`（POSIX sh 脚本），通过 `am broadcast` 把谱面交给已安装的 Android 应用导出队列。
+- **桌面端 command（命令模式）**：Windows / macOS（Apple Silicon）/ Linux 的 `DPRecorder` 可执行文件（与图形界面同一个二进制）自带 `--render` / `--batch` / `--watch` 等命令；
+- **Android CLI**：`cli/dpr`（独立的 POSIX sh 脚本，不是应用本体），通过 `am broadcast` 把谱面交给已安装的 Android 应用导出队列。
 
 ---
 
-## 桌面端 CLI（Windows / macOS / Linux）
+## 桌面端 command 模式（Windows / macOS / Linux）
 
-桌面端可执行文件本身就是 CLI 入口：`DPRecorder --render -i <谱面> -o <输出目录>`，与图形界面共用同一套渲染引擎。
+桌面端不是独立的命令行程序：`DPRecorder` 是图形界面应用本体，`DPRecorder --render -i <谱面> -o <输出目录>` 是同一个可执行文件自带的 command 模式，与界面共用同一套渲染引擎（命令模式下不开窗口）。
 
 ### 可执行文件位置
 
@@ -127,7 +127,7 @@ dpr --watch /sdcard/charts --json
 - `--json` 时 stdout 只输出应用回写的结果 JSON（`status` / `output` / `chart` / `error` 等），进度与日志全部走 stderr。
 - 退出码：`0` 成功，`1` 失败，`2` 参数错误，`3` 因 `--skip-existing` 跳过。
 
-### 与桌面端 CLI 的差异
+### 与桌面端 command 模式的差异
 
 - 复用 Android 应用的导出队列（同一时刻只渲一份谱面），不启动第二个引擎进程。
 - Android 导出暂不支持「谱面倒放」与变速（`speed != 1.0`），遇到会直接失败并给出提示；

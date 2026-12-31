@@ -8,8 +8,6 @@
 > [!WARNING]
 > **本项目是 vibe coding 的产物。** 代码、文档与重构大量由 AI 生成 ，人类作者负责需求、决策与验收。AI 输出**可能包含错误、过时或不安全的内容**，一切以仓库代码和本机实测为准；构建、提交、再分发前请自行审查与测试。完整声明见 [`NOTICE`](NOTICE) 第 1 节。
 
-> [!CAUTION]
-> **由于macos与linux未经验证（作者没有设备），所以可能会有更多问题，遇到问题可以提交[Issue](https://github.com/RainSapce/DPRecorder-Next/issues)**
 ## 主要功能
 
 - **渲染 / 批量 / 任务**：谱面信息、分辨率与帧率（最高 8K / 240fps）、编码器与质量、抗锯齿、皮肤与资源包、噪域、判定线 / 按键渲染、音频混音与响度、渲染起始 / 结束时间、谱面修改（扫线式 / 旋转式等）与 Riztime 合并。
@@ -34,7 +32,7 @@
 | `DPS/` | 引擎（Rust）6 个 crate：`dps` 核心库、`dps-android`（Android 宿主 + JNI）、`dps-ui`、`dps-main`、`prpr-avc`、`prpr-pbc` |
 | `DPR/` | 桌面端（Tauri 2）：`DPR/src/` 为 Vue 3 + Vuetify 界面，`DPR/src-tauri/` 为 Rust 后端 |
 | `android/` | Android 工程：Gradle + Kotlin / Jetpack Compose 界面 |
-| `cli/` | 命令行说明（桌面端内置 CLI + Android `dpr` 脚本），见 [`cli/README.md`](cli/README.md) |
+| `cli/` | 命令行说明（桌面端 `DPRecorder` 的 command 模式 + Android `dpr` 脚本），见 [`cli/README.md`](cli/README.md) |
 | `assets/` | 运行资源真源（Android 构建时由 Gradle 任务 `syncEngineAssets` 平铺进 APK） |
 | `docs/` | [`docs/AGENT.md`](docs/AGENT.md)（贡献者指南）、[`docs/rpen-rendering.md`](docs/rpen-rendering.md)（RPEN 噪域与渲染） |
 | `NOTICE`、`LICENSES/` | 代码谱系、第三方出处、许可与致谢 |
@@ -46,7 +44,7 @@
 需要 JDK 21、Android SDK（`platforms;android-36`、build-tools 36.x）、NDK r29、`cargo-ndk`，以及 Rust 目标 `aarch64-linux-android` / `armv7-linux-androideabi` / `i686-linux-android`。
 
 - **CI（推荐）**：推送到 `main` 自动触发 `.github/workflows/android.yml`，产物为 artifact `DPRecorder-<run_number>-triple-abi`（内含 `app-debug.apk`）。
-- **发布**：推送 `v*` 标签，或手动运行 `release` 工作流并填 tag，生成 Release 并上传 APK 与 CLI 包。发版前同步根 `Cargo.toml` 的 `[workspace.package] version` 与 `android/app/build.gradle.kts` 的 `versionName` / `versionCode`。
+- **发布**：推送 `v*` 标签，或手动运行 `release` 工作流并填 tag，生成 Release 并上传 APK 与 Android CLI 包。发版前同步根 `Cargo.toml` 的 `[workspace.package] version` 与 `android/app/build.gradle.kts` 的 `versionName` / `versionCode`。
 - **本地构建**：
 
 ```bash
