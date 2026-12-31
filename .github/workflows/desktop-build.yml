@@ -28,8 +28,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # macos-14 在本仓库解析到的 arm64 配置不受支持，改用 Intel runner 交叉编译到 arm64
-          - os: macos-13
+          - os: macos-latest
             target: aarch64-apple-darwin
             bundles: app,dmg
             artifact: DPRecorder-macos-arm64
