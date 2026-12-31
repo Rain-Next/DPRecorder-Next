@@ -56,10 +56,12 @@ jobs:
           mkdir -p release-assets
           echo "== 下载到的文件 =="
           find artifacts -type f | sort
-          # Android
-          APK="$(find artifacts -name '*.apk' | sort | head -1)"
-          [ -n "$APK" ] || { echo "找不到 Android APK" >&2; exit 1; }
-          cp "$APK" "release-assets/DPRecorder-Next-${TAG}-android-triple-abi.apk"
+          # Android：arm / arm64 / x86 三个单 ABI 包
+          for abi in arm arm64 x86; do
+            APK="$(find artifacts -path "*-android-${abi}/*" -name '*.apk' | head -1)"
+            [ -n "$APK" ] || { echo "找不到 Android ${abi} APK" >&2; exit 1; }
+            cp "$APK" "release-assets/DPRecorder-Next-${TAG}-android-${abi}.apk"
+          done
           cp "$(find artifacts -name 'DPRecorder-Next-cli.zip' | head -1)" "release-assets/DPRecorder-Next-cli-${TAG}.zip"
           cp "$(find artifacts -name 'DPRecorder-Next-cli-magisk.zip' | head -1)" "release-assets/DPRecorder-Next-cli-magisk-${TAG}.zip"
           # Windows（仅 NSIS 安装程序）
@@ -82,7 +84,7 @@ jobs:
           cat > release-notes.md <<EOF
           ## DPRecorder-Next ${TAG}
 
-          - Android：三 ABI APK（arm64-v8a / armeabi-v7a / x86）+ Android CLI 通用 zip / Magisk 模块
+          - Android：三个单 ABI APK（arm / armeabi-v7a、arm64 / arm64-v8a、x86）+ Android CLI 通用 zip / Magisk 模块
           - Windows x64：NSIS 安装包
           - Linux x64：deb / AppImage
           - macOS（仅 Apple Silicon / arm64）：dmg

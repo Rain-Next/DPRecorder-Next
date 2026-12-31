@@ -1,6 +1,7 @@
 name: android
 
 # 可被 debug.yml / release.yml 以 reusable workflow 调用；也可在 Actions 页单独手动运行。
+# APK 按 ABI 拆成 arm（armeabi-v7a）/ arm64（arm64-v8a）/ x86 三个独立安装包。
 on:
   workflow_dispatch:
     inputs:
@@ -24,9 +25,95 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: .
+          key: android-host-tests-v1
+
+      - name: dps 宿主单元测试（谱面校验 / 配置 / PEC / 粒子曲线）
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libgtk-3-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libgl1-mesa-dev libudev-dev \
+            libavformat-dev libavcodec-dev libavutil-dev libswscale-dev libswresample-dev
+          # prpr-avc 只在 Windows 带了静态 FFmpeg，且 Linux 宿主下 VideoSource 的 Send 约束
+          # 与 prpr-avc::Video 的裸指针字段冲突；宿主单测并不调用视频解码，临时放宽这两处
+          # （动态链接 + 去掉 Send 约束），测完立即还原，不影响后续 Android 交叉编译。
+          sed -i 's/kind = \"static\"/kind = \"dylib\"/g' DPS/prpr-avc/src/ffi.rs
+          sed -i 's/pub trait VideoSource: Send/pub trait VideoSource/' DPS/dps/src/core/video.rs
+          trap 'git checkout -- DPS/prpr-avc/src/ffi.rs DPS/dps/src/core/video.rs' EXIT
+          export GIT_CONFIG_COUNT=3
+          export GIT_CONFIG_KEY_0=url.https://github.com/Mivik/prpr-macroquad.insteadOf
+          export GIT_CONFIG_VALUE_0=https://github.com/2278535805/prpr-macroquad
+          export GIT_CONFIG_KEY_1=url.https://github.com/Mivik/prpr-miniquad.insteadOf
+          export GIT_CONFIG_VALUE_1=https://github.com/2278535805/prpr-miniquad
+          export GIT_CONFIG_KEY_2=url.https://github.com/Mivik/sasa.insteadOf
+          export GIT_CONFIG_VALUE_2=https://github.com/2278535805/sasa
+          export CARGO_NET_GIT_FETCH_WITH_CLI=true
+          export GIT_TERMINAL_PROMPT=0
+          cargo test -p dps --lib -- chart_probe:: config::tests::mods core::sched:: parse::pec::tests particle::tests
+          git checkout -- DPS/prpr-avc/src/ffi.rs DPS/dps/src/core/video.rs
+          trap - EXIT
+
+  cli:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: 打包 CLI（通用 zip + 可选 Magisk 模块）
+        run: bash command/build.sh
+
+      - name: 上传通用 CLI
+        uses: actions/upload-artifact@v4
+        with:
+          name: DPRecorder-Next-cli-${{ github.run_number }}
+          path: command/dist/DPRecorder-Next-cli.zip
+          if-no-files-found: error
+
+      - name: 上传 Magisk CLI 模块
+        uses: actions/upload-artifact@v4
+        with:
+          name: DPRecorder-Next-cli-magisk-${{ github.run_number }}
+          path: command/dist/DPRecorder-Next-cli-magisk.zip
+          if-no-files-found: error
+
   apk:
+    name: apk-${{ matrix.label }}
+    needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: arm
+            abi: armeabi-v7a
+            rust_target: armv7-linux-androideabi
+            tauri_target: armv7
+            libcxx_dir: arm-linux-androideabi
+          - label: arm64
+            abi: arm64-v8a
+            rust_target: aarch64-linux-android
+            tauri_target: aarch64
+            libcxx_dir: aarch64-linux-android
+          - label: x86
+            abi: x86
+            rust_target: i686-linux-android
+            tauri_target: i686
+            libcxx_dir: i686-linux-android
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -85,49 +172,24 @@ jobs:
           cache: pnpm
           cache-dependency-path: DPR/pnpm-lock.yaml
 
-      - name: Rust + Android targets
+      - name: Rust + Android target
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android
+          targets: ${{ matrix.rust_target }}
 
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: .
-          key: android-tauri-triple-abi-v1
+          key: android-tauri-${{ matrix.abi }}-v1
 
       - name: 安装前端依赖
         run: pnpm --dir DPR install --frozen-lockfile
 
-      - name: dps 宿主单元测试（谱面校验 / 配置 / PEC / 粒子曲线）
-        run: |
-          set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y libasound2-dev libgtk-3-dev libx11-dev libxcursor-dev libxrandr-dev libxi-dev libgl1-mesa-dev libudev-dev \
-            libavformat-dev libavcodec-dev libavutil-dev libswscale-dev libswresample-dev
-          # prpr-avc 只在 Windows 带了静态 FFmpeg，且 Linux 宿主下 VideoSource 的 Send 约束
-          # 与 prpr-avc::Video 的裸指针字段冲突；宿主单测并不调用视频解码，临时放宽这两处
-          # （动态链接 + 去掉 Send 约束），测完立即还原，不影响后续 Android 交叉编译。
-          sed -i 's/kind = "static"/kind = "dylib"/g' DPS/prpr-avc/src/ffi.rs
-          sed -i 's/pub trait VideoSource: Send/pub trait VideoSource/' DPS/dps/src/core/video.rs
-          trap 'git checkout -- DPS/prpr-avc/src/ffi.rs DPS/dps/src/core/video.rs' EXIT
-          export GIT_CONFIG_COUNT=3
-          export GIT_CONFIG_KEY_0=url.https://github.com/Mivik/prpr-macroquad.insteadOf
-          export GIT_CONFIG_VALUE_0=https://github.com/2278535805/prpr-macroquad
-          export GIT_CONFIG_KEY_1=url.https://github.com/Mivik/prpr-miniquad.insteadOf
-          export GIT_CONFIG_VALUE_1=https://github.com/2278535805/prpr-miniquad
-          export GIT_CONFIG_KEY_2=url.https://github.com/Mivik/sasa.insteadOf
-          export GIT_CONFIG_VALUE_2=https://github.com/2278535805/sasa
-          export CARGO_NET_GIT_FETCH_WITH_CLI=true
-          export GIT_TERMINAL_PROMPT=0
-          cargo test -p dps --lib -- chart_probe:: config::tests::mods core::sched:: parse::pec::tests particle::tests
-          git checkout -- DPS/prpr-avc/src/ffi.rs DPS/dps/src/core/video.rs
-          trap - EXIT
-
       - name: cargo-ndk
         run: cargo install cargo-ndk --locked
 
-      - name: 编译三 ABI 引擎库（arm64 / arm32 / x86）
+      - name: 编译 ${{ matrix.label }}（${{ matrix.abi }}）引擎库
         run: |
           set -euo pipefail
           export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
@@ -148,54 +210,46 @@ jobs:
           export CARGO_NET_GIT_FETCH_WITH_CLI=true
           export GIT_TERMINAL_PROMPT=0
 
-          mkdir -p android/app/src/main/jniLibs/arm64-v8a android/app/src/main/jniLibs/armeabi-v7a android/app/src/main/jniLibs/x86
-          for abi in arm64-v8a armeabi-v7a x86; do
-            echo "=== building $abi ==="
-            cargo ndk -t "$abi" -o android/app/src/main/jniLibs build -p dps-android --release
-          done
+          mkdir -p "android/app/src/main/jniLibs/${{ matrix.abi }}"
+          cargo ndk -t "${{ matrix.abi }}" -o android/app/src/main/jniLibs build -p dps-android --release
 
           SYSROOT="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib"
-          cp "$SYSROOT/aarch64-linux-android/libc++_shared.so" android/app/src/main/jniLibs/arm64-v8a/
-          cp "$SYSROOT/arm-linux-androideabi/libc++_shared.so" android/app/src/main/jniLibs/armeabi-v7a/
-          cp "$SYSROOT/i686-linux-android/libc++_shared.so" android/app/src/main/jniLibs/x86/
-          ls -lh android/app/src/main/jniLibs/*/
+          cp "$SYSROOT/${{ matrix.libcxx_dir }}/libc++_shared.so" "android/app/src/main/jniLibs/${{ matrix.abi }}/"
+          ls -lh "android/app/src/main/jniLibs/${{ matrix.abi }}/"
 
-      - name: Tauri Android 打包（Vue 3 + Vuetify WebView 壳）
+      - name: Tauri Android 打包（${{ matrix.label }}）
         run: |
           set -euo pipefail
           cd DPR
-          pnpm exec tauri android build --debug --apk --ci --target aarch64 armv7 i686
+          pnpm exec tauri android build --debug --apk --ci --target ${{ matrix.tauri_target }}
 
-      - name: 产物信息
+      - name: 产物信息与重命名（${{ matrix.label }}）
         run: |
           set -euo pipefail
           APK_DIR="DPR/src-tauri/gen/android/app/build/outputs/apk"
           ls -lh "$APK_DIR"/*/*/*.apk 2>/dev/null || find "$APK_DIR" -name '*.apk' -exec ls -lh {} +
-          APK="$(find "$APK_DIR" -name '*.apk' | head -1)"
+          APK="$(find "$APK_DIR" -name '*.apk' | sort | head -1)"
+          [ -n "$APK" ] || { echo "找不到 APK" >&2; exit 1; }
           echo "APK=$APK" >> "$GITHUB_ENV"
-          unzip -l "$APK" | grep -E 'lib/(arm64-v8a|armeabi-v7a|x86)/lib(dps_engine|dpr_lib|c\+\+_shared)\.so|assets/(font\.ttf|config\.toml)|AndroidManifest.xml' | head -30
 
-      - name: 上传 APK
+          unzip -l "$APK" | grep -E "lib/(arm64-v8a|armeabi-v7a|x86)/lib(dps_engine|dpr_lib|c\+\+_shared)\.so|assets/(font\.ttf|config\.toml)|AndroidManifest.xml" | head -30
+
+          # 单 ABI 包校验：必须包含目标 ABI 的引擎库与 Tauri 库，且不能混入其他 ABI。
+          unzip -l "$APK" | awk '{print $NF}' | grep -q "^lib/${{ matrix.abi }}/libdpr_lib.so$"
+          unzip -l "$APK" | awk '{print $NF}' | grep -q "^lib/${{ matrix.abi }}/libdps_engine.so$"
+          if unzip -l "$APK" | awk '{print $NF}' | grep -E '^lib/(arm64-v8a|armeabi-v7a|x86)/' | grep -v "^lib/${{ matrix.abi }}/" | grep -q .; then
+            echo "APK 中混入了非目标 ABI 的 .so" >&2
+            exit 1
+          fi
+
+          mkdir -p dist
+          OUT="dist/DPRecorder-Next-${GITHUB_RUN_NUMBER}-android-${{ matrix.label }}.apk"
+          cp "$APK" "$OUT"
+          ls -lh "$OUT"
+
+      - name: 上传 ${{ matrix.label }} APK
         uses: actions/upload-artifact@v4
         with:
-          name: DPRecorder-Next-${{ github.run_number }}-triple-abi
-          path: DPR/src-tauri/gen/android/app/build/outputs/apk/**/*.apk
-          if-no-files-found: error
-          compression-level: 0
-
-      - name: 打包 CLI（通用 zip + 可选 Magisk 模块）
-        run: bash command/build.sh
-
-      - name: 上传通用 CLI
-        uses: actions/upload-artifact@v4
-        with:
-          name: DPRecorder-Next-cli-${{ github.run_number }}
-          path: command/dist/DPRecorder-Next-cli.zip
-          if-no-files-found: error
-
-      - name: 上传 Magisk CLI 模块
-        uses: actions/upload-artifact@v4
-        with:
-          name: DPRecorder-Next-cli-magisk-${{ github.run_number }}
-          path: command/dist/DPRecorder-Next-cli-magisk.zip
+          name: DPRecorder-Next-${{ github.run_number }}-android-${{ matrix.label }}
+          path: dist/*.apk
           if-no-files-found: error
