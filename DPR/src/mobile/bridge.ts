@@ -1,11 +1,11 @@
 // Android 兼容桥：把桌面版前端使用的 Tauri 命令 / 插件 API 适配到现有 Kotlin DprBridge。
 // 桌面端不加载本模块；Android 上必须在挂载 App.vue 之前调用 installAndroidBridge()。
-import { invoke as tauriInvoke } from '@tauri-apps/api/core';
-import { emit as tauriEmit } from '@tauri-apps/api/event';
+import { invoke as tauriInvoke, setTauriInvokeHandler, getCallback, unregisterCallback } from './tauri-core';
+import { emit as tauriEmit, dispatchTauriEvent } from './tauri-event';
 
 import { APPENDANT_FILES } from '../appendant';
 import { DEFAULT_APP_CONFIG, DEFAULT_RENDER_CONFIG, type AppConfig, type ChartInfo, type RenderConfig, type Task, type TaskStatus } from '../model';
-import { getTauriInternals, nativeCall, rawCall } from './native';
+import { nativeCall, rawCall } from './native';
 
 type AnyRecord = Record<string, any>;
 
@@ -111,6 +111,12 @@ function resolutionSize(config: RenderConfig): { width: number; height: number; 
   const [width, height] = parseResolution(config.resolution);
   const fps = Math.max(1, Math.round(Number((config as AnyRecord).fps) || 60));
   return { width, height, fps };
+}
+
+/** 桌面 invoke('post_render', { params }) 等命令的参数被包在 args.params 里；统一解包。 */
+function commandParams(args: AnyRecord): AnyRecord {
+  const nested = args?.params;
+  return nested && typeof nested === 'object' && !Array.isArray(nested) ? (nested as AnyRecord) : (args ?? {});
 }
 
 // ───────────────────────── 谱面 / 任务映射 ─────────────────────────
@@ -616,7 +622,7 @@ async function handleDesktopCommand(cmd: string, args: AnyRecord): Promise<unkno
     case 'get_appendants': {
       const dir = `${root}/appendant`;
       const packs = Array.isArray(boot.packs) ? (boot.packs as AnyRecord[]) : [];
-      return APPENDANT_FILES.map((file) => {
+      const items = APPENDANT_FILES.map((file) => {
         const base = file.replace(/\.zip$/i, '');
         const found = packs.find((p) => {
           const pname = String(p.name ?? '');
@@ -637,6 +643,7 @@ async function handleDesktopCommand(cmd: string, args: AnyRecord): Promise<unkno
           missing: found && Array.isArray(found.missing) ? found.missing : [file],
         };
       });
+      return { dir, items };
     }
 
     // ---- 谱面 ----
@@ -645,13 +652,15 @@ async function handleDesktopCommand(cmd: string, args: AnyRecord): Promise<unkno
       return mapChart(entry);
     }
     case 'count_notes': {
-      const entry = await chartEntry(String(args.path ?? ''));
+      const p = commandParams(args);
+      const entry = await chartEntry(String(p.path ?? ''));
       return Number(entry.notes ?? entry.noteCount ?? 0) || 0;
     }
     case 'check_chart': {
-      const entry = await chartEntry(String(args.path ?? args.chart ?? ''));
-      const [width, height] = parseResolution(args.config?.resolution ?? workingConfig.resolution);
-      const fps = Math.max(1, Math.round(Number(args.config?.fps ?? workingConfig.fps) || 60));
+      const p = commandParams(args);
+      const entry = await chartEntry(String(p.path ?? p.chart ?? ''));
+      const [width, height] = parseResolution(p.config?.resolution ?? workingConfig.resolution);
+      const fps = Math.max(1, Math.round(Number(p.config?.fps ?? workingConfig.fps) || 60));
       return {
         ok: true,
         issues: [],
@@ -690,8 +699,9 @@ async function handleDesktopCommand(cmd: string, args: AnyRecord): Promise<unkno
     // ---- 渲染 / 预览 / 导出 ----
     case 'preview_chart':
     case 'preview_play': {
-      const cfg = await applyConfigToKotlin(args.config ?? workingConfig);
-      const entry = await chartEntry(String(args.path ?? ''));
+      const p = commandParams(args);
+      const cfg = await applyConfigToKotlin(p.config ?? workingConfig);
+      const entry = await chartEntry(String(p.path ?? ''));
       await nativeCall('play.start', {
         chart: entry,
         preview: cmd === 'preview_chart',
@@ -702,8 +712,9 @@ async function handleDesktopCommand(cmd: string, args: AnyRecord): Promise<unkno
     case 'preview_tweakoffset':
       return null;
     case 'post_render': {
-      const cfg = await applyConfigToKotlin(args.config ?? workingConfig);
-      const entry = await chartEntry(String(args.path ?? ''));
+      const p = commandParams(args);
+      const cfg = await applyConfigToKotlin(p.config ?? workingConfig);
+      const entry = await chartEntry(String(p.path ?? ''));
       const { width, height, fps } = resolutionSize(cfg);
       await nativeCall('export.enqueue', { chart: entry, width, height, fps });
       return null;
@@ -1088,13 +1099,13 @@ async function handleDesktopCommand(cmd: string, args: AnyRecord): Promise<unkno
 // ───────────────────────── 插件 / Tauri API 兼容 ─────────────────────────
 
 const localListeners = new Map<number, { event: string; handlerId: number }>();
-const callbackMap = new Map<number, (arg: any) => void>();
 let nextLocalEventId = 1;
 
 function dispatchLocalEvent(event: string, payload: unknown): void {
+  dispatchTauriEvent(event, payload);
   for (const [eventId, info] of [...localListeners.entries()]) {
     if (info.event !== event) continue;
-    const cb = callbackMap.get(info.handlerId);
+    const cb = getCallback(info.handlerId);
     if (!cb) continue;
     try {
       cb({ event, id: eventId, payload });
@@ -1116,7 +1127,11 @@ async function handlePluginCommand(cmd: string, args: AnyRecord): Promise<unknow
     }
     case 'plugin:event|unlisten': {
       const eventId = Number(args.eventId ?? args.id ?? 0);
-      localListeners.delete(eventId);
+      const info = localListeners.get(eventId);
+      if (info) {
+        localListeners.delete(eventId);
+        unregisterCallback(info.handlerId);
+      }
       return null;
     }
     case 'plugin:event|emit':
@@ -1222,38 +1237,30 @@ export function installAndroidBridge(): void {
   if (installed) return;
   installed = true;
 
-  const internals = getTauriInternals();
-  if (!internals) {
-    console.error('[android-bridge] __TAURI_INTERNALS__ 不存在，兼容桥未安装');
-    return;
-  }
-
-  // 记录 Tauri 注册的回调（事件监听依赖 transformCallback）
-  const origTransform = internals.transformCallback?.bind(internals);
-  if (origTransform) {
-    internals.transformCallback = (callback: (arg: any) => void, once?: boolean) => {
-      const id = origTransform(callback, once);
-      if (typeof callback === 'function') callbackMap.set(Number(id), callback);
-      return id;
-    };
-  }
-
-  // 防止 _unlisten 调用未定义的插件内部对象
-  const w = window as unknown as AnyRecord;
-  if (!w.__TAURI_EVENT_PLUGIN_INTERNALS__) {
-    w.__TAURI_EVENT_PLUGIN_INTERNALS__ = {
-      unregisterListener: () => {},
-      registerListener: () => {},
-      listeners: {},
-    };
-  }
-
-  internals.invoke = async (cmd: string, args?: AnyRecord) => {
+  // Android 构建时 `@tauri-apps/api/core` 已被 Vite 重定向到 tauri-core.ts；
+  // 这里注册真正的命令分发。不要写 `window.__TAURI_INTERNALS__.invoke`：
+  // Tauri 注入的属性在 Android WebView 上是只读的，赋值会静默失效/抛错。
+  setTauriInvokeHandler(async (cmd: string, args?: AnyRecord) => {
+    const payload = (args ?? {}) as AnyRecord;
     if (typeof cmd === 'string' && cmd.startsWith('plugin:')) {
-      return await handlePluginCommand(cmd, (args ?? {}) as AnyRecord);
+      return await handlePluginCommand(cmd, payload);
     }
-    return await handleDesktopCommand(cmd, (args ?? {}) as AnyRecord);
-  };
+    return await handleDesktopCommand(cmd, payload);
+  });
+
+  // 兜底：若有代码仍直接调用原生 event 插件，避免访问未定义的内部对象。
+  const w = window as unknown as AnyRecord;
+  try {
+    if (!w.__TAURI_EVENT_PLUGIN_INTERNALS__) {
+      w.__TAURI_EVENT_PLUGIN_INTERNALS__ = {
+        unregisterListener: () => {},
+        registerListener: () => {},
+        listeners: {},
+      };
+    }
+  } catch {
+    /* ignore */
+  }
 }
 
 // 供调试或扩展使用的小工具

@@ -403,44 +403,23 @@ where
     MESSAGES_TX.with(move |messages_tx| *messages_tx.borrow_mut() = Some(tx));
 
     thread::spawn(move || {
-        use raw_window_handle::{AndroidDisplayHandle, AndroidNdkWindowHandle, RawDisplayHandle, RawWindowHandle};
-        use std::ffi::c_void;
-        use std::ptr::NonNull;
-
-        // skip all the messages until android will be able to actually open a window
-        let (window, screen_width, screen_height) = 'a: loop {
-            match rx.try_recv() {
-                Ok(Message::SurfaceChanged {
-                    window,
-                    width,
-                    height,
-                }) => {
-                    break 'a (window, width as f32, height as f32);
-                }
-                _ => {}
-            }
-        };
-
-        let raw_display = RawDisplayHandle::Android(AndroidDisplayHandle::new());
-        let raw_window = NonNull::new(window as *mut c_void)
-            .map(|p| RawWindowHandle::AndroidNdk(AndroidNdkWindowHandle::new(p)));
-        let mut context = GraphicsContext::new_wgpu(
-            Some(raw_display),
-            raw_window,
-            screen_width.max(1.0) as u32,
-            screen_height.max(1.0) as u32,
-        );
+        // Start with a headless 1×1 wgpu context instead of blocking until a
+        // Surface arrives. The main process only runs offline export (no
+        // SurfaceView at all); :play still attaches its ANativeWindow later
+        // through `SurfaceChanged` → `set_android_window`, which rebuilds the
+        // swapchain before the first frame is presented.
+        let mut context = GraphicsContext::new_wgpu(None, None, 1, 1);
 
         let mut display = AndroidDisplay {
-            screen_width,
-            screen_height,
+            screen_width: 1.0,
+            screen_height: 1.0,
             fullscreen: conf.fullscreen,
         };
         let event_handler = f.0(context.with_display(&mut display));
         let mut s = MainThreadState {
             context,
             display,
-            window,
+            window: std::ptr::null_mut(),
             event_handler,
             quit: false,
         };

@@ -101,6 +101,48 @@ function mdiWoff2Only(): Plugin {
   };
 }
 
+
+/**
+ * Android 构建：把 `@tauri-apps/api` 的 core/event/window 模块重定向到 `src/mobile/` 下的替身。
+ *
+ * Tauri 注入的 `window.__TAURI_INTERNALS__` 在 Android WebView 上是只读对象，
+ * 无法在运行时替换 `invoke` / `transformCallback`；`getCurrentWindow()` 依赖的
+ * `metadata.currentWindow` 在移动端也不存在。因此在 Vite 解析阶段直接替换模块，
+ * 让桌面同源界面通过兼容桥走 Kotlin 的 `DprBridge`。
+ */
+function androidTauriShim(enabled: boolean): Plugin {
+  const coreShim = resolve(root, 'src/mobile/tauri-core.ts');
+  const eventShim = resolve(root, 'src/mobile/tauri-event.ts');
+  const windowShim = resolve(root, 'src/mobile/tauri-window.ts');
+  const ownShims = new Set([coreShim, eventShim, windowShim]);
+  const norm = (p: string) => p.replace(/\\/g, '/');
+  const mapApi = (specifier: string): string | null => {
+    if (/^@tauri-apps\/api\/core(?:\.js)?$/.test(specifier)) return coreShim;
+    if (/^@tauri-apps\/api\/event(?:\.js)?$/.test(specifier)) return eventShim;
+    if (/^@tauri-apps\/api\/window(?:\.js)?$/.test(specifier)) return windowShim;
+    return null;
+  };
+  return {
+    name: 'dpr-android-tauri-shim',
+    enforce: 'pre',
+    resolveId(source, importer) {
+      if (!enabled) return null;
+      if (importer && ownShims.has(norm(importer))) return null;
+      const direct = mapApi(source);
+      if (direct) return direct;
+      if (importer) {
+        const imp = norm(importer);
+        if (imp.includes('/node_modules/@tauri-apps/api/')) {
+          if (source === './core.js' || source === './core') return coreShim;
+          if (source === './event.js' || source === './event') return eventShim;
+          if (source === './window.js' || source === './window') return windowShim;
+        }
+      }
+      return null;
+    },
+  };
+}
+
 // https://vitejs.dev/config/
 export default defineConfig(({ mode }) => {
   process.env = { ...process.env, ...loadEnv(mode, process.cwd()) };
@@ -115,6 +157,7 @@ export default defineConfig(({ mode }) => {
       // （`import * as components from 'vuetify/components'` 会把所有组件都打进去）。
       vuetify({ autoImport: true }),
       mdiWoff2Only(),
+      androidTauriShim(androidTarget),
       servePlayerAssets(),
       VueI18nPlugin({
         defaultSFCLang: 'yml',

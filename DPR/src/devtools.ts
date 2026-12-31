@@ -103,25 +103,32 @@ export function initDevtools() {
 
 /** 给 IPC 加计时。`@tauri-apps/api` 的 `invoke` 每次调用都现取 `__TAURI_INTERNALS__.invoke`，所以这层包装对所有命令都生效。 */
 function wrapInvoke() {
+  // Android：`__TAURI_INTERNALS__` 的属性是只读的，而且调用已被构建期 shim 接管，
+  // 这里直接跳过，避免严格模式下赋值抛 TypeError 把界面启动打断。
+  if (typeof __DPR_ANDROID__ !== 'undefined' && __DPR_ANDROID__) return;
   const internals = (window as unknown as { __TAURI_INTERNALS__?: Record<string, unknown> })
     .__TAURI_INTERNALS__;
   if (!internals || typeof internals.invoke !== 'function' || internals.__phiTimed) return;
   const original = (internals.invoke as (cmd: string, args?: unknown, opts?: unknown) => Promise<unknown>).bind(
     internals,
   );
-  internals.invoke = async (cmd: string, args?: unknown, opts?: unknown) => {
-    const start = performance.now();
-    try {
-      return await original(cmd, args, opts);
-    } finally {
-      const ms = performance.now() - start;
-      devStats.calls += 1;
-      devStats.totalMs += ms;
-      devStats.last = `${cmd} ${ms.toFixed(1)}ms`;
-      if (devInvokeLog.value) console.log(`[invoke] ${cmd} ${ms.toFixed(1)}ms`, args ?? '');
-    }
-  };
-  internals.__phiTimed = true;
+  try {
+    internals.invoke = async (cmd: string, args?: unknown, opts?: unknown) => {
+      const start = performance.now();
+      try {
+        return await original(cmd, args, opts);
+      } finally {
+        const ms = performance.now() - start;
+        devStats.calls += 1;
+        devStats.totalMs += ms;
+        devStats.last = `${cmd} ${ms.toFixed(1)}ms`;
+        if (devInvokeLog.value) console.log(`[invoke] ${cmd} ${ms.toFixed(1)}ms`, args ?? '');
+      }
+    };
+    internals.__phiTimed = true;
+  } catch {
+    /* 只读注入对象：放弃计时包装 */
+  }
 }
 
 /** 版本号由调用方给（`SettingsView` 已经跟后端要过一次），这里的其他字段都从 WebView 里拿 */
