@@ -285,18 +285,18 @@ pub fn is_dir_writable(dir: &Path) -> bool {
 }
 
 /// 查找随包资源（如 `config.toml`）：先在 exe 旁边找，再找 macOS `.app/Contents/Resources`
-/// 与 Linux 安装目录（`/usr/lib/DPRecorder`、`/usr/share/DPRecorder`）。
+/// 与 Linux 安装目录（`/usr/lib/DPRecorder-Next`、`/usr/share/DPRecorder-Next`）。
 pub fn bundled_resource(name: &str) -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     let dir = exe.parent()?;
     let mut candidates = vec![dir.join(name)];
     if let Some(parent) = dir.parent() {
         candidates.push(parent.join("Resources").join(name));
-        candidates.push(parent.join("lib").join("DPRecorder").join(name));
-        candidates.push(parent.join("share").join("DPRecorder").join(name));
+        candidates.push(parent.join("lib").join("DPRecorder-Next").join(name));
+        candidates.push(parent.join("share").join("DPRecorder-Next").join(name));
     }
-    candidates.push(PathBuf::from("/usr/lib/DPRecorder").join(name));
-    candidates.push(PathBuf::from("/usr/share/DPRecorder").join(name));
+    candidates.push(PathBuf::from("/usr/lib/DPRecorder-Next").join(name));
+    candidates.push(PathBuf::from("/usr/share/DPRecorder-Next").join(name));
     candidates.into_iter().find(|p| p.exists())
 }
 

@@ -30,7 +30,7 @@ enum NavItem {
 }
 
 /// 设置分组在导航栏里的顺序，与 `btn_settings` 的下标一一对应。
-/// 「谱面」按 DPRecorder 渲染页的面板拆回元素 / 界面 / 玩家 / 按键 / 判定线 /
+/// 「谱面」按 DPRecorder-Next 渲染页的面板拆回元素 / 界面 / 玩家 / 按键 / 判定线 /
 /// 噪域 / 谱面修改 / 更多 8 栏，条目内容与顺序都照搬那边；判定机制单独一页。
 const SETTINGS_TABS: [SettingListType; 10] = [
     SettingListType::General,
@@ -126,7 +126,7 @@ impl HomePage {
             tl!("general-settings")
         );
         sep!();
-        // 谱面面板的 8 栏与判定机制页，顺序与 DPRecorder 渲染页一致。
+        // 谱面面板的 8 栏与判定机制页，顺序与 DPRecorder-Next 渲染页一致。
         for (index, ty) in SETTINGS_TABS.into_iter().enumerate().skip(1) {
             item!(self.btn_settings[index], NavItem::Settings(ty), tl!(ty.label()));
         }
@@ -136,13 +136,13 @@ impl HomePage {
         // 栏底：程序图标 + 名字与版本号，整块在导航列里居中。
         let by = ui.top - 0.13;
         let ver = format!("v{}", env!("CARGO_PKG_VERSION"));
-        let name_w = ui.text("DPSimulator").size(0.32).measure().w;
+        let name_w = ui.text("DPRecorder-Next").size(0.32).measure().w;
         let ver_w = ui.text(ver.as_str()).size(0.24).measure().w;
         let group = 0.064 + 0.018 + name_w.max(ver_w);
         let x0 = x + ((w - group) * 0.5).max(0.);
         let icon = Rect::new(x0, by + 0.011, 0.064, 0.064);
         ui.fill_rect(icon, (*self.icon, icon, ScaleType::Fit, c));
-        ui.text("DPSimulator")
+        ui.text("DPRecorder-Next")
             .pos(x0 + 0.082, by + 0.024)
             .anchor(0., 0.5)
             .no_baseline()

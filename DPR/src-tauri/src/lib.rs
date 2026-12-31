@@ -75,7 +75,7 @@ use tokio::{
 };
 use tracing::{error, info, warn};
 
-/// 控制台行宏来自 `dps`（与 DPSimulator 共用同一份实现），导出到 crate 根，
+/// 控制台行宏来自 `dps`（与 DPRecorder-Next 共用同一份实现），导出到 crate 根，
 /// 让各处 `crate::console!(...)` 的写法照旧能用。
 pub use dps::console;
 
@@ -498,14 +498,14 @@ pub fn run() -> Result<()> {
         let config_dir = CONFIG_DIR.get().map(|dir| dir.display().to_string()).unwrap_or_default();
         let output = common::default_output_dir().map(|dir| dir.display().to_string()).unwrap_or_default();
         let logs = common::logs_dir().map(|dir| dir.display().to_string()).unwrap_or_default();
-        log::startup_banner("DPRecorder", &[("配置", &config_dir), ("输出", &output), ("日志", &logs)]);
+        log::startup_banner("DPRecorder-Next", &[("配置", &config_dir), ("输出", &output), ("日志", &logs)]);
     }
 
     if std::env::args().len() > 1 {
         match std::env::args().nth(1).as_deref().unwrap_or_default() {
             "help" | "--help" | "-help" | "/help" | "-h" | "?" | "--?" | "-?" | "/?" => {
-                println!("用法: DPRecorder --render --input <谱面文件> [选项]");
-                println!("      DPRecorder --preview --input <谱面文件> [选项]");
+                println!("用法: DPRecorder-Next --render --input <谱面文件> [选项]");
+                println!("      DPRecorder-Next --preview --input <谱面文件> [选项]");
                 println!("选项:");
                 println!("  --input   -i    <文件/路径>   谱面文件");
                 println!("  --output  -o    <文件/路径>   输出文件");
@@ -526,7 +526,7 @@ pub fn run() -> Result<()> {
                 exit_program(0);
             }
             "version" | "--version" | "-V" | "-v" => {
-                println!("DPRecorder {}", env!("CARGO_PKG_VERSION"));
+                println!("DPRecorder-Next {}", env!("CARGO_PKG_VERSION"));
                 exit_program(0);
             }
             "render" => {
@@ -574,7 +574,7 @@ pub fn run() -> Result<()> {
             // 批量 / 监视：目录里每张谱面各起一个 `--render` 子进程，`--output` 等参数原样透传。
             "--batch" | "batch" => {
                 let Some(dir) = std::env::args().nth(2) else {
-                    crate::console!(error, "用法: DPRecorder --batch <谱面目录> [--output <目录>]");
+                    crate::console!(error, "用法: DPRecorder-Next --batch <谱面目录> [--output <目录>]");
                     exit_program(2);
                     unreachable!("exit_program 不返回")
                 };
@@ -583,7 +583,7 @@ pub fn run() -> Result<()> {
             }
             "--watch" | "watch" => {
                 let Some(dir) = std::env::args().nth(2) else {
-                    crate::console!(error, "用法: DPRecorder --watch <谱面目录> [--output <目录>]");
+                    crate::console!(error, "用法: DPRecorder-Next --watch <谱面目录> [--output <目录>]");
                     exit_program(2);
                     unreachable!("exit_program 不返回")
                 };

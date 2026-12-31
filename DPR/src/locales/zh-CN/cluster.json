@@ -1,6 +1,6 @@
 {
   "cl-title": "集群渲染",
-  "cl-subtitle": "主节点把谱面任务分发给局域网内多台 DPRecorder（桌面端 / 安卓），各自用本机引擎渲染后回传成片",
+  "cl-subtitle": "主节点把谱面任务分发给局域网内多台 DPRecorder-Next（桌面端 / 安卓），各自用本机引擎渲染后回传成片",
   "cl-master-on": "主节点运行中",
   "cl-master-off": "主节点未启动",
   "cl-worker-on": "工作节点运行中",

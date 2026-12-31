@@ -197,7 +197,7 @@ pub(crate) fn export_feedback_bundle() -> Result<FeedbackBundle, InvokeError> {
 
         put(
             "说明.txt",
-            "这份包里是 DPRecorder 的运行现场：\n\
+            "这份包里是 DPRecorder-Next 的运行现场：\n\
              · 报告（日期_时间_内容.txt）：最近一份失败 / 环境诊断报告，含系统、CPU、内存、显卡、ffmpeg、WebView2\n\
              · 日志（*.log）：最近一次运行的日志\n\
              · config.toml：界面配置\n\

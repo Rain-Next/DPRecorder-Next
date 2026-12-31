@@ -1119,7 +1119,7 @@ export interface TextNoiseEffect {
  * 噪域材质：噪域方块里那层噪声长什么样。
  *
  * 引擎把这些当**整张谱面共用的渲染配置**（不是每个方块各带一份），所以一份草稿只有一套。
- * 导出时写进谱面包根上的 `config.toml`：DPRecorder 渲染这张谱面时会把它合并进渲染配置，
+ * 导出时写进谱面包根上的 `config.toml`：DPRecorder-Next 渲染这张谱面时会把它合并进渲染配置，
  * 编辑器预览也读同一份（塞进内存文件表交给 wasm 引擎）。键名与 `RenderConfig` 一致，
  * 前后端（`drafts.rs`）用同一套名字，省掉一层映射。
  */

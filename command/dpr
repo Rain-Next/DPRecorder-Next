@@ -1,7 +1,7 @@
 #!/system/bin/sh
-# DPRecorder Android CLI（无需 root / Magisk；依赖 `am broadcast`，需 adb shell / root 权限运行）
+# DPRecorder-Next Android CLI（无需 root / Magisk；依赖 `am broadcast`，需 adb shell / root 权限运行）
 #
-# 对齐桌面端 DPRecorder 的命令行渲染入口，但复用已安装应用的导出队列：
+# 对齐桌面端 DPRecorder-Next 的命令行渲染入口，但复用已安装应用的导出队列：
 #   dpr --render --input <谱面> [选项]
 #   dpr --batch <目录> [选项]
 #   dpr --watch <目录> [选项]
@@ -10,17 +10,17 @@
 # 退出码：0 成功，1 失败，2 参数错误，3 因 --skip-existing 跳过。
 # 日志走 stderr；--json 时把应用回写的结果 JSON 原样打到 stdout。
 
-PKG=com.daogemm.dpr
-ACT=com.daogemm.dpr/.MainActivity
-ACTION=com.daogemm.dpr.CLI_RENDER
-ACTION_PING=com.daogemm.dpr.CLI_PING
-OUT_ROOT=/sdcard/DPRecorder/out
-CLI_DIR=$OUT_ROOT/.dpr-cli
+PKG=app.DPRecorder.Next
+ACT=app.DPRecorder.Next/.MainActivity
+ACTION=app.DPRecorder.Next.CLI_RENDER
+ACTION_PING=app.DPRecorder.Next.CLI_PING
+OUT_ROOT=/sdcard/Android/data/app.DPRecorder.Next/files
+CLI_DIR=$OUT_ROOT/token
 TOKEN_FILE=$CLI_DIR/token
 STATUS_FILE=$CLI_DIR/status.json
 
 # 临时文件目录：adb shell / root 用 /data/local/tmp；Termux 等普通 app 用户不能写
-# /data/local/tmp，退回 $TMPDIR；都没有就用公共目录下的 .dpr-cli。
+# /data/local/tmp，退回 $TMPDIR；都没有就用应用专属目录下的 token/。
 if [ -w /data/local/tmp ]; then
   TMP_BASE=/data/local/tmp
 elif [ -n "${TMPDIR:-}" ] && [ -w "$TMPDIR" ]; then
@@ -67,7 +67,7 @@ usage() {
       dpr --watch <目录> [选项]
 选项:
   --input   -i   <路径>      谱面 zip / 目录 / 单文件
-  --output  -o   <路径>      输出文件或目录（默认 /sdcard/DPRecorder/out）
+  --output  -o   <路径>      输出文件或目录（默认 /sdcard/Android/data/app.DPRecorder.Next/files/video）
   --config  -c   <文件|JSON> 引擎配置覆盖（桌面端同款 JSON）
   --preset       <名字>      应用内保存的渲染预设（可被 --config 叠加）
   --resolution   <WxH>       导出分辨率（默认取应用设置 1920x1080）
@@ -130,7 +130,7 @@ ensure_app() {
     done
   fi
   if [ ! -s "$TOKEN_FILE" ]; then
-    log "错误：无法连接 DPRecorder（没有生成 CLI token）。本脚本需要 adb shell / root 权限发送广播；普通 Termux 用户无此权限。"
+    log "错误：无法连接 DPRecorder-Next（没有生成 CLI token）。本脚本需要 adb shell / root 权限发送广播；普通 Termux 用户无此权限。"
     [ -n "$PING_ERR" ] && log "  am broadcast: $PING_ERR"
     [ -n "${START_ERR:-}" ] && log "  am start: $START_ERR"
     log "  请先打开应用并授予「所有文件访问权限」，再确认使用 adb shell / root 执行。"
@@ -240,7 +240,7 @@ render_one() {
       final_target=$LAST_TARGET_FPS
       [ -n "$final_target" ] || final_target=0
       emit_status "[rendering|$final_chart|100%|$avg_fps|$final_target]"
-      log "完成：${chart:-$input} -> ${output:-$OUT_ROOT}"
+      log "完成：${chart:-$input} -> ${output:-$OUT_ROOT/video}"
       return 0
       ;;
     skipped)
@@ -273,7 +273,7 @@ while [ $# -gt 0 ]; do
       shift
       ;;
     --help|-h|help|-help|/help|\?) usage; exit 0 ;;
-    --version|-V|-v|version) echo "DPRecorder CLI (Android) 1.1.0"; exit 0 ;;
+    --version|-V|-v|version) echo "DPRecorder-Next CLI (Android) 1.1.0"; exit 0 ;;
     --input|-i)
       [ $# -ge 2 ] || { log "错误：--input 需要路径参数"; exit 2; }
       TARGET=$2

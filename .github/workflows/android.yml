@@ -155,7 +155,7 @@ jobs:
       - name: 上传 APK
         uses: actions/upload-artifact@v4
         with:
-          name: DPRecorder-${{ github.run_number }}-triple-abi
+          name: DPRecorder-Next-${{ github.run_number }}-triple-abi
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           compression-level: 0
@@ -166,13 +166,13 @@ jobs:
       - name: 上传通用 CLI
         uses: actions/upload-artifact@v4
         with:
-          name: DPRecorder-cli-${{ github.run_number }}
-          path: command/dist/DPRecorder-cli.zip
+          name: DPRecorder-Next-cli-${{ github.run_number }}
+          path: command/dist/DPRecorder-Next-cli.zip
           if-no-files-found: error
 
       - name: 上传 Magisk CLI 模块
         uses: actions/upload-artifact@v4
         with:
-          name: DPRecorder-cli-magisk-${{ github.run_number }}
-          path: command/dist/DPRecorder-cli-magisk.zip
+          name: DPRecorder-Next-cli-magisk-${{ github.run_number }}
+          path: command/dist/DPRecorder-Next-cli-magisk.zip
           if-no-files-found: error

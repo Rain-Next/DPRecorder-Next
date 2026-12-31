@@ -99,6 +99,6 @@ jobs:
       - name: 上传产物
         uses: actions/upload-artifact@v4
         with:
-          name: DPRecorder-macos-arm64${{ inputs.profile == 'debug' && '-debug' || '' }}
+          name: DPRecorder-Next-macos-arm64${{ inputs.profile == 'debug' && '-debug' || '' }}
           path: dist-out/*
           if-no-files-found: error

@@ -4,7 +4,7 @@
     <!-- 引擎的网络功能（检查更新、在线谱面）全部走 reqwest；DNS/HTTP 需要这条。 -->
     <uses-permission android:name="android.permission.INTERNET" />
 
-    <!-- 全部工具产物统一写到 /sdcard/DPRecorder/out。targetSdk 28 下走 legacy 外部存储，
+    <!-- 全部工具产物统一写到 /sdcard/Android/data/app.DPRecorder.Next/files。targetSdk 28 下走 legacy 外部存储，
          Android 11+ 的「允许访问所有文件」弹窗对应的就是这条运行时权限；统一由 StorageGate 申请。 -->
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
@@ -132,8 +132,8 @@
             android:name=".engine.CliReceiver"
             android:exported="true">
             <intent-filter>
-                <action android:name="com.daogemm.dpr.CLI_RENDER" />
-                <action android:name="com.daogemm.dpr.CLI_PING" />
+                <action android:name="app.DPRecorder.Next.CLI_RENDER" />
+                <action android:name="app.DPRecorder.Next.CLI_PING" />
             </intent-filter>
         </receiver>
 

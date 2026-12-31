@@ -1,8 +1,8 @@
-# DPRecorder —— Android 移植说明
+# DPRecorder-Next —— Android 移植说明
 
 ## 1. 架构：引擎归引擎，界面归界面
 
-桌面版 DPRecorder 分两半，其中只有引擎那一半能上安卓：
+桌面版 DPRecorder-Next 分两半，其中只有引擎那一半能上安卓：
 
 | 部分 | 内容 | 处理方式 |
 | --- | --- | --- |
@@ -83,7 +83,7 @@ android/app/src/main/java/com/daogemm/dpr/
     AppendantStore.kt    资源包（皮肤 / 描边 / 噪域等）识别与管理
     CliBridge.kt         CLI 广播接收与 token 鉴权（CliReceiver 在此）
     RamTempStore.kt      RAM 临时文件（装不下回退 cacheDir）
-  storage/DprStorage.kt  统一输出目录 /sdcard/DPRecorder/out、权限门面 StorageGate、媒体库扫描
+  storage/DprStorage.kt  统一输出目录 /sdcard/Android/data/app.DPRecorder.Next/files（token / video / chart）、权限门面 StorageGate、媒体库扫描
   chart/                 谱面扫描 / 导入 / 严格校验（ChartRepository、IncomingFile、ChartConfig）
   settings/GameSettings.kt  设置（转 Config JSON）
   editor/                编辑器导入 / 导出 / 草稿 / 媒体导入
@@ -122,7 +122,7 @@ src/main/assets/assets/font.ttf →  APK: assets/assets/font.ttf ❌ 多套一�
 `setDataPath / setTempDir / setDpi`，Rust 侧把它们记进 `dps::core::appendant::DATA_ROOT`，
 `appendant/`、`data/`、`respack/` 全部挂到 `getExternalFilesDir()` 下。
 
-**工具产物与成片**统一写到 `/sdcard/DPRecorder/out`（`storage/DprStorage.kt` 的 `DprPaths` +
+**工具产物与成片**统一写到 `/sdcard/Android/data/app.DPRecorder.Next/files`（`storage/DprStorage.kt` 的 `DprPaths` +
 `StorageGate` 创建目录、申请权限、写完后 `DprPaths.scan` 扫进媒体库）。转谱 / 分数计算器 /
 噪域播放器 / 谱面修改 / Riztime 合并 / 编辑器导出 / 渲染视频都走这里，不要再写回
 `getExternalFilesDir()/dpe/...`。
@@ -238,8 +238,8 @@ cd android && ./gradlew assembleRelease
 - Windows：`android/build-native.ps1`（同样默认三 ABI）。
 - `android/build-apk.sh [debug|release]`：自动处理 JDK 21 与 `local.properties`，再跑 `gradlew`。
 - CI：推 `main` 自动触发 `.github/workflows/android.yml`（三 ABI 全编，产物 artifact
-  `DPRecorder-<run_number>-triple-abi`）；推 `v*` 标签走 `release.yml` 发布
-  `DPRecorder-<TAG>-android-triple-abi.apk`。
+  `DPRecorder-Next-<run_number>-triple-abi`）；推 `v*` 标签走 `release.yml` 发布
+  `DPRecorder-Next-<TAG>-android-triple-abi.apk`。
 
 首次构建前要给 git 依赖做地址重写（否则 404）：
 
@@ -406,5 +406,5 @@ debug 构建下必然掉帧，这是主要矛盾。
    背景视频一般 720p 以下够用；要更快得改用 `SurfaceTexture` + `samplerExternalOES`，
    那是另一套渲染管线（引擎现在是三张 Y/U/V 纹理）。
 4. **导入支持 zip 与单文件**（`.pez` / `.zip` / `.mcz` / `.pezp` / 分享 / 「用 DPR 打开」），
-   目录形式的谱面需要 adb 推进 `Android/data/com.daogemm.dpr/files/charts/`。
+   目录形式的谱面需要 adb 推进 `Android/data/app.DPRecorder.Next/files/charts/`。
 5. **没有做谱面成绩持久化**，结算数据只在内存里。

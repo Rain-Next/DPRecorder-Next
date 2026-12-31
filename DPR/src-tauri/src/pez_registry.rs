@@ -3,7 +3,7 @@
 use super::*;
 
 /// `.pez` 默认打开方式在注册表里的 ProgID。
-pub(crate) const PEZ_PROG_ID: &str = "DPRecorder.pez";
+pub(crate) const PEZ_PROG_ID: &str = "DPRecorder-Next.pez";
 
 /// `.pez` 曲绘图标处理器的 CLSID，必须与 `DPR/pez-icon` 里的
 /// `CLSID_PEZ_ICON` 一致。
@@ -12,13 +12,13 @@ pub(crate) const PEZ_ICON_CLSID: &str = "{8b2f0c4e-5a6d-4b7e-9c31-2f7d5a8e6b40}"
 /// 曲绘图标处理器的 DLL 文件名，随安装包放在 exe 旁边。
 pub(crate) const PEZ_ICON_DLL: &str = "pez_icon.dll";
 
-/// 曲绘图标处理器副本在用户目录里的存放处（`%LOCALAPPDATA%\DPRecorder`）。
+/// 曲绘图标处理器副本在用户目录里的存放处（`%LOCALAPPDATA%\DPRecorder-Next`）。
 pub(crate) fn pez_icon_cache_dir() -> Option<PathBuf> {
     if let Some(dir) = std::env::var_os("LOCALAPPDATA") {
-        return Some(PathBuf::from(dir).join("DPRecorder"));
+        return Some(PathBuf::from(dir).join("DPRecorder-Next"));
     }
     std::env::var_os("USERPROFILE")
-        .map(|home| PathBuf::from(home).join("AppData").join("Local").join("DPRecorder"))
+        .map(|home| PathBuf::from(home).join("AppData").join("Local").join("DPRecorder-Next"))
 }
 
 /// FNV-1a 64 位：只用来给 DLL 副本起一个跟内容绑定的名字。
@@ -153,7 +153,7 @@ pub(crate) fn reg_query_value(key: &str, name: &str) -> Option<String> {
     }
     let text = String::from_utf8_lossy(&output.stdout);
     for line in text.lines() {
-        // 形如 `    (Default)    REG_SZ    D:\xxx\DPRecorder.exe,0`
+        // 形如 `    (Default)    REG_SZ    D:\xxx\DPRecorder-Next.exe,0`
         let Some(index) = line.find("REG_SZ") else {
             continue;
         };
@@ -165,7 +165,7 @@ pub(crate) fn reg_query_value(key: &str, name: &str) -> Option<String> {
 /// 需要挂曲绘图标处理器的 ProgID：自己的一个，加上「实际生效且指向本程序」的那一个。
 ///
 /// `.pez` 的默认打开方式可能停在旧安装写下的 ProgID 上（`UserChoice` 锁死之后改不动），
-/// 只要那个 ProgID 确实指向 DPRecorder.exe，就也给它的 `shellex` 挂一份。
+/// 只要那个 ProgID 确实指向 DPRecorder-Next.exe，就也给它的 `shellex` 挂一份。
 pub(crate) fn pez_icon_progs() -> Vec<String> {
     let mut progs = vec![PEZ_PROG_ID.to_string()];
     if let Some(effective) = reg_query_value(
@@ -268,7 +268,7 @@ pub(crate) fn reg_has_value(key: &str, name: &str) -> bool {
 
 /// 把 `.pez` 的默认打开方式指到当前程序。
 ///
-/// 只写 `HKCU`（不需要管理员权限）：注册 `DPRecorder.pez` 这个 ProgID，把它的图标与
+/// 只写 `HKCU`（不需要管理员权限）：注册 `DPRecorder-Next.pez` 这个 ProgID，把它的图标与
 /// `shell\open\command` 指到当前 exe，再把 `.pez` 的 `OpenWithProgids` 补上。
 ///
 /// Windows 10 起「用户选择」（`Explorer\FileExts\.pez\UserChoice`）优先于
@@ -293,7 +293,7 @@ pub(crate) fn set_pez_default() -> Result<String, InvokeError> {
             &format!("\"{exe}\" \"%1\""),
         )?;
         // 「打开方式」与系统默认应用页里显示的是 `Applications\<exe>` 这一份注册，
-        // 名字取 exe 文件名（DPRecorder）；只写 ProgID 的话列表里会显示成类型名
+        // 名字取 exe 文件名（DPRecorder-Next）；只写 ProgID 的话列表里会显示成类型名
         // 「RPE Chart Bundle」，图标也要单独指一次。
         let exe_name = std::path::Path::new(&exe)
             .file_name()
@@ -302,7 +302,7 @@ pub(crate) fn set_pez_default() -> Result<String, InvokeError> {
         let app_name = std::path::Path::new(&exe)
             .file_stem()
             .map(|stem| stem.to_string_lossy().into_owned())
-            .unwrap_or_else(|| "DPRecorder".to_string());
+            .unwrap_or_else(|| "DPRecorder-Next".to_string());
         let app = format!(r"HKCU\Software\Classes\Applications\{exe_name}");
         reg_set_string(&format!(r"{app}\FriendlyAppName"), "", &app_name)?;
         reg_set_string(&format!(r"{app}\DefaultIcon"), "", &format!("\"{exe}\",0"))?;

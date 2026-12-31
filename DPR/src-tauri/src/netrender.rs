@@ -12,7 +12,7 @@
 //!   `POST /api/localsend/v2/register`、`POST /api/localsend/v2/prepare-upload`、
 //!   `POST /api/localsend/v2/upload`、`POST /api/localsend/v2/cancel`、`GET /api/localsend/v2/info`；
 //! - UDP 组播 224.0.0.167:53317 监听 LocalSend 的 announce 并回 register，让对方发现本机；
-//! - 收到的谱面文件交给 `DPRecorder --render` 子进程渲染（与 CLI 同一条链路），
+//! - 收到的谱面文件交给 `DPRecorder-Next --render` 子进程渲染（与 CLI 同一条链路），
 //!   渲染完成后用 reqwest（接受自签名证书）按 LocalSend 协议回传给发送设备的服务端。
 
 use crate::render::RenderConfig;
@@ -55,7 +55,7 @@ const MAX_ACTIVE_TASKS: usize = 8;
 /// 单个渲染子进程的最长运行时间（秒），超时强制结束。
 const RENDER_TIMEOUT_SECS: u64 = 10 * 60;
 
-/// 同一时刻只跑一个渲染子进程（DPRecorder 的渲染引擎独占 GL 上下文 / 音频设备）。
+/// 同一时刻只跑一个渲染子进程（DPRecorder-Next 的渲染引擎独占 GL 上下文 / 音频设备）。
 static RENDER_LOCK: Mutex<()> = Mutex::new(());
 
 fn lock_inner(inner: &Arc<Mutex<Inner>>) -> MutexGuard<'_, Inner> {
@@ -115,7 +115,7 @@ impl Default for NetRenderConfig {
             .or_else(|_| std::env::var("HOSTNAME"))
             .unwrap_or_else(|_| "PC".into());
         Self {
-            alias: format!("DPRecorder@{host}"),
+            alias: format!("DPRecorder-Next@{host}"),
             port: DEFAULT_PORT,
             auto_render: false,
             auto_send_back: true,
@@ -275,7 +275,7 @@ fn device_info(inner: &Arc<Mutex<Inner>>) -> Value {
     json!({
         "alias": i.config.alias,
         "version": "2.1",
-        "deviceModel": "DPRecorder",
+        "deviceModel": "DPRecorder-Next",
         "deviceType": "desktop",
         "fingerprint": i.fingerprint,
         "port": i.config.port,
@@ -303,7 +303,7 @@ fn view_of(inner: &Arc<Mutex<Inner>>) -> NetRenderView {
         resolved_output_dir: resolve_output_dir(&config).to_string_lossy().to_string(),
         config,
         fingerprint,
-        device_model: "DPRecorder".into(),
+        device_model: "DPRecorder-Next".into(),
         tasks,
         error,
     }
@@ -1417,7 +1417,7 @@ fn spawn_send_back(inner: Arc<Mutex<Inner>>, app: AppHandle, task_id: String) {
             let info = json!({
                 "alias": i.config.alias,
                 "version": "2.1",
-                "deviceModel": "DPRecorder",
+                "deviceModel": "DPRecorder-Next",
                 "deviceType": "desktop",
                 "fingerprint": i.fingerprint,
                 "port": i.config.port,

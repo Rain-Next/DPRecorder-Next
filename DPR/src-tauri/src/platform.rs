@@ -16,25 +16,25 @@ pub(crate) fn resolve_asset_dir(exe_dir: &Path) -> PathBuf {
             return candidate;
         }
     }
-    // macOS .app：Contents/MacOS/DPRecorder，资源在 Contents/Resources/assets
+    // macOS .app：Contents/MacOS/DPRecorder-Next，资源在 Contents/Resources/assets
     if let Some(parent) = exe_dir.parent() {
         let mac = parent.join("Resources").join("assets");
         if mac.is_dir() {
             return mac;
         }
-        // Linux deb / AppImage：/usr/bin/DPRecorder，资源在 /usr/lib/DPRecorder/assets
-        let lib = parent.join("lib").join("DPRecorder").join("assets");
+        // Linux deb / AppImage：/usr/bin/DPRecorder-Next，资源在 /usr/lib/DPRecorder-Next/assets
+        let lib = parent.join("lib").join("DPRecorder-Next").join("assets");
         if lib.is_dir() {
             return lib;
         }
-        let share = parent.join("share").join("DPRecorder").join("assets");
+        let share = parent.join("share").join("DPRecorder-Next").join("assets");
         if share.is_dir() {
             return share;
         }
     }
     for fixed in [
-        Path::new("/usr/lib/DPRecorder/assets"),
-        Path::new("/usr/share/DPRecorder/assets"),
+        Path::new("/usr/lib/DPRecorder-Next/assets"),
+        Path::new("/usr/share/DPRecorder-Next/assets"),
     ] {
         if fixed.is_dir() {
             return fixed.to_path_buf();
@@ -45,11 +45,11 @@ pub(crate) fn resolve_asset_dir(exe_dir: &Path) -> PathBuf {
 
 pub fn build_conf(headless: bool) -> macroquad::window::Conf {
     // 分屏游玩的两个进程要各自按标题找到自己的窗口（见 `split::place_window`），
-    // 所以标题带角色后缀；不分屏时仍是 `DPRecorder`。
+    // 所以标题带角色后缀；不分屏时仍是 `DPRecorder-Next`。
     let window_title = match std::env::var("DPR_SPLIT_ROLE").as_deref() {
         Ok("secondary") => split::window_title(true),
         Ok("main") => split::window_title(false),
-        _ => "DPRecorder",
+        _ => "DPRecorder-Next",
     };
     macroquad::window::Conf {
         window_title: window_title.to_string(),
@@ -131,7 +131,7 @@ pub(crate) fn hide_cmd() {
 }
 
 /// Tauri 在**建窗口前**会把 WebView2 的用户数据目录强制设成 `app_local_data_dir()`
-/// （Windows 上就是 `%LOCALAPPDATA%\com.daogemm.dpr`），并且**无条件 `create_dir_all` 它**
+/// （Windows 上就是 `%LOCALAPPDATA%\app.DPRecorder.Next`），并且**无条件 `create_dir_all` 它**
 /// （`tauri-2.12.2/src/manager/webview.rs:562-577`）——那个目录建不出来就 `?` 直接 panic：
 /// `Failed to setup app: 拒绝访问。 (os error 5)`。
 ///
@@ -152,7 +152,7 @@ pub(crate) fn ensure_webview_data_dir(exe_dir: &Path) {
     }
     // 退路：标准目录。它也建不出来的话 Tauri 那一步会 panic，所以这里先试一次并说明原因。
     if let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
-        let standard = local.join("com.daogemm.dpr");
+        let standard = local.join("app.DPRecorder.Next");
         match std::fs::create_dir_all(&standard) {
             Ok(()) => crate::console!(
                 warn,
@@ -257,7 +257,7 @@ pub(crate) fn set_taskbar_app_id() {
         fn SetCurrentProcessExplicitAppUserModelID(app_id: *const u16) -> i32;
     }
 
-    let app_id: Vec<u16> = "DaogeMM.DPRecorder\0".encode_utf16().collect();
+    let app_id: Vec<u16> = "DaogeMM.DPRecorder-Next\0".encode_utf16().collect();
     // SAFETY: 传进去的是一段以 0 结尾的 UTF-16 缓冲，调用期间一直有效；
     // 返回值只是 HRESULT，失败（比如系统太老）也不影响程序继续跑。
     unsafe {

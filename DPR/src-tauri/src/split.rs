@@ -33,12 +33,12 @@ impl Role {
     }
 }
 
-/// 窗口标题：两个进程都叫 `DPRecorder` 的话，按标题找窗口会找错，所以分屏时带角色后缀。
+/// 窗口标题：两个进程都叫 `DPRecorder-Next` 的话，按标题找窗口会找错，所以分屏时带角色后缀。
 pub fn window_title(secondary: bool) -> &'static str {
     if secondary {
-        "DPRecorder 副谱面"
+        "DPRecorder-Next 副谱面"
     } else {
-        "DPRecorder 主谱面"
+        "DPRecorder-Next 主谱面"
     }
 }
 

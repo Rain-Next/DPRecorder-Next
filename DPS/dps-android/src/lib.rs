@@ -5,7 +5,7 @@
 //! - `Java_quad_1native_QuadNative_*` —— miniquad 渲染后端自己的约定（类名 / 包名写死），
 //!   提供窗口、触摸、生命周期、资源目录。**一个都不能少**，否则 Java 侧 `native` 声明
 //!   会在调用时抛 `UnsatisfiedLinkError`。
-//! - `Java_com_daogemm_dpr_engine_NativeEngine_*` —— 本移植新增的引擎控制面，
+//! - `Java_app_DPRecorder_Next_engine_NativeEngine_*` —— 本移植新增的引擎控制面，
 //!   Compose 界面通过它装载谱面、暂停、跳转、调音量。
 //!
 //! 两者共用同一条渲染线程：控制面只往命令队列里塞指令，真正的动作在 `engine::run()`
@@ -132,7 +132,7 @@ pub extern "C" fn Java_quad_1native_QuadNative_antiAddictionCallback(_: *mut c_v
 /// 所以界面层在 `System.loadLibrary` 之后、任何其他 native 调用之前先调这里，把默认的
 /// panic 打印改道到 logcat（tag `DPS`）。
 #[no_mangle]
-pub extern "C" fn Java_com_daogemm_dpr_engine_NativeEngine_installPanicHook(_: JNIEnv, _: jclass) {
+pub extern "C" fn Java_app_DPRecorder_Next_engine_NativeEngine_installPanicHook(_: JNIEnv, _: jclass) {
     std::panic::set_hook(Box::new(|info| {
         // `{info}` 只给 Debug 形态（payload 是 `Any { .. }`，看不到话）；真正有用的
         // 是人话消息，得自己从 payload 里 downcast 出来。
@@ -232,7 +232,7 @@ pub(crate) fn log_error(text: &str) {
 // ─────────────────────────── 引擎控制面 ───────────────────────────
 
 #[no_mangle]
-pub unsafe extern "C" fn Java_com_daogemm_dpr_engine_NativeEngine_loadChart(
+pub unsafe extern "C" fn Java_app_DPRecorder_Next_engine_NativeEngine_loadChart(
     env: JNIEnv,
     _: jclass,
     path: jstring,
@@ -268,55 +268,55 @@ pub unsafe extern "C" fn Java_com_daogemm_dpr_engine_NativeEngine_loadChart(
 }
 
 #[no_mangle]
-pub extern "C" fn Java_com_daogemm_dpr_engine_NativeEngine_unload(_: JNIEnv, _: jclass) {
+pub extern "C" fn Java_app_DPRecorder_Next_engine_NativeEngine_unload(_: JNIEnv, _: jclass) {
     engine::post(engine::Cmd::Unload);
 }
 
 #[no_mangle]
-pub extern "C" fn Java_com_daogemm_dpr_engine_NativeEngine_seek(_: JNIEnv, _: jclass, t: jfloat) {
+pub extern "C" fn Java_app_DPRecorder_Next_engine_NativeEngine_seek(_: JNIEnv, _: jclass, t: jfloat) {
     engine::post(engine::Cmd::Seek(t as f64));
 }
 
 #[no_mangle]
-pub extern "C" fn Java_com_daogemm_dpr_engine_NativeEngine_pause(_: JNIEnv, _: jclass) {
+pub extern "C" fn Java_app_DPRecorder_Next_engine_NativeEngine_pause(_: JNIEnv, _: jclass) {
     engine::post(engine::Cmd::Pause);
 }
 
 #[no_mangle]
-pub extern "C" fn Java_com_daogemm_dpr_engine_NativeEngine_resume(_: JNIEnv, _: jclass) {
+pub extern "C" fn Java_app_DPRecorder_Next_engine_NativeEngine_resume(_: JNIEnv, _: jclass) {
     engine::post(engine::Cmd::Resume);
 }
 
 /// 加载页退场期间的静默冻结：停时间轴与音乐，不弹暂停界面。
 #[no_mangle]
-pub extern "C" fn Java_com_daogemm_dpr_engine_NativeEngine_setHold(_: JNIEnv, _: jclass, hold: jboolean) {
+pub extern "C" fn Java_app_DPRecorder_Next_engine_NativeEngine_setHold(_: JNIEnv, _: jclass, hold: jboolean) {
     engine::post(engine::Cmd::Hold(hold != 0));
 }
 
 #[no_mangle]
-pub extern "C" fn Java_com_daogemm_dpr_engine_NativeEngine_restart(_: JNIEnv, _: jclass) {
+pub extern "C" fn Java_app_DPRecorder_Next_engine_NativeEngine_restart(_: JNIEnv, _: jclass) {
     engine::post(engine::Cmd::Restart);
 }
 
 #[no_mangle]
-pub extern "C" fn Java_com_daogemm_dpr_engine_NativeEngine_setVolume(_: JNIEnv, _: jclass, music: jfloat, sfx: jfloat) {
+pub extern "C" fn Java_app_DPRecorder_Next_engine_NativeEngine_setVolume(_: JNIEnv, _: jclass, music: jfloat, sfx: jfloat) {
     engine::post(engine::Cmd::SetVolume(music, sfx));
 }
 
 #[no_mangle]
-pub extern "C" fn Java_com_daogemm_dpr_engine_NativeEngine_currentTime(_: JNIEnv, _: jclass) -> jfloat {
+pub extern "C" fn Java_app_DPRecorder_Next_engine_NativeEngine_currentTime(_: JNIEnv, _: jclass) -> jfloat {
     engine::current_time() as jfloat
 }
 
 #[no_mangle]
-pub unsafe extern "C" fn Java_com_daogemm_dpr_engine_NativeEngine_isRunning(_: JNIEnv, _: jclass) -> jboolean {
+pub unsafe extern "C" fn Java_app_DPRecorder_Next_engine_NativeEngine_isRunning(_: JNIEnv, _: jclass) -> jboolean {
     engine::is_running() as jboolean
 }
 
 /// 开始离线视频导出。`duration` 是谱面总时长（秒），用来算总帧数；
 /// `sfx_wav` 是打击音轨的落地路径（空串 / null 表示不生成按键音）。
 #[no_mangle]
-pub unsafe extern "C" fn Java_com_daogemm_dpr_engine_NativeEngine_startExport(
+pub unsafe extern "C" fn Java_app_DPRecorder_Next_engine_NativeEngine_startExport(
     env: JNIEnv,
     _: jclass,
     width: jint,
@@ -342,14 +342,14 @@ pub unsafe extern "C" fn Java_com_daogemm_dpr_engine_NativeEngine_startExport(
 
 /// 中止正在进行的导出。
 #[no_mangle]
-pub extern "C" fn Java_com_daogemm_dpr_engine_NativeEngine_cancelExport(_: JNIEnv, _: jclass) {
+pub extern "C" fn Java_app_DPRecorder_Next_engine_NativeEngine_cancelExport(_: JNIEnv, _: jclass) {
     engine::post(engine::Cmd::CancelExport);
 }
 
 /// 按角色把当前（Kotlin/ART）线程绑到大小核并设置优先级。
 /// 用于导出收尾的 IO / 混音线程；渲染与帧转换线程由 Rust 侧自己绑定。
 #[no_mangle]
-pub extern "C" fn Java_com_daogemm_dpr_engine_NativeEngine_pinCurrentThread(
+pub extern "C" fn Java_app_DPRecorder_Next_engine_NativeEngine_pinCurrentThread(
     _: JNIEnv,
     _: jclass,
     role: jint,
@@ -359,12 +359,12 @@ pub extern "C" fn Java_com_daogemm_dpr_engine_NativeEngine_pinCurrentThread(
         .unwrap_or(0)
 }
 
-/// 把 `com.daogemm.dpr.engine.VideoDecoder` 的类引用交给 native。
+/// 把 `app.DPRecorder.Next.engine.VideoDecoder` 的类引用交给 native。
 ///
 /// 原生线程里 `FindClass` 用的是 bootstrap classloader，找不到应用自己的类，
 /// 所以必须由 Kotlin 在启动时把 `VideoDecoder::class.java` 递过来，这里转成全局引用。
 #[no_mangle]
-pub unsafe extern "C" fn Java_com_daogemm_dpr_engine_NativeEngine_cacheVideoClass(_: JNIEnv, _: jclass, clazz: jclass) {
+pub unsafe extern "C" fn Java_app_DPRecorder_Next_engine_NativeEngine_cacheVideoClass(_: JNIEnv, _: jclass, clazz: jclass) {
     if clazz.is_null() {
         return;
     }
@@ -380,7 +380,7 @@ pub unsafe extern "C" fn Java_com_daogemm_dpr_engine_NativeEngine_cacheVideoClas
 /// 返回 `{"error":"具体中文原因"}`，不抛异常。通过时的 JSON 是 `ChartValidation` 的 camelCase 序列化，
 /// `info` 字段与游玩时读到的 `ChartInfo` 完全一致，Kotlin 侧按原有键名可直接解析。
 #[no_mangle]
-pub unsafe extern "C" fn Java_com_daogemm_dpr_engine_NativeEngine_probeChart(_: JNIEnv, _: jclass, path: jstring) -> jstring {
+pub unsafe extern "C" fn Java_app_DPRecorder_Next_engine_NativeEngine_probeChart(_: JNIEnv, _: jclass, path: jstring) -> jstring {
     let path = string_from_java(path);
     let json = (|| -> anyhow::Result<String> {
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
@@ -398,7 +398,7 @@ pub unsafe extern "C" fn Java_com_daogemm_dpr_engine_NativeEngine_probeChart(_: 
 
 /// 把引擎状态转发到 Java 的 `onEngineMessage(String)`。
 #[no_mangle]
-pub extern "C" fn Java_com_daogemm_dpr_engine_NativeEngine_startReporting(_: JNIEnv, _: jclass) {
+pub extern "C" fn Java_app_DPRecorder_Next_engine_NativeEngine_startReporting(_: JNIEnv, _: jclass) {
     engine::set_reporter(deliver);
 }
 
@@ -516,7 +516,7 @@ pub(crate) unsafe fn to_jstring_with(env: *mut JNIEnv, s: &str) -> jstring {
 mod tests {
     #[test]
     fn utf16_roundtrip_handles_non_bmp() {
-        let text = r#"{"name":"🎵 冰墩墩𠀀","path":"/sdcard/DPRecorder/out/歌🎵.pez"}"#;
+        let text = r#"{"name":"🎵 冰墩墩𠀀","path":"/sdcard/Android/data/app.DPRecorder.Next/files/chart/歌🎵.pez"}"#;
         let units: Vec<u16> = text.encode_utf16().collect();
         assert_eq!(String::from_utf16_lossy(&units), text);
     }

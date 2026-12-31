@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * 集群渲染：主节点把谱面任务分发给局域网内多个工作节点（桌面端 DPRecorder / 安卓 DPRecorder），
+ * 集群渲染：主节点把谱面任务分发给局域网内多个工作节点（桌面端 DPRecorder-Next / 安卓 DPRecorder-Next），
  * 各节点用本机引擎渲染后回传成片，主节点汇总落盘。版式沿用 DPR 原生页面骨架。
  */
 import { computed, onMounted, onUnmounted, reactive, ref } from 'vue';

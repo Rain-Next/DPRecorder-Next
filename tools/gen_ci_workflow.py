@@ -67,7 +67,7 @@ def emit_writer() -> str:
 
 
 HEAD = """\
-# DPRecorder → Android。手工维护：本文件由 tools/gen_ci_workflow.py 生成后贴到仓库，
+# DPRecorder-Next → Android。手工维护：本文件由 tools/gen_ci_workflow.py 生成后贴到仓库，
 # 生成器读的是本地 android/ 工程（那里有注释更完整的版本）。
 #
 # 只做一件事：在干净的 Ubuntu runner 上，从 tag v1.2.8 出发
@@ -192,7 +192,7 @@ BODY = """\
       - name: 上传 APK
         uses: actions/upload-artifact@v4
         with:
-          name: DPRecorder-${{ github.run_number }}-arm64-v8a
+          name: DPRecorder-Next-${{ github.run_number }}-arm64-v8a
           path: src/android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           compression-level: 0

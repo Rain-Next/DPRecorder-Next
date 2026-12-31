@@ -306,7 +306,7 @@ async fn the_main() -> Result<()> {
     {
         let data = data_dir().map(|dir| dir.display().to_string()).unwrap_or_default();
         let logs = init_log_file();
-        log::startup_banner("DPSimulator", &[("数据", &data), ("日志", &logs)]);
+        log::startup_banner("DPRecorder-Next", &[("数据", &data), ("日志", &logs)]);
     }
 
     let rt = tokio::runtime::Builder::new_multi_thread()

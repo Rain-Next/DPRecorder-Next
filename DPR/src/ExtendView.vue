@@ -1,32 +1,24 @@
 <script setup lang="ts">
 /**
- * 顶栏 Extend：特色功能开关。
+ * 顶栏 Extender：特色功能总览。
  *
- * 开关只决定 Render 侧栏里是否显示「网上渲染 / 集群渲染」入口，状态持久化；
- * 两个服务的启停仍在各自页面内，避免隐藏入口时顺手停掉正在跑的服务。
+ * 网上渲染与集群渲染固定显示在 Extender 侧栏里，本页给出两个入口卡片；
+ * 服务的启动 / 停止仍在各自功能页内。
  */
-import { computed, onMounted } from 'vue';
+import { onMounted } from 'vue';
 import { useRouter } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import { finishPageLoad } from '@/pageLoad';
-import CfgSwitch from '@/components/CfgSwitch.vue';
 import PhiGroup from '@/components/PhiGroup.vue';
 import PhiSection from '@/components/PhiSection.vue';
-import { EXTEND_FEATURES, useExtendFeatures } from '@/config/extendFeatures';
 
 const { t } = useI18n();
 const router = useRouter();
-const features = useExtendFeatures();
 
-const items = EXTEND_FEATURES.map((feature) => ({
-  ...feature,
-  enabled: computed({
-    get: () => features[feature.key].value,
-    set: (value: boolean) => {
-      features[feature.key].value = value;
-    },
-  }),
-}));
+const items = [
+  { name: 'net-render', icon: 'mdi-lan-connect', titleKey: 'net-render', descKey: 'nr-subtitle' },
+  { name: 'cluster', icon: 'mdi-server-network', titleKey: 'cluster', descKey: 'cl-subtitle' },
+];
 
 function openFeature(name: string) {
   router.push({ name });
@@ -57,28 +49,21 @@ onMounted(() => {
 
         <PhiGroup id="grp-ext-features" :title="t('extend-features')">
           <div class="ext-list">
-            <div v-for="item in items" :key="item.key" class="ext-item">
+            <div v-for="item in items" :key="item.name" class="ext-item">
               <div class="ext-item__info">
                 <div class="ext-item__name">
                   <i class="mdi" :class="item.icon"></i>
-                  <span>{{ t(item.name) }}</span>
+                  <span>{{ t(item.titleKey) }}</span>
                 </div>
-                <div class="ext-item__tip">{{ t(item.tipKey) }}</div>
+                <div class="ext-item__tip">{{ t(item.descKey) }}</div>
               </div>
               <div class="ext-item__actions">
-                <CfgSwitch
-                  v-model="item.enabled.value"
-                  :label="t('extend-enable')"
-                  :default="true"
-                  small
-                />
                 <v-btn variant="tonal" size="small" @click="openFeature(item.name)">
                   {{ t('extend-open') }}
                 </v-btn>
               </div>
             </div>
           </div>
-          <div class="ext-hint">{{ t('extend-feature-tip') }}</div>
         </PhiGroup>
       </div>
     </div>
@@ -175,12 +160,5 @@ onMounted(() => {
   display: flex;
   flex: none;
   align-items: center;
-  gap: var(--phi-space-3);
-}
-
-.ext-hint {
-  margin: var(--phi-space-3) var(--phi-space-5) var(--phi-space-4);
-  font-size: 0.75rem;
-  color: var(--phi-label-tertiary);
 }
 </style>

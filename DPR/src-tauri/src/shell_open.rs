@@ -231,7 +231,7 @@ pub(crate) fn open_output_folder() -> Result<(), InvokeError> {
 /// 三条都起不来才把错误回给前端（红色 toast）。日志写在
 /// `<exe 目录>/tmp/dpr-open-external.log`，排查「点了打不开」时先看这个文件。
 ///
-/// **坑**：从 `DPRecorder.exe` 里调 `ShellExecuteExW` 会**返回 TRUE 却什么都
+/// **坑**：从 `DPRecorder-Next.exe` 里调 `ShellExecuteExW` 会**返回 TRUE 却什么都
 /// 不发生**（日志里连着十来次 `ShellExecuteExW: ok`，而 Edge 的 User Data 一个字节都没动、
 /// `msedge.exe` 进程数始终是 0）。所以它只能当兜底，绝不能放在 `cmd /c start` 前面 —— 放前面
 /// 时它那句「成功」会直接把后面的路全部吃掉，用户看到的就是「点了没反应」。
@@ -308,7 +308,7 @@ pub(crate) fn open_external(url: String) -> Result<(), InvokeError> {
 ///
 /// `verb` / `params` 都可以留空（空动词 = 系统默认动词，打开目录就是它）。调用方
 /// （`open_folder` / `reveal_path` / `open_external`）都把它当**兜底**：它
-/// 从 `DPRecorder.exe` 调可能返回 TRUE 却什么都不发生（原因未查明，可能是这个进程/线程没有 shell
+/// 从 `DPRecorder-Next.exe` 调可能返回 TRUE 却什么都不发生（原因未查明，可能是这个进程/线程没有 shell
 /// 需要的 COM 环境），所以每条路里它都排在 `cmd /c start` 后面。
 #[cfg(target_os = "windows")]
 pub(crate) fn shell_execute(

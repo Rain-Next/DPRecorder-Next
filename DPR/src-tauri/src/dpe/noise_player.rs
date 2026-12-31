@@ -864,8 +864,8 @@ fn info_yaml(name: &str, duration: f64, aspect: f64, music: &str, cover: bool) -
     let info = InfoFile {
         name: name.to_owned(),
         composer: name.to_owned(),
-        charter: "DPRecorder".to_owned(),
-        illustrator: "DPRecorder".to_owned(),
+        charter: "DPRecorder-Next".to_owned(),
+        illustrator: "DPRecorder-Next".to_owned(),
         level: "SP Lv.0".to_owned(),
         difficulty: 0.,
         format: "pgr".to_owned(),
@@ -888,7 +888,7 @@ fn info_yaml(name: &str, duration: f64, aspect: f64, music: &str, cover: bool) -
 
 /// 谱面自带的渲染配置（`config.toml`）：这张谱面只该长出噪域，别的元素一概不画。
 ///
-/// 只有 DPRecorder 读它（引擎不读），键名与程序的 `config.toml` 一致（见
+/// 只有 DPRecorder-Next 读它（引擎不读），键名与程序的 `config.toml` 一致（见
 /// `chart_config::ALLOWED`）。写死的这几项是「噪域播放器的成品长什么样」：
 /// 偏移 0（音画已经对齐）、总分 1、只留噪域；宽高比按工具页选的输出比例，
 /// 选过比例才带 `forceAspectRatio`（没选就让画面自己按视频比例换边）。
@@ -900,7 +900,7 @@ fn chart_config_toml(aspect: f64, force_aspect: bool, width: u32, height: u32, f
     let fps = fps.round().clamp(1., 240.) as u32;
     format!(
         "# 这张谱面自带的渲染配置：只留噪域，其它谱面元素全部关掉。\n\
-         # 只有 DPRecorder 读它（引擎不读），键名与程序的 config.toml 一致。\n\
+         # 只有 DPRecorder-Next 读它（引擎不读），键名与程序的 config.toml 一致。\n\
          offset = 0.0\n\
          scoreTotal = 1\n\
          aspectRatio = {aspect:.6}\n\
@@ -1114,8 +1114,8 @@ mod tests {
                 .unwrap();
         }
         assert!(
-            info_text.contains("charter: DPRecorder"),
-            "info.yml 里的谱师应当是 DPRecorder"
+            info_text.contains("charter: DPRecorder-Next"),
+            "info.yml 里的谱师应当是 DPRecorder-Next"
         );
 
         // 关键断言：引擎能把它当 PGR 谱面读进来，噪域条目一条不少

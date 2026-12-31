@@ -48,7 +48,7 @@ fn is_newer(remote: &str, current: &str) -> bool {
 #[tauri::command]
 pub(crate) async fn check_update() -> Result<Option<UpdateInfo>, InvokeError> {
     let client = tauri_plugin_http::reqwest::Client::builder()
-        .user_agent(concat!("DPRecorder/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("DPRecorder-Next/", env!("CARGO_PKG_VERSION")))
         .timeout(std::time::Duration::from_secs(8))
         .build()
         .map_err(|err| InvokeError::from_anyhow(err.into()))?;

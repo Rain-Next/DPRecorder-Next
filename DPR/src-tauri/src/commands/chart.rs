@@ -125,7 +125,7 @@ pub(crate) async fn read_chart_asset(path: String, name: String) -> Result<tauri
 
 /// 用主程序的预览入口起一个窗口看生成的谱面（Editor 的输出列表上「预览」按这个走）。
 ///
-/// 预览是同一个程序的另一个入口（`DPRecorder dpe-preview`），不单独出 exe；窗口仍要独立进程，
+/// 预览是同一个程序的另一个入口（`DPRecorder-Next dpe-preview`），不单独出 exe；窗口仍要独立进程，
 /// 因为一个进程只开一个窗口。`--standalone` 让它别读 stdin —— 这里的 stdin 给的是 null，
 /// 预览进程一读就是 EOF，会当成「父进程没了」立刻退出。
 ///

@@ -1,6 +1,6 @@
 # NOTICE —— AI 生成警告、出处、许可与致谢
 
-本文件说明 **DPRecorder** 的**开发方式（AI 生成）**、**代码谱系**、**第三方素材归属**与**致谢**。本文件随 `RainSapce/DPRecorder-android`（[DaogeMM/DPRecorder](https://github.com/DaogeMM/DPRecorder) 的 fork，以下称「本仓库」）分发；**各上游仓库才是其自身代码的权威来源**，本文件只是索引，继承自上游的声明仍然有效。
+本文件说明 **DPRecorder-Next** 的**开发方式（AI 生成）**、**代码谱系**、**第三方素材归属**与**致谢**。本文件随 `RainSapce/DPRecorder-Next`（[DaogeMM/DPRecorder](https://github.com/DaogeMM/DPRecorder) 的 fork，以下称「本仓库」）分发；**各上游仓库才是其自身代码的权威来源**，本文件只是索引，继承自上游的声明仍然有效。
 
 ## 1. 开发方式 —— AI 生成警告（先读这一节）
 
@@ -26,7 +26,7 @@
 | `DPR/src-tauri/src/netrender.rs`、`DPR/src/NetRenderView.vue`（「网上渲染」：LocalSend 协议局域网收谱面并回传成片） | 协议参照 [LocalSend](https://github.com/localsend/localsend)（LocalSend v2 团队传输协议，按其公开协议独立实现，未拷贝其源码） | Apache-2.0（原文见 `LICENSES/Apache-2.0.txt`；原项目版权行 Copyright 2022-2026 Tien Nam Do；与 GPL-3.0 兼容，并入本仓库后按 GPL-3.0 整体分发） |
 | `DPS/dps/src/core/shaders/` 的 10 个基础着色器（`chromatic` / `circle_blur` / `fisheye` / `glitch` / `grayscale` / `noise` / `pixel` / `radial_blur` / `shockwave` / `vignette`） | 取自 [PhiZone/player](https://github.com/PhiZone/player) 的 `static/game/shaders/`（commit `5b19054`），仅调整换行与文件名；谱面自带的 `.glsl` 按 [PhiZone/player](https://github.com/PhiZone/player) 的片段着色器约定加载 | MPL-2.0（原文见 `LICENSES/MPL-2.0.txt`；与 GPL-3.0 兼容，并入本仓库后整体按 GPL-3.0 分发，源文件保持可获取） |
 
-命名：引擎 **DPS**、桌面渲染器 **DPR**，整个项目叫 **DPRecorder**；早期工作名 `DP-Simulator` / `DP-Recorder` / `DP-Renderer` 从未发布、也从未正式使用过。
+命名：引擎 **DPS**、桌面渲染器 **DPR**，整个项目叫 **DPRecorder-Next**；早期工作名 `DP-Simulator` / `DP-Recorder` / `DP-Renderer` 从未发布、也从未正式使用过。
 
 上游依赖里还有几个自定义 fork（都在 `github.com/2278535805/` 下）：[`prpr-macroquad`](https://github.com/2278535805/prpr-macroquad)、[`prpr-miniquad`](https://github.com/2278535805/prpr-miniquad)、[`sasa`](https://github.com/2278535805/sasa)、[`oboe-rs`](https://github.com/2278535805/oboe-rs) —— 它们对应的上游项目版权归各自作者。其余 Rust 依赖见 [`Cargo.lock`](Cargo.lock)，前端依赖见 [`DPR/pnpm-lock.yaml`](DPR/pnpm-lock.yaml)，各依其自身许可证。
 
@@ -56,4 +56,4 @@
 
 ## 6. 非官方声明
 
-DPRecorder 是第三方非官方工具，与 **Pigeon Games**（Phigros）、**TeamFlos**（Phira）、**Mojang AB / Microsoft** 均无任何隶属、授权或赞助关系；相关游戏名与商标归各自权利人。
+DPRecorder-Next 是第三方非官方工具，与 **Pigeon Games**（Phigros）、**TeamFlos**（Phira）、**Mojang AB / Microsoft** 均无任何隶属、授权或赞助关系；相关游戏名与商标归各自权利人。

@@ -5,13 +5,13 @@
 
 ## 1. 项目概览
 
-**DPRecorder-android** 是 [DPRecorder](https://github.com/DaogeMM/DPRecorder) 的 Android 移植分支，也是 **Phigros / RPE 谱面渲染器**，分三块：
+**DPRecorder-Next** 是 [DPRecorder-Next](https://github.com/DaogeMM/DPRecorder) 的 Android 移植分支，也是 **Phigros / RPE 谱面渲染器**，分三块：
 
 - **DPS**（`DPS/`）：Rust 引擎与播放器 —— 谱面解析、判定、macroquad/GL 渲染；
 - **DPR**（`DPR/`）：Tauri 2 桌面壳 —— Vue 3 界面 + Rust 后端（`src-tauri/`，crate `dpr`）；
 - **Android 版**（`android/` + `DPS/dps-android/`）：Kotlin + Jetpack Compose 外围界面 + JNI 宿主，引擎编成 `libdps_engine.so`。
 
-本仓库 `RainSapce/DPRecorder-android` 是 [DaogeMM/DPRecorder](https://github.com/DaogeMM/DPRecorder) 的 **fork**，由 **RainSpace**（[@RainSapce](https://github.com/RainSapce)）维护，主要维护 Android 移植，桌面端跟随上游同步。应用 ID `com.daogemm.dpr`，当前版本 `1.4.7-android`。
+本仓库 `RainSapce/DPRecorder-Next` 是 [DaogeMM/DPRecorder](https://github.com/DaogeMM/DPRecorder) 的 **fork**，由 **RainSpace**（[@RainSapce](https://github.com/RainSapce)）维护，主要维护 Android 移植，桌面端跟随上游同步。应用 ID `app.DPRecorder.Next`，当前版本 `1.4.7-android`。
 
 ## 2. 仓库地图
 
@@ -20,7 +20,7 @@
 | `DPS/dps/` | 引擎核心库（`dps`）：解析、判定、渲染、`core/audio.rs`（symphonia）、`core/video.rs`（`VideoSource`）、`core/video_android.rs`（MediaCodec）、`rizline/`、`scene/game.rs` 等 |
 | `DPS/dps-android/` | **本仓库新增**的 Android 宿主 crate（`dps-android`，编出 `libdps_engine.so`）：`src/lib.rs`（JNI）、`src/engine.rs`（主循环）、`src/export.rs`、`src/dpe/`（谱面导出、FFmpeg 源、判定/计分等） |
 | `DPS/dps-ui/` | 引擎自带 UI（macroquad 页面）；Android 不用它，界面由 Compose 重写，谱面内 HUD 仍由引擎画 |
-| `DPS/dps-main/` | 瘦入口可执行文件 `DPSimulator` |
+| `DPS/dps-main/` | 瘦入口可执行文件 `DPRecorder-Next` |
 | `DPS/prpr-avc/`、`DPS/prpr-pbc/` | 桌面音视频编解码（FFmpeg 静态库）、谱面格式转换 CLI |
 | `DPS/vendor/` | `prpr-macroquad` / `prpr-miniquad` / `sasa` 三个 fork 的源码，由根 `Cargo.toml` 的 `[patch]` 引入 |
 | `DPR/src/` | 桌面前端（Vue 3 + Vuetify）；`DPR/src-tauri/` 是桌面后端 |
@@ -62,7 +62,7 @@ cd android && ./gradlew assembleDebug     # CI 与 release 工作流用的就是
 
 本机有封装脚本：`android/build-native.sh [release|dev]`（Windows 为 `build-native.ps1`）、`android/build-apk.sh [debug|release]`。`release` 变体同样用 debug 签名（`build.gradle.kts` 里显式配置，侧载用），不是生产签名。
 
-**首选验证方式**：提交后看 GitHub Actions `debug` 工作流（推 `main` 且命中 `paths` 过滤，或手动 `Run workflow`）；它调用 `android.yml` 等四个平台 workflow。成功产物名 `DPRecorder-<run_number>-triple-abi`，内含 `app-debug.apk`。
+**首选验证方式**：提交后看 GitHub Actions `debug` 工作流（推 `main` 且命中 `paths` 过滤，或手动 `Run workflow`）；它调用 `android.yml` 等四个平台 workflow。成功产物名 `DPRecorder-Next-<run_number>-triple-abi`，内含 `app-debug.apk`。
 
 ### 桌面端
 
@@ -77,11 +77,11 @@ cd android && ./gradlew assembleDebug     # CI 与 release 工作流用的就是
 ```powershell
 cd <仓库根>
 .\run_recorder.bat              # 开发模式启动记录器（等价于 DPR 里 cargo tauri dev）
-.\run_simulator.bat             # 开发模式启动 DPSimulator（cargo run -p dps-main）
+.\run_simulator.bat             # 开发模式启动 DPRecorder-Next（cargo run -p dps-main）
 cd DPR && cargo tauri build     # 出安装包 → <仓库根>\target\release\bundle\
 ```
 
-- 只编 Rust 后端：`cargo build -p dpr` → `target\debug\DPRecorder.exe`；无界面渲染 `DPRecorder --render -i <谱面.pez|.json> -o <输出目录>`（另有 `--batch` / `--watch` / `--preview` / `--play` / `--tweakoffset`）。macOS / Linux 为同名可执行文件（`.app/Contents/MacOS/DPRecorder` 或 `/usr/bin/DPRecorder`），command 参数一致，详见 `command/README.md`（`DPRecorder` 是图形界面本体，`--render` 等是同一可执行文件的 command 模式，不是独立 CLI 程序）。
+- 只编 Rust 后端：`cargo build -p dpr` → `target\debug\DPRecorder-Next.exe`；无界面渲染 `DPRecorder-Next --render -i <谱面.pez|.json> -o <输出目录>`（另有 `--batch` / `--watch` / `--preview` / `--play` / `--tweakoffset`）。macOS / Linux 为同名可执行文件（`.app/Contents/MacOS/DPRecorder-Next` 或 `/usr/bin/DPRecorder-Next`），command 参数一致，详见 `command/README.md`（`DPRecorder-Next` 是图形界面本体，`--render` 等是同一可执行文件的 command 模式，不是独立 CLI 程序）。
 - 改过前端要先 `pnpm build` 才会进 exe；`cargo build -p dpr` 默认是 dev 形态（加载 `devUrl`，配 `pnpm dev`），正式带前端需 `--features custom-protocol`（`cargo tauri build` 即如此）。
 - 运行时目录跟随 exe（`assets/`、`config.toml`、`appendant/`、`output/`、`logs/` 都在 exe 旁），`target/` 位置不要随便挪。
 - 改到 `DPS/dps` 共享代码时应至少保证桌面侧可编译（例如 `cargo check -p dps` / `cargo build -p dpr`，按本机环境）。
@@ -98,7 +98,7 @@ cd DPR && cargo tauri build     # 出安装包 → <仓库根>\target\release\bu
   pnpm exec tauri build --target x86_64-unknown-linux-gnu --bundles deb,appimage  # Linux
   ```
   CI 见 `.github/workflows/debug.yml` / `release.yml`（调用 `linux.yml` / `macos.yml` / `windows.yml`）。`pez-icon` 的 COM 图标处理器只在 Windows 构建，资源清单按平台拆在 `tauri.windows.conf.json` / `tauri.macos.conf.json` / `tauri.linux.conf.json`。
-- **运行时**：渲染成片需系统 `ffmpeg` 在 PATH 中或放在程序目录旁（设置页的自动下载仅 Windows 可用）。macOS 应用使用标准用户目录（`~/Library/Application Support/com.daogemm.dpr`），不往 `.app` 内写配置；资源目录兼容 `Contents/Resources` 与 Linux `/usr/lib/DPRecorder`。
+- **运行时**：渲染成片需系统 `ffmpeg` 在 PATH 中或放在程序目录旁（设置页的自动下载仅 Windows 可用）。macOS 应用使用标准用户目录（`~/Library/Application Support/app.DPRecorder.Next`），不往 `.app` 内写配置；资源目录兼容 `Contents/Resources` 与 Linux `/usr/lib/DPRecorder-Next`。
 
 ### 检查清单
 
@@ -121,11 +121,11 @@ cd DPR && cargo tauri build     # 出安装包 → <仓库根>\target\release\bu
 - **导出参数**：渲染页点「渲染」、批量页点「开始批量渲染」都会先弹 `ExportSpecDialog` 选分辨率 / 帧率（留空默认 `1920x1080` · `60 FPS`；宽高需为偶数且在 64~7680 × 64~4320 内，FPS 1~240）。结果写进 `RenderConfigData` 的 `resolution` / `fps` 槽位并落盘，入队规格取 `exportFormat()` / `exportSpec()`，别再写死 1920x1080@60；导出分辨率同时决定 `toEngineJson()` 的 `resolution` 与 `aspectRatio`。
 - **导出打击特效（对齐 DPR 桌面端）**：粒子与 Milthm 散射只有一条路径，统一在 `game.rs::render` 的 `res.chart_onto()` 阶段绘制，随后随附加着色器 / MSAA 解析 / 整帧 blit 一起进入输出目标（导出时即 `export_target`）；不要在 blit 之后另起一趟 `deferred_particle_dt` 补画粒子，否则会绕过特效、MSAA 与同一套相机/视口，成片里粒子与音符错位或掉帧。导出期间的粒子帧步长取 `Resource::export_frame_dt = 1/fps`（`engine.rs` 开渲前写入，结束 / 取消清零），不能用墙钟 `real_time()`；实时路径 dt 同样 clamp 到 0.2s 以内。拖影 / 鬼影仍随 `keep_target` 累积，不能绕过 blit。
 - **谱面导入校验**：`DPS/dps/src/chart_probe.rs::validate_chart` 是桌面 `parse_chart` 与 Android `probeChart` 共用的严格校验口，检查信息文件、必要结构、格式版本、整份谱面解析结果与按键有效性；失败返回带具体中文原因的 `{"error":"..."}`（Android）或 `InvokeError`（桌面）。不要在 Kotlin / Tauri 侧退回 `load_info` 的容错默认值把任意文件当谱面导入，也不要把校验失败的谱面退回「普通素材」混进编辑器草稿。
-- **统一输出目录与权限**：所有工具产物（转谱 / 分数计算器 / 噪域播放器 / 谱面修改 / Riztime 合并 / 编辑器导出 / 渲染视频）统一写 `/sdcard/DPRecorder/out`，由 `android/app/src/main/java/com/daogemm/dpr/storage/DprStorage.kt` 的 `DprPaths` + `StorageGate` 统一创建目录与申请权限；targetSdk 28 下 Android 11+ 的「所有文件访问权限」就是运行时授予 `WRITE_EXTERNAL_STORAGE`（Manifest 同时声明 `MANAGE_EXTERNAL_STORAGE` 与 `requestLegacyExternalStorage`）。别把新工具的输出再写回 `getExternalFilesDir()/dpe/...`，文件管理器看不到；成片写完后用 `DprPaths.scan` 扫进媒体库，便于相册/播放器打开。
+- **统一输出目录与权限**：所有产物写应用专属外部目录 `/sdcard/Android/data/app.DPRecorder.Next/files`，按用途分 `token/`（CLI 鉴权与状态）、`video/`（导出成片与网上渲染回传）、`chart/`（转谱 / 分数计算器 / 噪域播放器 / 谱面修改 / Riztime 合并 / 编辑器导出）；由 `android/app/src/main/java/app/DPRecorder/Next/storage/DprStorage.kt` 的 `DprPaths` + `StorageGate` 统一创建目录与申请权限；targetSdk 28 下 Android 11+ 的「所有文件访问权限」就是运行时授予 `WRITE_EXTERNAL_STORAGE`（Manifest 同时声明 `MANAGE_EXTERNAL_STORAGE` 与 `requestLegacyExternalStorage`）。别把新工具的输出再写回 `getExternalFilesDir()/dpe/...`，文件管理器看不到；成片写完后用 `DprPaths.scan` 扫进媒体库，便于相册/播放器打开。
 - **视频**：Android 走 `VideoDecoder`（MediaCodec）→ 按行拷成紧凑 I420 → native 的 Y/U/V 三纹理，渲染侧 shader 不变；是 CPU 拷贝，重活别再加到主线程/JNI 热路径。
 - **Kotlin 导出管线**：`VideoEncoder.dequeueInputBuffer` 的参数单位是**微秒**（10_000 = 10ms），`FEED_TIMEOUT_MS` 用 `SystemClock.elapsedRealtime()` 计真实耗时；写入兜底必须按协商后的 `colorFormat` 选 NV12/I420，半平面 U/V 是否共享内存用一次性写入探测而非 `ByteBuffer` 对象身份判断。`AudioMuxMedia` 解码 PCM 只能用原始 `FloatArray`（`PcmBuilder`），禁止 `MutableList<Float>` 装箱。`MainActivity.onExportDone` 必须用 `JSONObject` 转义 `reason`，`EngineEvents.emit` 解析失败要打日志并对 `export_error` 兜底通知队列；`RenderService` 用 `START_NOT_STICKY`（`intent == null` 直接 `stopSelf`）；`ExportQueue` 删除输出要同时兼容 `content://` 与 `file://`。
 - **SDK 版本**：`minSdk 26`、`targetSdk 28` 是刻意的 —— 噪域播放器等要 `exec` 解到私有目录的 FFmpeg 可执行文件，API 29+ 的 W^X 限制会禁止；不要随手抬到 33/34/35。`configChanges` 等 Manifest 设置与 `resizeableActivity` 相关项不要改回会触发大屏 Activity 重建循环的写法（`android/README.md` §4.4④）。
-- **命令行渲染（不依赖 Magisk）**：`command/dpr` 是对齐桌面端 `DPR/src-tauri/src/cli.rs` 的 POSIX sh CLI（`--render` / `--batch` / `--watch`，退出码 0/1/2/3），**无需 root / Magisk**，adb shell、Termux、root shell 都能直接跑；由 `command/build.sh` 一次打成通用 `DPRecorder-cli.zip`（含 `install.sh` / `uninstall.sh` / `README.md`，默认装到 Termux `$PREFIX/bin` 或 `/data/local/bin`）与可选的 `DPRecorder-cli-magisk.zip`（Magisk / KernelSU / APatch 挂载到 `/system/bin/dpr`，模块元数据在 `command/magisk/`），两边共用同一份 `command/dpr`，顶层不再有独立的 `magisk/` 目录。CLI 不自己建 EGL 上下文，而是先发 `com.daogemm.dpr.CLI_PING` 同步 `/sdcard/DPRecorder/out/.dpr-cli/token`（拿不到再 `am start` 兜底）、鉴权后发 `com.daogemm.dpr.CLI_RENDER` 广播；`CliBridge` 校验 token 与权限、用 `ChartRepository.probe/take` 验谱面、在主线程构造 `ExportTask` 交给 `MainActivity.exportQueue.enqueueTask`。临时文件按 `/data/local/tmp` → `$TMPDIR` → `.dpr-cli` 顺序选择，兼容 Termux 普通 app 用户。结果与 `--output` / `--config` / `--preset` / `--skip-existing` 由 `ExportTask` 的 `cli*` 字段承载，终态由 `ExportQueue.reportCli` 原子写 `cliResultFile`；重启后被标失败的 CLI 任务也在 `load()` 里立即回报，避免 shell 死等。不要在 Receiver 里直接操作 Compose 状态或绕过 `ExportQueue` 自己起渲染。
+- **命令行渲染（不依赖 Magisk）**：`command/dpr` 是对齐桌面端 `DPR/src-tauri/src/cli.rs` 的 POSIX sh CLI（`--render` / `--batch` / `--watch`，退出码 0/1/2/3），**无需 root / Magisk**，adb shell、Termux、root shell 都能直接跑；由 `command/build.sh` 一次打成通用 `DPRecorder-Next-cli.zip`（含 `install.sh` / `uninstall.sh` / `README.md`，默认装到 Termux `$PREFIX/bin` 或 `/data/local/bin`）与可选的 `DPRecorder-Next-cli-magisk.zip`（Magisk / KernelSU / APatch 挂载到 `/system/bin/dpr`，模块元数据在 `command/magisk/`），两边共用同一份 `command/dpr`，顶层不再有独立的 `magisk/` 目录。CLI 不自己建 EGL 上下文，而是先发 `app.DPRecorder.Next.CLI_PING` 同步 `/sdcard/Android/data/app.DPRecorder.Next/files/token/token`（拿不到再 `am start` 兜底）、鉴权后发 `app.DPRecorder.Next.CLI_RENDER` 广播；`CliBridge` 校验 token 与权限、用 `ChartRepository.probe/take` 验谱面、在主线程构造 `ExportTask` 交给 `MainActivity.exportQueue.enqueueTask`。临时文件按 `/data/local/tmp` → `$TMPDIR` → `files/token` 顺序选择，兼容 Termux 普通 app 用户。结果与 `--output` / `--config` / `--preset` / `--skip-existing` 由 `ExportTask` 的 `cli*` 字段承载，终态由 `ExportQueue.reportCli` 原子写 `cliResultFile`；重启后被标失败的 CLI 任务也在 `load()` 里立即回报，避免 shell 死等。不要在 Receiver 里直接操作 Compose 状态或绕过 `ExportQueue` 自己起渲染。
 - **验证范围有限**：主要在 24018RPACC（HyperOS 3 / API 36 / 3048×2032）上验证过，另有 `armeabi-v7a` 测试机 `7T641_S75E`；不要假定其他机型、音画同步或重特效帧率已经没问题（`android/README.md` §6）。噪域掉帧先确认是 release 引擎库，再考虑设置里的低分辨率模式。
 
 ## 6. 常见改动该动哪里
@@ -143,7 +143,7 @@ cd DPR && cargo tauri build     # 出安装包 → <仓库根>\target\release\bu
 1. 改版本：根 `Cargo.toml` `[workspace.package] version` = `X.Y.Z`；`android/app/build.gradle.kts` `versionName = "X.Y.Z"`、`versionCode` 递增（当前 1.4.7-android → 10601）；必要时同步文档中的版本描述。
 2. 合并/推送到 `main`，等 `android` 工作流通过。
 3. 打 tag 并推送：`git tag vX.Y.Z && git push origin vX.Y.Z`；或在 Actions 手动运行 `release` 工作流，输入 tag（如 `v1.4.0`）。
-4. `release.yml` 调用四平台 workflow 构建 release（Android 编译三 ABI → `app-debug.apk`；Windows NSIS；Linux deb/AppImage；macOS dmg）→ `publish` job 汇总产物并按 `DPRecorder-<TAG>-<平台>` 重命名 → `gh release create "$TAG"`（Release 已存在时改为 `gh release upload --clobber`）。
+4. `release.yml` 调用四平台 workflow 构建 release（Android 编译三 ABI → `app-debug.apk`；Windows NSIS；Linux deb/AppImage；macOS dmg）→ `publish` job 汇总产物并按 `DPRecorder-Next-<TAG>-<平台>` 重命名 → `gh release create "$TAG"`（Release 已存在时改为 `gh release upload --clobber`）。
 5. 到 Releases 核对：标题、tag、APK 资产、自动生成的说明。**不要移动或复用已发布的 tag**；若只是重传产物，重跑 `release` 工作流并检查 APK 校验值。
 
 ## 8. 资料索引

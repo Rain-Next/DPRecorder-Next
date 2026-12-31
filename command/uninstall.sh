@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# 卸载由 install.sh 安装的 dpr（不删除 DPRecorder 应用、谱面或输出目录）。
+# 卸载由 install.sh 安装的 dpr（不删除 DPRecorder-Next 应用、谱面或输出目录）。
 # 用法与 install.sh 相同：sh uninstall.sh [--termux|--local|--system|<目录>]
 set -eu
 

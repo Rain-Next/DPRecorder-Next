@@ -11,5 +11,5 @@ dps-ui = { path = "../dps-ui" }
 
 # 可执行文件名用产品名，和窗口标题一致。
 [[bin]]
-name = "DPSimulator"
+name = "DPRecorder-Next"
 path = "src/main.rs"

@@ -1,7 +1,7 @@
 {
-  "productName": "DPRecorder",
-  "mainBinaryName": "DPRecorder",
-  "identifier": "com.daogemm.dpr",
+  "productName": "DPRecorder-Next",
+  "mainBinaryName": "DPRecorder-Next",
+  "identifier": "app.DPRecorder.Next",
   "build": {
     "beforeBuildCommand": "node scripts/build-before-tauri.mjs",
     "beforeDevCommand": "pnpm dev",
@@ -65,7 +65,7 @@
         "minWidth": 640,
         "minHeight": 360,
         "resizable": true,
-        "title": "DPRecorder",
+        "title": "DPRecorder-Next",
         "dragDropEnabled": true,
         "useHttpsScheme": true,
         "decorations": false

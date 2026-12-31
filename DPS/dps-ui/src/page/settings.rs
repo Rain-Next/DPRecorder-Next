@@ -18,7 +18,7 @@ const ITEM_HEIGHT: f32 = 0.058;
 
 /// 设置页的分组；侧栏里的顺序就是这里的书写顺序。
 ///
-/// 「谱面」这一大页按 DPRecorder 渲染页的面板拆回 8 个栏目，条目内容、顺序、
+/// 「谱面」这一大页按 DPRecorder-Next 渲染页的面板拆回 8 个栏目，条目内容、顺序、
 /// 层级、灰显条件都照搬那边（生成自 `tools/gen_chart_panel.py`）。
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum SettingListType {
@@ -813,7 +813,7 @@ fn parse_rgb(text: &str) -> Option<[f32; 3]> {
 }
 
 // ---------------------------------------------------------------------------
-// 渲染配置表：与 DPRecorder 渲染配置一一对应。
+// 渲染配置表：与 DPRecorder-Next 渲染配置一一对应。
 //
 // 表内容由脚本从 `DPR/src/config/fields.ts`（默认值之外的取值范围）与
 // `DPR/src/locales/zh-CN/config.json`（标题与介绍文本）生成，再按前缀分组；

@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # 打包 CLI 的两种分发形态，共用同一份 command/dpr 脚本：
-#   1) DPRecorder-cli.zip          —— 通用 CLI（无需 root / Magisk，Termux / adb shell / root shell）
-#   2) DPRecorder-cli-magisk.zip   —— 可选 Magisk / KernelSU / APatch 模块（挂载到 /system/bin/dpr）
+#   1) DPRecorder-Next-cli.zip          —— 通用 CLI（无需 root / Magisk，Termux / adb shell / root shell）
+#   2) DPRecorder-Next-cli-magisk.zip   —— 可选 Magisk / KernelSU / APatch 模块（挂载到 /system/bin/dpr）
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 SRC="$ROOT"
 OUT="$SRC/dist"
-ZIP="$OUT/DPRecorder-cli.zip"
-MAGISK_ZIP="$OUT/DPRecorder-cli-magisk.zip"
+ZIP="$OUT/DPRecorder-Next-cli.zip"
+MAGISK_ZIP="$OUT/DPRecorder-Next-cli-magisk.zip"
 
 mkdir -p "$OUT"
 python3 "$SRC/zip.py" "$ZIP" \

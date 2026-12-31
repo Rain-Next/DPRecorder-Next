@@ -4,7 +4,7 @@
 //! 显示各自的曲绘，必须把它注册成 ProgID 的 `shellex\IconHandler`：
 //! shell 先通过 `IPersistFile::Load` 把文件路径交给本组件，再调
 //! `IExtractIconW` 取图标。这里从 `.pez`（zip）里的 `info.txt` 读 `Picture:`
-//! 指向的图片，生成多尺寸 `.ico` 缓存到 `%LOCALAPPDATA%\DPRecorder\pez-icons`，
+//! 指向的图片，生成多尺寸 `.ico` 缓存到 `%LOCALAPPDATA%\DPRecorder-Next\pez-icons`，
 //! `GetIconLocation` 把这个 ico 路径交回 shell，由 shell 负责加载与缩放。
 //!
 //! 任何一步失败都退回系统的静态图标，绝不能 panic：这个 DLL 跑在
@@ -320,10 +320,10 @@ fn prune_cache(dir: &Path) {
 	}
 }
 
-/// 缓存目录：`%LOCALAPPDATA%\DPRecorder\pez-icons`。
+/// 缓存目录：`%LOCALAPPDATA%\DPRecorder-Next\pez-icons`。
 fn icon_cache_dir() -> Option<PathBuf> {
 	let base = std::env::var_os("LOCALAPPDATA")?;
-	let dir = PathBuf::from(base).join("DPRecorder").join("pez-icons");
+	let dir = PathBuf::from(base).join("DPRecorder-Next").join("pez-icons");
 	std::fs::create_dir_all(&dir).ok()?;
 	Some(dir)
 }

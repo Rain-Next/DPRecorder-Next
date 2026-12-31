@@ -1,5 +1,5 @@
 # ═══════════════════════════════════════════════════════════════════════════
-#  repository/ —— DPRecorder 的代码 + 资源仓库
+#  repository/ —— DPRecorder-Next 的代码 + 资源仓库
 #
 #  只收「代码 + 资源」。构建产物、依赖、缓存、示例谱面（example/，本机放在仓库
 #  之外）一律不进仓库。DPS/.gitignore 与 DPR/.gitignore 仍在各自目录里生效，
@@ -57,9 +57,9 @@ static-lib/
 DPR/src-tauri/pez-icon/pez_icon.dll
 
 # build outputs that must never land in the repo root (cargo writes to target/)
-/DPRecorder.exe
-/DPRecorder.pdb
-/DPRecorder.d
+/DPRecorder-Next.exe
+/DPRecorder-Next.pdb
+/DPRecorder-Next.d
 /dpr_lib.*
 /libdpr_lib.*
 /pez_icon.dll

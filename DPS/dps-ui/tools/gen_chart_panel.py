@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""把 DPRecorder 渲染页的「谱面」面板照搬成 DPSimulator 设置页的一张表。
+"""把 DPR 渲染页的「谱面」面板照搬成 DPS 设置页的一张表。
 
 用法：
 
@@ -59,7 +59,7 @@ EXTRA_FIELDS = {
 }
 
 # 只跳过没有配置字段、纯属渲染页预览的开关（左右分屏）。
-# DPS 旧设置页里已有的项也照搬，两边条目以 DPRecorder 的谱面面板为准。
+# DPS 旧设置页里已有的项也照搬，两边条目以 DPRecorder-Next 的谱面面板为准。
 SKIP_KEYS = {"playSplitView"}
 
 # config.rs 里类型不是「字符串 / 数值」、需要专门控件的字段。
@@ -69,7 +69,7 @@ SPECIAL = ("judgeMode", "aspectRatio", "challengeColor")
 # 后者是给开发者试固定轨/变速用的，不属于常规配置。
 SKIP_SECTIONS = {"sec-chart-debug", "sec-chart-test"}
 
-# DPSimulator 不显示的条目：「自定义难度」只是加载界面色块里的文本，面板里直接不出现。
+# DPS 不显示的条目：「自定义难度」只是加载界面色块里的文本，面板里直接不出现。
 HIDE_KEYS = {
     "difficulty",
 }
@@ -430,7 +430,7 @@ def build_rows(fields, locale):
             report.append("不搬 {}（纯预览开关，没有配置字段）".format(key))
             continue
         if key in HIDE_KEYS:
-            report.append("DPSimulator 不显示 {}（游玩页没有这一项）".format(key))
+            report.append("DPS 不显示 {}（游玩页没有这一项）".format(key))
             continue
         if key in seen_keys:
             report.append("跳过重复的 {}（只保留第一次出现的条目）".format(key))
@@ -547,13 +547,13 @@ def rust_dim(expr, fields):
 def write_rust(rows, fields):
     flags = dim_flags(rows)
     lines = [
-        "// 由 `DPS/dps-ui/tools/gen_chart_panel.py` 从 DPRecorder 渲染页的谱面面板生成。",
+        "// 由 `DPS/dps-ui/tools/gen_chart_panel.py` 从 DPRecorder-Next 渲染页的谱面面板生成。",
         "// 行顺序、分组、标题、介绍、灰显条件都照搬那边；改面板请改脚本后重新生成，不要手调这里。",
         "",
         "use super::{ExtKind, ExtRef, ExtRow};",
         "use dps::config::Config;",
         "",
-        "/// 设置页「谱面」页：DPRecorder 渲染页里 grp-chart 的全部条目，顺序完全一致。",
+        "/// 设置页「谱面」页：DPRecorder-Next 渲染页里 grp-chart 的全部条目，顺序完全一致。",
         "/// 标签与介绍键固定是 `item-<kebab(key)>` 与 `item-<kebab(key)>-tip`。",
         "const fn row(",
         "    key: &'static str,",
@@ -714,7 +714,7 @@ def main():
     open(OUT, "w", encoding="utf-8", newline="\n").write(text)
     if add:
         with open(FTL, "a", encoding="utf-8", newline="\n") as f:
-            f.write("\n# DPRecorder 谱面面板搬过来的标题与介绍。\n")
+            f.write("\n# DPRecorder-Next 谱面面板搬过来的标题与介绍。\n")
             for key, value in add:
                 f.write("{} = {}\n".format(key, value.replace("\n", " ")))
     for line in report:

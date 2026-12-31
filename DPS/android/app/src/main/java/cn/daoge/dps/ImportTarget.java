@@ -5,7 +5,7 @@ import android.content.Intent;
 import android.os.Bundle;
 
 /**
- * 系统「用 DPSimulator 打开」/「分享到 DPSimulator」的转交入口。
+ * 系统「用 DPRecorder-Next 打开」/「分享到 DPRecorder-Next」的转交入口。
  *
  * <p>每个子类在清单里注册自己的 intent-filter 与标题，「打开方式」列表里就多出一个带名字的选项；
  * 收到文件后不在这里处理，原样转交 {@link MainActivity}——复制、解压、写数据都在那边做，

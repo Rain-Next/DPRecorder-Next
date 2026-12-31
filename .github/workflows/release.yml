@@ -57,16 +57,16 @@ jobs:
           echo "== 下载到的文件 =="
           find artifacts -type f | sort
           # Android
-          cp "$(find artifacts -name 'app-debug.apk' | head -1)" "release-assets/DPRecorder-${TAG}-android-triple-abi.apk"
-          cp "$(find artifacts -name 'DPRecorder-cli.zip' | head -1)" "release-assets/DPRecorder-cli-${TAG}.zip"
-          cp "$(find artifacts -name 'DPRecorder-cli-magisk.zip' | head -1)" "release-assets/DPRecorder-cli-magisk-${TAG}.zip"
+          cp "$(find artifacts -name 'app-debug.apk' | head -1)" "release-assets/DPRecorder-Next-${TAG}-android-triple-abi.apk"
+          cp "$(find artifacts -name 'DPRecorder-Next-cli.zip' | head -1)" "release-assets/DPRecorder-Next-cli-${TAG}.zip"
+          cp "$(find artifacts -name 'DPRecorder-Next-cli-magisk.zip' | head -1)" "release-assets/DPRecorder-Next-cli-magisk-${TAG}.zip"
           # Windows
-          cp "$(find artifacts -path '*windows-x64*' -name '*setup.exe' | head -1)" "release-assets/DPRecorder-${TAG}-windows-x64-setup.exe"
+          cp "$(find artifacts -path '*windows-x64*' -name '*setup.exe' | head -1)" "release-assets/DPRecorder-Next-${TAG}-windows-x64-setup.exe"
           # Linux
-          cp "$(find artifacts -path '*linux-x64*' -name '*.deb' | head -1)" "release-assets/DPRecorder-${TAG}-linux-amd64.deb"
-          cp "$(find artifacts -path '*linux-x64*' -name '*.AppImage' | head -1)" "release-assets/DPRecorder-${TAG}-linux-x86_64.AppImage"
+          cp "$(find artifacts -path '*linux-x64*' -name '*.deb' | head -1)" "release-assets/DPRecorder-Next-${TAG}-linux-amd64.deb"
+          cp "$(find artifacts -path '*linux-x64*' -name '*.AppImage' | head -1)" "release-assets/DPRecorder-Next-${TAG}-linux-x86_64.AppImage"
           # macOS（仅 Apple Silicon）
-          cp "$(find artifacts -path '*macos-arm64*' -name '*.dmg' | head -1)" "release-assets/DPRecorder-${TAG}-macos-arm64.dmg"
+          cp "$(find artifacts -path '*macos-arm64*' -name '*.dmg' | head -1)" "release-assets/DPRecorder-Next-${TAG}-macos-arm64.dmg"
           echo "== Release 产物 =="
           ls -lh release-assets
           sha256sum release-assets/*

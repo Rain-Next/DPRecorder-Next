@@ -627,7 +627,7 @@ impl Task {
                                     estimate
                                 ));
                                 crate::common::set_console_title(&format!(
-                                    "DPRecorder — 渲染 {:.0}%",
+                                    "DPRecorder-Next — 渲染 {:.0}%",
                                     progress * 100.
                                 ));
                             }
@@ -659,7 +659,7 @@ impl Task {
                             info!("[任务] #{} 完成，用时 {}", self.id, format_duration(Duration::from_secs_f64(duration)));
                             child.wait().await?;
                             crate::common::console_progress_done();
-                            crate::common::set_console_title("DPRecorder");
+                            crate::common::set_console_title("DPRecorder-Next");
 
                             *self.status.lock().await = TaskStatus::Done {
                                 duration,
@@ -684,7 +684,7 @@ impl Task {
                         info!("[任务] #{} 已取消", self.id);
                         child.kill().await?;
                         crate::common::console_progress_done();
-                        crate::common::set_console_title("DPRecorder");
+                        crate::common::set_console_title("DPRecorder-Next");
                         *self.status.lock().await = TaskStatus::Canceled {
                             output: output_stderr,
                         };
@@ -709,7 +709,7 @@ impl Task {
         info!("[任务] #{} 未完成", self.id);
         let status = child.wait().await?;
         crate::common::console_progress_done();
-        crate::common::set_console_title("DPRecorder");
+        crate::common::set_console_title("DPRecorder-Next");
         if !status.success() {
             let reported = output_stderr.contains("[进程] 执行失败")
                 || output_stderr.contains("[崩溃]")
@@ -1051,7 +1051,7 @@ impl TaskQueue {
                         if let Err(err) = task.run().await {
                             // 失败时进度行还挂在最后一行上，先收尾，别让错误信息接在进度后面
                             crate::common::console_progress_done();
-                            crate::common::set_console_title("DPRecorder");
+                            crate::common::set_console_title("DPRecorder-Next");
                             let chain = crate::common::error_chain(&err);
                             error!("[任务] #{} 失败：{chain}", task.id);
                             // 这条错误发生在**任务本身**（起子进程失败、写参数失败……），

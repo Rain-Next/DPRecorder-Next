@@ -1,6 +1,6 @@
-# DPRecorder —— 单一 Cargo 工作区。
+# DPRecorder-Next —— 单一 Cargo 工作区。
 # DPS（原 Phire，早期工作名 DP-Simulator）与 DPR（原 Phi-Recorder，早期工作名 DP-Renderer）
-# 是同一个项目：两边共用这一份 Cargo.lock 与根目录下的 target/，项目整体叫 DPRecorder。
+# 是同一个项目：两边共用这一份 Cargo.lock 与根目录下的 target/，项目整体叫 DPRecorder-Next。
 # 那两个早期工作名从未发布过，正式使用前就已经改名为 DPS / DPR。
 # 注意：DPR 的运行时工作目录（assets / config.toml / respack / output）
 # 跟着 exe 走（见 src-tauri/src/common.rs::exe_dir），所以 target/ 的位置不能随便挪。

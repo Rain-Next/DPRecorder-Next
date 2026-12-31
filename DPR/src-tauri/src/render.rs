@@ -1805,7 +1805,7 @@ async fn render_main(cmd: bool, cli: &CliArgs) -> Result<i32> {
                 "[渲染] {:.0}%（{}/{} 帧，已用 {:.1}s，{}）",
                 progress, frame, video_frames, used, estimate
             ));
-            crate::common::set_console_title(&format!("DPRecorder — 渲染 {:.0}%", progress));
+            crate::common::set_console_title(&format!("DPRecorder-Next — 渲染 {:.0}%", progress));
         }
 
         // 渲染中途也复查余量：几分钟的片子能写掉好几 GB，写满时 ffmpeg 只会以
@@ -1924,7 +1924,7 @@ async fn render_main(cmd: bool, cli: &CliArgs) -> Result<i32> {
         crate::console!("[渲染] 完成 {}/{} 帧", video_frames, video_frames);
     }
     crate::common::console_progress_done();
-    crate::common::set_console_title("DPRecorder");
+    crate::common::set_console_title("DPRecorder-Next");
     let actual_render_time = render_time.elapsed().saturating_sub(pause_duration);
     stages.push(("渲染", actual_render_time));
     crate::console!(

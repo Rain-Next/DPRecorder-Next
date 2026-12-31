@@ -451,7 +451,7 @@ pub fn audio_silent() -> bool {
     AUDIO_SILENT.load(Ordering::SeqCst)
 }
 
-/// 离线录制 / 视频导出中。开着时连击标签显示 "DPRecorder"、暂停键隐藏。
+/// 离线录制 / 视频导出中。开着时连击标签显示 "DPRecorder-Next"、暂停键隐藏。
 static RECORDING: AtomicBool = AtomicBool::new(false);
 
 pub fn set_recording(recording: bool) {

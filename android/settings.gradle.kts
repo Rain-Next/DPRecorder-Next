@@ -21,5 +21,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "DPRecorder"
+rootProject.name = "DPRecorder-Next"
 include(":app")

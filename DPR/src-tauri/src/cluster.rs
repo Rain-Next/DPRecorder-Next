@@ -1,11 +1,11 @@
 //! 集群渲染：主节点（master）把任务队列里的谱面分发给局域网内的多个工作节点（worker，
-//! 桌面端 DPRecorder 或安卓端 DPRecorder），各节点用本机引擎渲染后回传成片，主节点汇总落盘。
+//! 桌面端 DPRecorder-Next 或安卓端 DPRecorder-Next），各节点用本机引擎渲染后回传成片，主节点汇总落盘。
 //!
 //! 只用标准库实现 HTTP 服务端与客户端（桌面端 Windows / macOS / Linux 通用）：
 //! - 主节点监听 `0.0.0.0:<port>`（默认 1017），worker 主动轮询（拉模式）：
 //!   `POST /api/cluster/register`、`POST /api/cluster/heartbeat`、`GET /api/cluster/poll`、
 //!   `GET /api/cluster/chart/<id>`、`POST /api/cluster/result`、`POST /api/cluster/fail`、`GET /api/cluster/info`；
-//! - 工作节点后台线程：注册 → 轮询任务 → 下载谱面 → 调用本机 `DPRecorder --render` → 上传成片；
+//! - 工作节点后台线程：注册 → 轮询任务 → 下载谱面 → 调用本机 `DPRecorder-Next --render` → 上传成片；
 //! - 主节点定时检查节点心跳（30 秒超时），失联节点的任务自动重新排队（最多 3 次）。
 
 use crate::render::RenderConfig;
@@ -93,7 +93,7 @@ impl Default for ClusterConfig {
             .or_else(|_| std::env::var("HOSTNAME"))
             .unwrap_or_else(|_| "PC".into());
         Self {
-            name: format!("DPRecorder@{host}"),
+            name: format!("DPRecorder-Next@{host}"),
             port: DEFAULT_PORT,
             output_dir: String::new(),
         }
@@ -198,7 +198,7 @@ impl ClusterState {
                 workers: HashMap::new(),
                 worker_running: false,
                 master_url: String::new(),
-                worker_name: format!("DPRecorder@{host}"),
+                worker_name: format!("DPRecorder-Next@{host}"),
                 worker_id: format!("w-{}", rand_hex(12)),
                 worker_task: None,
                 worker_progress: 0.0,

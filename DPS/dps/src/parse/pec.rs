@@ -128,7 +128,7 @@ impl<'a, T: Iterator<Item = &'a str>> Take for T {
 }
 
 /// 读 `~` 扩展行：`进度 横坐标` 成对出现，进度 `0` 是按键头、`1` 是尾端，
-/// 横坐标与按键行同一口径（÷ 1024）。这是 DPRecorder 自己扩展的 PEC 命令，
+/// 横坐标与按键行同一口径（÷ 1024）。这是 DPRecorder-Next 自己扩展的 PEC 命令，
 /// Malody Slide 转出来的滑动长条用它，第三方 PEC 播放器不认识这一行。
 fn take_hold_path<'a, I: Iterator<Item = &'a str>>(it: &mut I, note: &mut Note) -> Result<()> {
     let mut path = Vec::new();

@@ -1,6 +1,6 @@
 //! 失败诊断：把「这次为什么失败」连同环境信息写成一份能直接发给开发者看的文件。
 //!
-//! 渲染分两层进程：界面这一层起 `DPRecorder.exe render` 子进程，子进程再起 ffmpeg。
+//! 渲染分两层进程：界面这一层起 `DPRecorder-Next.exe render` 子进程，子进程再起 ffmpeg。
 //! 子进程崩在原生层（显卡驱动、OpenGL 上下文、编码器 DLL）时一行错误都留不下，父进程只拿到
 //! 一个退出码 —— 用户能贴过来的往往只有 `Child process exited abnormally (-2147024809)` 这一句，
 //! 看不出机器、显卡、编码器、ffmpeg 是哪一份。所以两处失败收尾都留一份报告：退出码解释、
@@ -202,7 +202,7 @@ pub fn write_report(title: &str, sections: &[(&str, &str)]) -> Option<PathBuf> {
     }
 
     let mut text = format!(
-        "DPRecorder 报告\n时间：{}\n类型：{title}\n",
+        "DPRecorder-Next 报告\n时间：{}\n类型：{title}\n",
         now.format("%Y-%m-%d %H:%M:%S")
     );
     for (key, value) in environment() {
@@ -246,7 +246,7 @@ fn sanitize_name(title: &str) -> String {
 /// 报告开头那几行「这台机器是什么样」。诊断页也直接用它，成功时也能导出。
 pub(crate) fn environment() -> Vec<(&'static str, String)> {
     let mut out: Vec<(&'static str, String)> = Vec::new();
-    out.push(("程序", format!("DPRecorder {}", env!("CARGO_PKG_VERSION"))));
+    out.push(("程序", format!("DPRecorder-Next {}", env!("CARGO_PKG_VERSION"))));
     out.push((
         "程序路径",
         std::env::current_exe()

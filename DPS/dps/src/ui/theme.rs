@@ -1,4 +1,4 @@
-//! 界面配色与直角几何：取自 DPRecorder 的 DeepDark 主题（`DPR/src/design/tokens.css`）。
+//! 界面配色与直角几何：取自 DPRecorder-Next 的 DeepDark 主题（`DPR/src/design/tokens.css`）。
 //!
 //! 两边的字体是同一份 `assets/font.ttf`，所以这里只管颜色与几何；改主题色时对着
 //! DPR 那份令牌改，两边才不会又走散。

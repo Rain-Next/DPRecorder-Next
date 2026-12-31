@@ -1,11 +1,11 @@
 [package]
 name = "dpr"
 version.workspace = true
-description = "DPRecorder"
+description = "DPRecorder-Next"
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
-default-run = "DPRecorder"
+default-run = "DPRecorder-Next"
 edition = "2021"
 rust-version = "1.77.2"
 
@@ -15,7 +15,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 
 # 可执行文件名跟产品名走：安装包、`.pez` 文件关联和「程序目录」都按这个名字找。
 [[bin]]
-name = "DPRecorder"
+name = "DPRecorder-Next"
 path = "src/main.rs"
 
 [build-dependencies]

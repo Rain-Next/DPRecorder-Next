@@ -5,8 +5,8 @@
 //! reload），stdout 每帧回一条播放状态，编辑器据此驱动时间轴与「改一下就刷新」的热重载。
 //! 协议见 `protocol.rs`。
 //!
-//! 这条线不单独出 exe：预览窗口与 DPRecorder 是同一个程序，只是走另一个入口
-//! （整份项目只有 DPRecorder 与 DPSimulator 两个程序，见 `DPR/src/parts.ts`）。
+//! 这条线不单独出 exe：预览窗口与 DPRecorder-Next 是同一个程序，只是走另一个入口
+//! （整份项目只有 DPRecorder-Next 一套程序名，渲染端与自带播放器共用，见 `DPR/src/parts.ts`）。
 
 mod cmd;
 mod preview;

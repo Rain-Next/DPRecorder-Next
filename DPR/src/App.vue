@@ -50,7 +50,6 @@ import TaskStrip from './components/TaskStrip.vue';
 import { pickActiveTask, useTasks } from './tasks';
 import { pageReady } from './pageLoad';
 import { PARTS, usePart, type PartId } from './parts';
-import { EXTEND_FEATURES, useExtendFeatures } from './config/extendFeatures';
 const appWindow = getCurrentWindow();
 /** 标题栏上显示的版本号：取自 `src-tauri/Cargo.toml` 的 `version`（`tauri.conf.json` 里没有版本号） */
 const appVersion = ref('');
@@ -105,7 +104,7 @@ function routerPush(name: string) {
 
 /**
  * 窗口当前显示哪一部分（DPR / DPE / 将来的 DPS）。
- * 切换器在标题栏左边、`DPRecorder` 名字右边：换部分只换左栏导航与首页路由，窗口本身不重建
+ * 切换器在标题栏左边、`DPRecorder-Next` 名字右边：换部分只换左栏导航与首页路由，窗口本身不重建
  * （渲染任务、批量列表这些状态在页面组件里，切走再切回来仍然在）。
  */
 const part = usePart();
@@ -141,26 +140,7 @@ watch(
  * 子项的 id 就是渲染页里锚点元素的 DOM id（<PhiGroup> 是 grp-xxx、<PhiSection> 是 sec-xxx），
  * 找不到锚点就退化为回到顶部，不会报错。
  */
-const extendFeatures = useExtendFeatures();
-const primaryNav = computed(() => {
-  const base = currentPart.value.nav;
-  const visibleFeatures = EXTEND_FEATURES.filter((f) => extendFeatures[f.key].value).map((f) => ({
-    name: f.name,
-    icon: f.icon,
-  }));
-  // Render 与 Extend 两侧都按开关显示特色功能入口；Editor 不受影响。
-  if (currentPart.value.id === 'dpr' || currentPart.value.id === 'extend') {
-    return [...base, ...visibleFeatures];
-  }
-  return base;
-});
-
-// 关掉某个特色功能时，如果正停在它的页面上，退回 Extend 开关页，避免留在已隐藏的入口。
-for (const feature of EXTEND_FEATURES) {
-  watch(extendFeatures[feature.key], (enabled) => {
-    if (!enabled && route.name === feature.name) routerPush('extend');
-  });
-}
+const primaryNav = computed(() => currentPart.value.nav);
 
 /**
  * 一级导航的选中态。左栏每一项都对应一条自己的路由，所以直接比路由名。
@@ -605,11 +585,11 @@ onUnmounted(() => {
   <v-app id="dpr">
     <v-sonner position="top-right" :offset="52" />
 
-    <!-- 标题栏：整条可拖拽。左边是 Render / Editor 切换器（挨着 DPRecorder 名字），右边是窗口按钮 -->
+    <!-- 标题栏：整条可拖拽。左边是 Render / Editor 切换器（挨着 DPRecorder-Next 名字），右边是窗口按钮 -->
     <header class="phi-titlebar" data-tauri-drag-region>
       <div class="phi-titlebar__brand" data-tauri-drag-region>
         <img src="./assets/favicon.png" alt="icon" class="phi-titlebar__logo" />
-        <span class="phi-titlebar__name">DPRecorder</span>
+        <span class="phi-titlebar__name">DPRecorder-Next</span>
         <span v-if="appVersion" class="phi-titlebar__version">v{{ appVersion }}</span>
         <button
           v-if="pendingUpdate"
@@ -998,7 +978,7 @@ html {
 }
 
 /* ---------- 部分切换器：Render / Editor ----------
-   挨着左边的 `DPRecorder` 名字；靠 1px 容器底色做出分隔线。直角、无圆角，与外壳的取法一致。
+   挨着左边的 `DPRecorder-Next` 名字；靠 1px 容器底色做出分隔线。直角、无圆角，与外壳的取法一致。
    两格等宽：用 grid 的 `1fr` 均分，不让标签字数与字宽把格子拉得不一样宽。 */
 .phi-parts {
   display: inline-grid;

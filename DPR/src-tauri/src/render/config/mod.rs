@@ -904,7 +904,7 @@ impl RenderConfig {
         if map.get("playerAvatar").is_some_and(serde_json::Value::is_null) {
             map.insert("playerAvatar".to_string(), serde_json::Value::String(String::new()));
         }
-        // 同理，引擎的 `player_rks` 是 `f32`（只给 DPSimulator 用，DPR 自己走 `BasicPlayer`），
+        // 同理，引擎的 `player_rks` 是 `f32`（只给引擎自带播放器用，DPR 自己走 `BasicPlayer`），
         // 界面上留空时是 `null`，直接交给引擎会报 `invalid type: null, expected f32`。
         if map.get("playerRks").is_some_and(serde_json::Value::is_null) {
             map.insert("playerRks".to_string(), serde_json::Value::from(0.0));

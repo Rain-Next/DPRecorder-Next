@@ -1,10 +1,10 @@
-// 由 `DPS/dps-ui/tools/gen_chart_panel.py` 从 DPRecorder 渲染页的谱面面板生成。
+// 由 `DPS/dps-ui/tools/gen_chart_panel.py` 从 DPRecorder-Next 渲染页的谱面面板生成。
 // 行顺序、分组、标题、介绍、灰显条件都照搬那边；改面板请改脚本后重新生成，不要手调这里。
 
 use super::{ExtKind, ExtRef, ExtRow};
 use dps::config::Config;
 
-/// 设置页「谱面」页：DPRecorder 渲染页里 grp-chart 的全部条目，顺序完全一致。
+/// 设置页「谱面」页：DPRecorder-Next 渲染页里 grp-chart 的全部条目，顺序完全一致。
 /// 标签与介绍键固定是 `item-<kebab(key)>` 与 `item-<kebab(key)>-tip`。
 const fn row(
     key: &'static str,

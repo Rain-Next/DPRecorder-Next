@@ -1,4 +1,4 @@
-// DPRecorder —— Android 宿主模块。
+// DPRecorder-Next —— Android 宿主模块。
 //
 // 分工：
 //   * Rust（crate `dps-android`）编出 libdps_engine.so，负责**引擎**：谱面解析、判定、
@@ -6,7 +6,7 @@
 //   * Kotlin + Compose 负责**外围界面**：首页、选歌、设置、结算、加载遮罩。
 //
 // 两边通过两套 JNI 相连：miniquad 的窗口/触摸（quad_native.QuadNative）与
-// 我们自己的引擎控制面（com.daogemm.dpr.engine.NativeEngine）。
+// 我们自己的引擎控制面（app.DPRecorder.Next.engine.NativeEngine）。
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -14,11 +14,11 @@ plugins {
 }
 
 android {
-    namespace = "com.daogemm.dpr"
+    namespace = "app.DPRecorder.Next"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.daogemm.dpr"
+        applicationId = "app.DPRecorder.Next"
         minSdk = 26
         // 28，不是最新：**噪域播放器要起 ffmpeg 子进程**，而 targetSdk 29 起系统禁止
         // 应用 exec 自己私有目录里的文件（W^X）。降到 28 才能把 ffmpeg 解到 filesDir

@@ -9,7 +9,7 @@
         android:allowBackup="false"
         android:hardwareAccelerated="true"
         android:icon="@drawable/ic_launcher"
-        android:label="DPSimulator"
+        android:label="DPRecorder-Next"
         android:usesCleartextTraffic="true"
         android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
 
@@ -26,7 +26,7 @@
 
         </activity>
 
-        <!-- 「用 DPSimulator 打开」/「分享到 DPSimulator」.pez / .zip 的入口放在两个转交活动上：
+        <!-- 「用 DPRecorder-Next 打开」/「分享到 DPRecorder-Next」.pez / .zip 的入口放在两个转交活动上：
              ImportChartActivity = 导入为谱面，ImportRespackActivity = 导入为资源包。
              系统「打开方式」列表里就是两个带名字的选项。真正的复制 / 解压 / 写数据在
              MainActivity 里做（两个活动只把文件与模式转交过去）。

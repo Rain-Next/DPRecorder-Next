@@ -11,23 +11,23 @@
 ## 主要功能
 
 - **渲染 / 批量 / 任务**：谱面信息、分辨率与帧率（最高 8K / 240fps）、编码器与质量、抗锯齿、皮肤与资源包、噪域、判定线 / 按键渲染、音频混音与响度、渲染起始 / 结束时间、谱面修改（扫线式 / 旋转式等）与 Riztime 合并。
-- **编辑器（Editor）**：编辑窗口、谱面修改、分数计算器、噪域播放器、Malody / Berry / Pjsk 导入、Riztime 合并、网上渲染。
+- **编辑器（Editor）**：编辑窗口、谱面修改、分数计算器、噪域播放器、Malody / Berry / Pjsk 导入、Riztime 合并。
 - **Android 端**：与桌面端同一套 `DPS` 引擎（JNI），三 ABI（`arm64-v8a` / `armeabi-v7a` / `x86`），支持导出到相册、命令行渲染（`command/`）、多语言（简体中文 / English / 日本語 / 繁體中文 / 한국어）。界面正迁移至 Tauri 2 + Vue 3 + Vuetify，Compose 界面暂停维护。
-- **Extender（顶栏第三部分）**：特色功能开关，控制 Render 侧栏里「网上渲染」「集群渲染」入口的显隐；服务启停仍在各自功能页内。
+- **Extender（顶栏第三部分）**：集中放置「网上渲染」「集群渲染」，侧栏固定显示这两个入口；服务启停仍在各自功能页内。
 - **网上渲染（LocalSend 协议）**：
   - 桌面端作为服务端（默认端口 `1016`，UDP 组播 `224.0.0.167:53317` 发现），接收局域网设备发来的 `.pez` / `.zip` / `.json` / `.pec`，可自动渲染并回传成片；
-  - Android 端提供「网上渲染」页，作为发送端选择谱面 → 发送到电脑 → 接收回传的成片（保存到 `/sdcard/DPRecorder/out`）。
+  - Android 端提供「网上渲染」页，作为发送端选择谱面 → 发送到电脑 → 接收回传的成片（保存到 `/sdcard/Android/data/app.DPRecorder.Next/files/video`）。
 - **集群渲染**：
   - 桌面端（Windows / macOS / Linux）「集群渲染」页可作主节点（HTTP 默认端口 `1017`）：添加谱面任务后自动分发给局域网内多个工作节点，节点失联 30 秒任务重新排队（最多 3 次），成片回传后汇总到输出目录；
   - 桌面端与 Android 端都可作为工作节点：连接主节点 → 拉取任务 → 下载谱面 → 本机引擎渲染 → 上传成片（Android 在「网上渲染」页底部的「集群渲染（作为工作节点）」区块连接）。
 
 ## 下载安装
 
-- **Android**：在 [Releases](https://github.com/RainSapce/DPRecorder-Next/releases) 下载最新的 `DPRecorder-vX.Y.Z-android-triple-abi.apk`（三 ABI，debug 签名，侧载测试用）。
+- **Android**：在 [Releases](https://github.com/RainSapce/DPRecorder-Next/releases) 下载最新的 `DPRecorder-Next-vX.Y.Z-android-triple-abi.apk`（三 ABI，debug 签名，侧载测试用）。
 - **桌面端**：在 Actions 的 `debug` 工作流（推送 main 触发）或各平台工作流手动运行的 artifact 下载：
-  - Linux x64：`DPRecorder-linux-x64`（deb / AppImage）
-  - macOS（仅 Apple Silicon）：`DPRecorder-macos-arm64`（dmg）
-  - Windows x64：`DPRecorder-windows-x64`（NSIS 安装包）
+  - Linux x64：`DPRecorder-Next-linux-x64`（deb / AppImage）
+  - macOS（仅 Apple Silicon）：`DPRecorder-Next-macos-arm64`（dmg）
+  - Windows x64：`DPRecorder-Next-windows-x64`（NSIS 安装包）
 
 ## 目录
 
@@ -36,7 +36,7 @@
 | `DPS/` | 引擎（Rust）6 个 crate：`dps` 核心库、`dps-android`（Android 宿主 + JNI）、`dps-ui`、`dps-main`、`prpr-avc`、`prpr-pbc` |
 | `DPR/` | 桌面端（Tauri 2）：`DPR/src/` 为 Vue 3 + Vuetify 界面，`DPR/src-tauri/` 为 Rust 后端 |
 | `android/` | Android 工程：Gradle + Kotlin / Jetpack Compose 界面 |
-| `command/` | 命令行说明（桌面端 `DPRecorder` 的 command 模式 + Android `dpr` 脚本），见 [`command/README.md`](command/README.md) |
+| `command/` | 命令行说明（桌面端 `DPRecorder-Next` 的 command 模式 + Android `dpr` 脚本），见 [`command/README.md`](command/README.md) |
 | `assets/` | 运行资源真源（Android 构建时由 Gradle 任务 `syncEngineAssets` 平铺进 APK） |
 | `docs/` | [`docs/AGENT.md`](docs/AGENT.md)（贡献者指南）、[`docs/rpen-rendering.md`](docs/rpen-rendering.md)（RPEN 噪域与渲染） |
 | `NOTICE`、`LICENSES/` | 代码谱系、第三方出处、许可与致谢 |
@@ -47,7 +47,7 @@
 
 需要 JDK 21、Android SDK（`platforms;android-36`、build-tools 36.x）、NDK r29、`cargo-ndk`，以及 Rust 目标 `aarch64-linux-android` / `armv7-linux-androideabi` / `i686-linux-android`。
 
-- **CI（推荐）**：推送到 `main` 自动触发 `.github/workflows/debug.yml`（四平台 debug 构建），Android 产物为 artifact `DPRecorder-<run_number>-triple-abi`（内含 `app-debug.apk`）；发版用 `release.yml`。
+- **CI（推荐）**：推送到 `main` 自动触发 `.github/workflows/debug.yml`（四平台 debug 构建），Android 产物为 artifact `DPRecorder-Next-<run_number>-triple-abi`（内含 `app-debug.apk`）；发版用 `release.yml`。
 - **发布**：推送 `v*` 标签，或手动运行 `release` 工作流并填 tag，生成 Release 并上传 APK 与 Android CLI 包。发版前同步根 `Cargo.toml` 的 `[workspace.package] version` 与 `android/app/build.gradle.kts` 的 `versionName` / `versionCode`。
 - **本地构建**：
 
@@ -66,9 +66,9 @@ cd android && ./gradlew assembleDebug   # 产物: app/build/outputs/apk/debug/ap
 支持 **Windows 10/11 x64**、**macOS（仅 Apple Silicon / arm64）**、**Linux x86_64**。需要 Rust、Node.js 20.19+ / 22.12+、pnpm，以及 `prpr-avc` 的 FFmpeg 静态库；Windows 另需 MSVC 工具链与 WebView2 Runtime，Linux 需 WebKitGTK 4.1 / GTK3 / ALSA 等开发包。
 
 - **CI**：
-  - `.github/workflows/debug.yml`：推送 `main` / 手动 → 调用 `android.yml`、`linux.yml`、`macos.yml`、`windows.yml`（reusable workflow）构建四平台 debug 版本，artifact 名带 `-debug` 后缀（Android 仍为 `DPRecorder-<run_number>-triple-abi`）
+  - `.github/workflows/debug.yml`：推送 `main` / 手动 → 调用 `android.yml`、`linux.yml`、`macos.yml`、`windows.yml`（reusable workflow）构建四平台 debug 版本，artifact 名带 `-debug` 后缀（Android 仍为 `DPRecorder-Next-<run_number>-triple-abi`）
   - `.github/workflows/release.yml`：推 `v*` 标签 / 手动填 tag → 构建四平台 release 版本并发布 GitHub Release（APK + CLI zip、Windows NSIS、Linux deb/AppImage、macOS dmg）
-  - 平台工作流也可单独手动运行：`linux.yml` → `DPRecorder-linux-x64`（deb / AppImage）、`macos.yml` → `DPRecorder-macos-arm64`（`macos-13` 交叉编译 `aarch64-apple-darwin`，dmg）、`windows.yml` → `DPRecorder-windows-x64`（NSIS）
+  - 平台工作流也可单独手动运行：`linux.yml` → `DPRecorder-Next-linux-x64`（deb / AppImage）、`macos.yml` → `DPRecorder-Next-macos-arm64`（`macos-13` 交叉编译 `aarch64-apple-darwin`，dmg）、`windows.yml` → `DPRecorder-Next-windows-x64`（NSIS）
 - **FFmpeg 静态库**：从 [prpr-avc-ffmpeg](https://github.com/TeamFlos/prpr-avc-ffmpeg/releases/latest) 下载对应 `<target>.tar.gz`，解压 `libav*.a` / `libsw*.a` 到 `DPS/prpr-avc/static-lib/<target>/`。
 - **本地构建**：
 
@@ -82,7 +82,7 @@ pnpm exec tauri build --target x86_64-pc-windows-msvc --bundles nsis
 ```
 
 - **运行时 FFmpeg**：渲染成片需要 ffmpeg 可执行文件；Windows 可在设置页一键下载，macOS / Linux 请自行安装（`brew install ffmpeg` / `apt install ffmpeg`）或放到程序目录旁。
-- **命令行**：`DPRecorder --render -i <谱面> -o <输出>`，另有 `--batch <目录>` / `--watch <目录>` / `--json` / `--skip-existing` 等，详见 [`command/README.md`](command/README.md)。
+- **命令行**：`DPRecorder-Next --render -i <谱面> -o <输出>`，另有 `--batch <目录>` / `--watch <目录>` / `--json` / `--skip-existing` 等，详见 [`command/README.md`](command/README.md)。
 - 完整步骤（wasm 引擎、命令行参数、平台配置拆分）见 [`docs/AGENT.md`](docs/AGENT.md#桌面端)。
 
 ## 许可与反馈

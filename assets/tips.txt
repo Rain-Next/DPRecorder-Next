@@ -958,7 +958,7 @@ Tip: tmp 是渲染过程用的临时目录
 Tip: 提示：本条没有提示
 Tip: 加载时别反复点开始
 Tip: 我是防沉迷
-Tip: DPRecorder 是谱面渲染器
+Tip: DPRecorder-Next 是谱面渲染器
 Tip: 激活性对调会交换实心与空档
 Tip: assets 是 DPS 与 DPR 共用的
 Tip: 没有画面时先查编码器与 ffmpeg
@@ -972,7 +972,7 @@ Tip: 它说没有
 Tip: 扫线式谱面也是后来加的
 Tip: 慢速练习比反复重开有效
 Tip: 正在渲染的任务不会中途换配置
-Tip: DPSimulator 是引擎自带的播放器
+Tip: DPRecorder-Next 是引擎自带的播放器
 Tip: 写下来比记在脑子里稳
 Tip: 正弦轨迹也是后来加的
 Tip: 仓库里最勤快的是 AI

@@ -2,7 +2,7 @@ plugins {
     id("com.android.application")
 }
 
-// 版本号跟 DPSimulator 走：仓库根 `Cargo.toml` 的 [workspace.package] version（DPS 与 DPR 共用这一份），
+// 版本号跟 DPRecorder-Next 走：仓库根 `Cargo.toml` 的 [workspace.package] version（DPS 与 DPR 共用这一份），
 // 不在 APK 工程里另写。versionCode 由三段版本号折算（major*10000 + minor*100 + patch），换版本重新打包即可。
 val simulatorVersion = run {
     val section = rootProject.file("../../Cargo.toml").readText().substringAfter("[workspace.package]")

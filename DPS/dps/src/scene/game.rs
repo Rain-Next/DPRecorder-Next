@@ -1869,9 +1869,9 @@ impl GameScene {
                         draw_text_aligned(ui, "COMBO", 0., btm + ct.y, (0.5, 0.5), 0.34 * scale_ratio, Color { a: color.a * c.a, ..color });
                         return;
                     }
-                    // 录制 / 导出时标签换成 DPRecorder（与桌面版 DPR 一致）。
+                    // 录制 / 导出时标签换成 DPRecorder-Next（与桌面版 DPR 一致）。
                     if crate::ext::recording() {
-                        draw_text_aligned(ui, "DPRecorder", 0., btm + ct.y, (0.5, 0.5), 0.34 * scale_ratio, Color { a: color.a * c.a, ..color });
+                        draw_text_aligned(ui, "DPRecorder-Next", 0., btm + ct.y, (0.5, 0.5), 0.34 * scale_ratio, Color { a: color.a * c.a, ..color });
                         return;
                     }
                     // 游玩（`play` 特性）只在真开 AUTOPLAY 时才换字；

@@ -16,7 +16,7 @@ use std::path::Path;
 /// 返回 `{"charts":[{...}],"audio":[...],"illustration":[...],"root":"..."}`；失败返回
 /// `{"error":"..."}`。字段名与桌面端 `MalodyProbe` 一致，Kotlin 侧共用同一份解析。
 #[no_mangle]
-pub unsafe extern "C" fn Java_com_daogemm_dpr_engine_NativeEngine_probeMalody(
+pub unsafe extern "C" fn Java_app_DPRecorder_Next_engine_NativeEngine_probeMalody(
     _: JNIEnv,
     _: jclass,
     path: jstring,
@@ -39,11 +39,11 @@ pub unsafe extern "C" fn Java_com_daogemm_dpr_engine_NativeEngine_probeMalody(
 
 /// 转换第 `chart` 张谱面，把产物写成 `<output_dir>/<名字>.pez`。
 ///
-/// `chart` 是 [`Java_com_daogemm_dpr_engine_NativeEngine_probeMalody`] 返回列表里的下标；
+/// `chart` 是 [`Java_app_DPRecorder_Next_engine_NativeEngine_probeMalody`] 返回列表里的下标；
 /// `line_y` / `gap` / `speed` / `width` 是排版参数（见 `malody::Options`）。
 /// 返回 `{"name":..,"notes":..,"path":..}` 或 `{"error":".."}`。
 #[no_mangle]
-pub unsafe extern "C" fn Java_com_daogemm_dpr_engine_NativeEngine_convertMalody(
+pub unsafe extern "C" fn Java_app_DPRecorder_Next_engine_NativeEngine_convertMalody(
     _: JNIEnv,
     _: jclass,
     path: jstring,
@@ -189,7 +189,7 @@ fn crc32(data: &[u8]) -> u32 {
 
 /// 读出视频信息：`{"duration":..,"width":..,"height":..,"fps":..,"hasAudio":..}`。
 #[no_mangle]
-pub unsafe extern "C" fn Java_com_daogemm_dpr_engine_NativeEngine_probeVideo(
+pub unsafe extern "C" fn Java_app_DPRecorder_Next_engine_NativeEngine_probeVideo(
     _: JNIEnv,
     _: jclass,
     path: jstring,
@@ -217,7 +217,7 @@ pub unsafe extern "C" fn Java_com_daogemm_dpr_engine_NativeEngine_probeVideo(
 /// 返回 `{"file":..,"dir":..,"entries":..,"cols":..,"rows":..,"frames":..,"duration":..}`
 /// 或 `{"error":".."}`。这是一条**长任务**（抽帧 + 写几十 MB 谱面），Kotlin 侧放后台线程调。
 #[no_mangle]
-pub unsafe extern "C" fn Java_com_daogemm_dpr_engine_NativeEngine_convertVideoNoise(
+pub unsafe extern "C" fn Java_app_DPRecorder_Next_engine_NativeEngine_convertVideoNoise(
     _: JNIEnv,
     _: jclass,
     video: jstring,
@@ -267,7 +267,7 @@ pub unsafe extern "C" fn Java_com_daogemm_dpr_engine_NativeEngine_convertVideoNo
 
 /// 生成进度：`{"running":..,"stage":"..","frame":..,"frames":..}`，界面按固定间隔轮询。
 #[no_mangle]
-pub unsafe extern "C" fn Java_com_daogemm_dpr_engine_NativeEngine_noiseProgress(_: JNIEnv, _: jclass) -> jstring {
+pub unsafe extern "C" fn Java_app_DPRecorder_Next_engine_NativeEngine_noiseProgress(_: JNIEnv, _: jclass) -> jstring {
     let p = crate::dpe::noise_player::progress();
     let json = format!(
         r#"{{"running":{},"stage":{},"frame":{},"frames":{}}}"#,
@@ -287,7 +287,7 @@ fn err_json(msg: impl AsRef<str>) -> String {
 
 /// 探明一份 Berry Melody 输入里能转什么。返回 `Probe` 的 JSON 或 `{"error":"..."}`。
 #[no_mangle]
-pub unsafe extern "C" fn Java_com_daogemm_dpr_engine_NativeEngine_probeBerry(
+pub unsafe extern "C" fn Java_app_DPRecorder_Next_engine_NativeEngine_probeBerry(
     _: JNIEnv,
     _: jclass,
     path: jstring,
@@ -306,7 +306,7 @@ pub unsafe extern "C" fn Java_com_daogemm_dpr_engine_NativeEngine_probeBerry(
 
 /// 转换 Berry 第 `chart` 张谱面，落成 `<output_dir>/<名字>.pez`。返回 `{"name","notes","path"}`。
 #[no_mangle]
-pub unsafe extern "C" fn Java_com_daogemm_dpr_engine_NativeEngine_convertBerry(
+pub unsafe extern "C" fn Java_app_DPRecorder_Next_engine_NativeEngine_convertBerry(
     _: JNIEnv,
     _: jclass,
     path: jstring,
@@ -350,7 +350,7 @@ pub unsafe extern "C" fn Java_com_daogemm_dpr_engine_NativeEngine_convertBerry(
 
 /// 探明一份 Project SEKAI 输入里能转什么。
 #[no_mangle]
-pub unsafe extern "C" fn Java_com_daogemm_dpr_engine_NativeEngine_probePjsk(
+pub unsafe extern "C" fn Java_app_DPRecorder_Next_engine_NativeEngine_probePjsk(
     _: JNIEnv,
     _: jclass,
     path: jstring,
@@ -369,7 +369,7 @@ pub unsafe extern "C" fn Java_com_daogemm_dpr_engine_NativeEngine_probePjsk(
 
 /// 转换 PJSK 第 `chart` 张谱面，落成 `<output_dir>/<名字>.pez`。返回 `{"name","notes","path"}`。
 #[no_mangle]
-pub unsafe extern "C" fn Java_com_daogemm_dpr_engine_NativeEngine_convertPjsk(
+pub unsafe extern "C" fn Java_app_DPRecorder_Next_engine_NativeEngine_convertPjsk(
     _: JNIEnv,
     _: jclass,
     path: jstring,
@@ -417,7 +417,7 @@ pub unsafe extern "C" fn Java_com_daogemm_dpr_engine_NativeEngine_convertPjsk(
 
 /// 读谱面：返回谱面信息 + 各键型数量（`ScoreChartInfo` JSON）。
 #[no_mangle]
-pub unsafe extern "C" fn Java_com_daogemm_dpr_engine_NativeEngine_scoreCalcProbe(
+pub unsafe extern "C" fn Java_app_DPRecorder_Next_engine_NativeEngine_scoreCalcProbe(
     _: JNIEnv,
     _: jclass,
     path: jstring,
@@ -436,7 +436,7 @@ pub unsafe extern "C" fn Java_com_daogemm_dpr_engine_NativeEngine_scoreCalcProbe
 
 /// 按目标分算候选策略：返回 `Vec<StrategyOption>` 的 JSON 数组。
 #[no_mangle]
-pub unsafe extern "C" fn Java_com_daogemm_dpr_engine_NativeEngine_scoreCalcPlan(
+pub unsafe extern "C" fn Java_app_DPRecorder_Next_engine_NativeEngine_scoreCalcPlan(
     _: JNIEnv,
     _: jclass,
     path: jstring,
@@ -463,7 +463,7 @@ pub unsafe extern "C" fn Java_com_daogemm_dpr_engine_NativeEngine_scoreCalcPlan(
 
 /// 把选中的策略写进新谱面包，返回产物路径 JSON 字符串（`"路径"`）或 `{"error":".."}`。
 #[no_mangle]
-pub unsafe extern "C" fn Java_com_daogemm_dpr_engine_NativeEngine_scoreCalcWrite(
+pub unsafe extern "C" fn Java_app_DPRecorder_Next_engine_NativeEngine_scoreCalcWrite(
     _: JNIEnv,
     _: jclass,
     source: jstring,
@@ -518,7 +518,7 @@ pub unsafe extern "C" fn Java_com_daogemm_dpr_engine_NativeEngine_scoreCalcWrite
 ///
 /// 返回 `ImportProbe` JSON；失败返回 `{"error":"..."}`。
 #[no_mangle]
-pub unsafe extern "C" fn Java_com_daogemm_dpr_engine_NativeEngine_riztimeProbe(
+pub unsafe extern "C" fn Java_app_DPRecorder_Next_engine_NativeEngine_riztimeProbe(
     _: JNIEnv,
     _: jclass,
     path: jstring,
@@ -539,7 +539,7 @@ pub unsafe extern "C" fn Java_com_daogemm_dpr_engine_NativeEngine_riztimeProbe(
 ///
 /// 返回 `{"path":..,"notes":..,"name":..}` 或 `{"error":".."}`。
 #[no_mangle]
-pub unsafe extern "C" fn Java_com_daogemm_dpr_engine_NativeEngine_riztimeMerge(
+pub unsafe extern "C" fn Java_app_DPRecorder_Next_engine_NativeEngine_riztimeMerge(
     _: JNIEnv,
     _: jclass,
     rizline_path: jstring,

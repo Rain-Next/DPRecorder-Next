@@ -1,4 +1,4 @@
-# DPRecorder → Android。手工维护：本文件由 tools/gen_ci_workflow.py 生成后贴到仓库，
+# DPRecorder-Next → Android。手工维护：本文件由 tools/gen_ci_workflow.py 生成后贴到仓库，
 # 生成器读的是本地 android/ 工程（那里有注释更完整的版本）。
 #
 # 只做一件事：在干净的 Ubuntu runner 上，从 tag v1.2.8 出发
@@ -219,7 +219,7 @@ jobs:
               }
           }
 
-          rootProject.name = "DPRecorder"
+          rootProject.name = "DPRecorder-Next"
           include(":app")
           DPREOF
           cat > src/android/build.gradle.kts <<'DPREOF'
@@ -235,7 +235,7 @@ jobs:
           DPREOF
           mkdir -p src/android/app
           cat > src/android/app/build.gradle.kts <<'DPREOF'
-          // DPRecorder —— Android 宿主模块。
+          // DPRecorder-Next —— Android 宿主模块。
           //
           // Rust 侧（DPS 引擎，crate `dps-ui`）编出 libdps_ui.so，用 jniLibs 方式打进 APK；
           // 这里只负责 Activity / SurfaceView / 权限 / 资源目录，不参与 Rust 编译，避免在
@@ -245,11 +245,11 @@ jobs:
           }
 
           android {
-              namespace = "com.daogemm.dpr"
+              namespace = "app.DPRecorder.Next"
               compileSdk = 36
 
               defaultConfig {
-                  applicationId = "com.daogemm.dpr"
+                  applicationId = "app.DPRecorder.Next"
                   minSdk = 26
                   targetSdk = 36
                   versionCode = 1
@@ -361,7 +361,7 @@ jobs:
           cat > src/android/app/src/main/res/values/strings.xml <<'DPREOF'
           <?xml version="1.0" encoding="utf-8"?>
           <resources>
-              <string name="app_name">DPRecorder</string>
+              <string name="app_name">DPRecorder-Next</string>
           </resources>
           DPREOF
           cat > src/android/app/src/main/res/values/styles.xml <<'DPREOF'
@@ -458,7 +458,7 @@ jobs:
           DPREOF
           mkdir -p src/android/app/src/main/java/com/daogemm/dpr
           cat > src/android/app/src/main/java/com/daogemm/dpr/MainActivity.java <<'DPREOF'
-          package com.daogemm.dpr;
+          package app.DPRecorder.Next;
 
           import android.app.Activity;
           import android.app.AlertDialog;
@@ -501,7 +501,7 @@ jobs:
            */
           public class MainActivity extends Activity implements SensorEventListener {
 
-              private static final String TAG = "DPRecorder";
+              private static final String TAG = "DPRecorder-Next";
               private static final int REQ_PICK_FILE = 1001;
 
               static {
@@ -759,7 +759,7 @@ jobs:
           }
           DPREOF
           cat > src/android/app/src/main/java/com/daogemm/dpr/QuadSurface.java <<'DPREOF'
-          package com.daogemm.dpr;
+          package app.DPRecorder.Next;
 
           import android.content.Context;
           import android.util.Log;
@@ -781,7 +781,7 @@ jobs:
            */
           final class QuadSurface extends SurfaceView implements View.OnTouchListener, View.OnKeyListener, SurfaceHolder.Callback {
 
-              private static final String TAG = "DPRecorder";
+              private static final String TAG = "DPRecorder-Next";
 
               QuadSurface(Context context) {
                   super(context);
@@ -1063,7 +1063,7 @@ jobs:
       - name: 上传 APK
         uses: actions/upload-artifact@v4
         with:
-          name: DPRecorder-${{ github.run_number }}-arm64-v8a
+          name: DPRecorder-Next-${{ github.run_number }}-arm64-v8a
           path: src/android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           compression-level: 0

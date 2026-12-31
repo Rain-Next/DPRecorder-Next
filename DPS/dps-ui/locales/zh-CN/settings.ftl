@@ -582,7 +582,7 @@ item-chart-debug-ui-bpm-color = BPM 变色
 item-chart-debug-ui-bpm-text-offset = BPM 文字偏移
 item-chart-debug-ui-bpm-text-size = BPM 文字字号
 
-# DPRecorder 谱面面板搬过来的标题与介绍。
+# DPRecorder-Next 谱面面板搬过来的标题与介绍。
 section-render-item = 元素
 section-chart-bg = 界面
 section-player = 玩家
@@ -697,7 +697,7 @@ ext-normal = 正常
 ext-all-good = 全 Good
 ext-all-bad = 全 Bad
 
-# DPRecorder 谱面面板搬过来的标题与介绍。
+# DPRecorder-Next 谱面面板搬过来的标题与介绍。
 item-judge-offset-tip = 判定时刻偏移（毫秒），正值延后、负值提前
 item-transparent-bg = 透明背景
 item-transparent-bg-tip = 不画背景图与底色；仅帧序列 / 单帧 PNG 保留透明通道；与鬼影效果、拖影效果互斥
@@ -718,7 +718,7 @@ judge-perfect = PERFECT
 judge-early-good = EARLY GOOD
 judge-early-bad = EARLY BAD
 
-# DPRecorder 谱面面板搬过来的标题与介绍。
+# DPRecorder-Next 谱面面板搬过来的标题与介绍。
 item-rizline-phi-style = Phi 样式
 item-rizline-phi-style-tip = 按键换成 Phigros 材质、界面换成 DPS 自己的；判定线、演出与镜头缩放照 Rizline 原样
 item-ghost-effect = 鬼影效果

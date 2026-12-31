@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# 安装 DPRecorder CLI。无需 root，也无需 Magisk。
+# 安装 DPRecorder-Next CLI。无需 root，也无需 Magisk。
 #
 #   sh install.sh                 # 自动选目录：Termux -> $PREFIX/bin，其余 -> /data/local/bin
 #   sh install.sh --termux        # 装到 Termux $PREFIX/bin

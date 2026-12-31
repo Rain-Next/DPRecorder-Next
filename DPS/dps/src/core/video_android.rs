@@ -1,4 +1,4 @@
-//! 视频解码的 Android 实现：把 `com.daogemm.dpr.engine.VideoDecoder`（MediaCodec）包成
+//! 视频解码的 Android 实现：把 `app.DPRecorder.Next.engine.VideoDecoder`（MediaCodec）包成
 //! 引擎侧的 [`VideoSource`]。
 //!
 //! 这一层只做三件事：创建 / 销毁 Java 对象、把「第几微秒」传下去、把返回的 I420
@@ -20,7 +20,7 @@ use std::{
 };
 
 /// `VideoDecoder` 的全局类引用。由 Kotlin 启动时通过
-/// `Java_com_daogemm_dpr_engine_NativeEngine_cacheVideoClass` 交进来 ——
+/// `Java_app_DPRecorder_Next_engine_NativeEngine_cacheVideoClass` 交进来 ——
 /// 原生线程上 `FindClass` 用的是 bootstrap classloader，找不到应用自己的类。
 static DECODER_CLASS: AtomicPtr<c_void> = AtomicPtr::new(std::ptr::null_mut());
 

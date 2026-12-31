@@ -1,30 +1,30 @@
-# DPRecorder 命令行说明
+# DPRecorder-Next 命令行说明
 
 两套命令行入口，参数语义与退出码保持一致（`0` 成功，`1` 失败，`2` 参数错误，`3` 因 `--skip-existing` 跳过）：
 
-- **桌面端 command（命令模式）**：Windows / macOS（Apple Silicon）/ Linux 的 `DPRecorder` 可执行文件（与图形界面同一个二进制）自带 `--render` / `--batch` / `--watch` 等命令；
+- **桌面端 command（命令模式）**：Windows / macOS（Apple Silicon）/ Linux 的 `DPRecorder-Next` 可执行文件（与图形界面同一个二进制）自带 `--render` / `--batch` / `--watch` 等命令；
 - **Android CLI**：`command/dpr`（独立的 POSIX sh 脚本，不是应用本体），通过 `am broadcast` 把谱面交给已安装的 Android 应用导出队列。
 
 ---
 
 ## 桌面端 command 模式（Windows / macOS / Linux）
 
-桌面端不是独立的命令行程序：`DPRecorder` 是图形界面应用本体，`DPRecorder --render -i <谱面> -o <输出目录>` 是同一个可执行文件自带的 command 模式，与界面共用同一套渲染引擎（命令模式下不开窗口）。
+桌面端不是独立的命令行程序：`DPRecorder-Next` 是图形界面应用本体，`DPRecorder-Next --render -i <谱面> -o <输出目录>` 是同一个可执行文件自带的 command 模式，与界面共用同一套渲染引擎（命令模式下不开窗口）。
 
 ### 可执行文件位置
 
 | 平台 | 路径 |
 | --- | --- |
-| Windows | 安装目录下 `DPRecorder.exe`，或构建产物 `target\release\DPRecorder.exe` |
-| macOS | `DPRecorder.app/Contents/MacOS/DPRecorder`（构建产物 `target/aarch64-apple-darwin/release/DPRecorder`） |
-| Linux | 安装后 `/usr/bin/DPRecorder`（构建产物 `target/x86_64-unknown-linux-gnu/release/DPRecorder`） |
+| Windows | 安装目录下 `DPRecorder-Next.exe`，或构建产物 `target\release\DPRecorder-Next.exe` |
+| macOS | `DPRecorder-Next.app/Contents/MacOS/DPRecorder-Next`（构建产物 `target/aarch64-apple-darwin/release/DPRecorder-Next`） |
+| Linux | 安装后 `/usr/bin/DPRecorder-Next`（构建产物 `target/x86_64-unknown-linux-gnu/release/DPRecorder-Next`） |
 
 ### 模式与参数
 
 ```sh
-DPRecorder --render -i chart.pez -o out/            # 单张渲染
-DPRecorder --batch charts/ -o out/ --skip-existing  # 批量渲染目录（每张起一个 --render 子进程）
-DPRecorder --watch charts/ -o out/ --json           # 常驻监听新增/改动谱面
+DPRecorder-Next --render -i chart.pez -o out/            # 单张渲染
+DPRecorder-Next --batch charts/ -o out/ --skip-existing  # 批量渲染目录（每张起一个 --render 子进程）
+DPRecorder-Next --watch charts/ -o out/ --json           # 常驻监听新增/改动谱面
 ```
 
 | 参数 | 说明 |
@@ -49,8 +49,8 @@ DPRecorder --watch charts/ -o out/ --json           # 常驻监听新增/改动�
 ### macOS / Linux 注意事项
 
 - **运行时 FFmpeg**：渲染成片需要系统里有 `ffmpeg`（`brew install ffmpeg` / `apt install ffmpeg`），或放到程序目录旁；设置页的「自动下载 FFmpeg」目前仅 Windows 可用。
-- **macOS**：只发布 Apple Silicon（arm64）版本；在 `.app` 内直接执行时，配置文件读取会回退到 `Contents/Resources/config.toml`，用户配置目录为 `~/Library/Application Support/com.daogemm.dpr`。
-- **Linux**：deb / AppImage 安装后资源位于 `/usr/lib/DPRecorder/`，配置文件同样兼容程序目录旁与 `/usr/lib/DPRecorder/config.toml`。
+- **macOS**：只发布 Apple Silicon（arm64）版本；在 `.app` 内直接执行时，配置文件读取会回退到 `Contents/Resources/config.toml`，用户配置目录为 `~/Library/Application Support/app.DPRecorder.Next`。
+- **Linux**：deb / AppImage 安装后资源位于 `/usr/lib/DPRecorder-Next/`，配置文件同样兼容程序目录旁与 `/usr/lib/DPRecorder-Next/config.toml`。
 - **Linux 纯命令行不需要 X11 / 桌面**：`--render` / `--batch` / `--watch` / `--frames` / `--time` / `--snapshot`（以及界面派生的渲染子进程）走 EGL 无窗口上下文（`EGL_PLATFORM_SURFACELESS_MESA` + 1×1 pbuffer + GLES2），不读 `DISPLAY`、不加载 libX11，无头服务器 / 容器里可直接运行；只需系统装有 `libEGL.so.1` 与 GLES2 驱动（Ubuntu 上 `apt install libegl1 libgles2`，Mesa 的 llvmpipe 软件渲染也可用）。没有 libEGL 或驱动不支持 surfaceless 时会自动回退到原来的 X11 / Wayland 路径（那时才需要 `DISPLAY` / `WAYLAND_DISPLAY`）。
 - **`--preview` / `--play` / `--tweakoffset`** 是交互式预览，需要开窗口，仍要求桌面会话（Linux 需 X11/Wayland，macOS 需登录的图形会话）。
 - `--batch` / `--watch` 起的子进程就是当前可执行文件本身，无需额外设置 PATH。
@@ -60,20 +60,20 @@ DPRecorder --watch charts/ -o out/ --json           # 常驻监听新增/改动�
 ## Android CLI（无需 root / Magisk）
 
 对齐桌面端命令行渲染入口：**不需要 Magisk，也不改系统分区**。`dpr` 只是一个 POSIX sh 脚本，
-通过 `am broadcast` 把谱面交给已安装的 DPRecorder 应用，复用应用内的导出队列
-（验谱面 → 离屏渲染 → 编码 → 混音 → 落盘到 `/sdcard/DPRecorder/out`）。
+通过 `am broadcast` 把谱面交给已安装的 DPRecorder-Next 应用，复用应用内的导出队列
+（验谱面 → 离屏渲染 → 编码 → 混音 → 落盘到 `/sdcard/Android/data/app.DPRecorder.Next/files/video`）。
 
 > **权限前提**：`am broadcast` 需要 `adb shell` 或 root 权限；普通 Termux 应用 UID 无此权限，
 > 直接运行会报权限错误。另外 Android 10+ 限制后台 Activity 启动，进程被杀后请先手动打开一次
-> DPRecorder，再执行命令。首次使用请在应用内授予「所有文件访问权限」。
-> CLI 会从 `/sdcard/DPRecorder/out/.dpr-cli/token` 读取应用生成的随机 token 做鉴权。
+> DPRecorder-Next，再执行命令。首次使用请在应用内授予「所有文件访问权限」。
+> CLI 会从 `/sdcard/Android/data/app.DPRecorder.Next/files/token/token` 读取应用生成的随机 token 做鉴权。
 
 ### 安装（任选一种）
 
 1. **adb shell / 已 root 但没装 Magisk（无需改系统分区）**
 
    ```sh
-   unzip DPRecorder-cli.zip -d /data/local/tmp/dpr-cli
+   unzip DPRecorder-Next-cli.zip -d /data/local/tmp/dpr-cli
    sh /data/local/tmp/dpr-cli/install.sh --local
    export PATH=/data/local/bin:$PATH
    dpr --help
@@ -85,13 +85,13 @@ DPRecorder --watch charts/ -o out/ --json           # 常驻监听新增/改动�
 
 2. **Magisk / KernelSU / APatch（可选）**
 
-   刷入 `DPRecorder-cli-magisk.zip`（由本目录 `command/build.sh` 打包，元数据在 `command/magisk/`），
+   刷入 `DPRecorder-Next-cli-magisk.zip`（由本目录 `command/build.sh` 打包，元数据在 `command/magisk/`），
    模块会把同一个 `command/dpr` 挂载到 `/system/bin/dpr`，全局可直接调用 `dpr`，重启后依然生效。
 
 ### 用法
 
 ```sh
-dpr --render --input /sdcard/charts/xxx.pez --output /sdcard/DPRecorder/out --fps 120
+dpr --render --input /sdcard/charts/xxx.pez --output /sdcard/Android/data/app.DPRecorder.Next/files/video --fps 120
 dpr --batch /sdcard/charts --resolution 1920x1080 --skip-existing
 dpr --watch /sdcard/charts --json
 ```
@@ -107,7 +107,7 @@ dpr --watch /sdcard/charts --json
 | 选项 | 说明 |
 | --- | --- |
 | `--input` / `-i <路径>` | 谱面文件 / 目录 |
-| `--output` / `-o <路径>` | 输出文件或目录（默认 `/sdcard/DPRecorder/out`，完成后扫入媒体库） |
+| `--output` / `-o <路径>` | 输出文件或目录（默认 `/sdcard/Android/data/app.DPRecorder.Next/files/video`，完成后扫入媒体库） |
 | `--config` / `-c <文件\|JSON>` | 引擎配置覆盖（桌面端同款 JSON；文件会读成 JSON 字符串），与当前配置合并后下发 |
 | `--preset <名字>` | 应用内保存的渲染预设（可与 `--config` 叠加） |
 | `--resolution <WxH>` | 导出分辨率（默认取应用设置 1920x1080；支持 `x` / `X` / `×`；宽高自动向下取偶） |
@@ -138,8 +138,8 @@ dpr --watch /sdcard/charts --json
 
 ```sh
 bash command/build.sh      # 需要 python3；产物在 command/dist/
-#   DPRecorder-cli.zip         通用 CLI（无需 root / Magisk）
-#   DPRecorder-cli-magisk.zip  可选 Magisk / KernelSU / APatch 模块
+#   DPRecorder-Next-cli.zip         通用 CLI（无需 root / Magisk）
+#   DPRecorder-Next-cli-magisk.zip  可选 Magisk / KernelSU / APatch 模块
 ```
 
 `build.sh` 只调用 `zip.py` 打 zip；`release` 工作流会自动打包并随 Release 上传这两个 zip。

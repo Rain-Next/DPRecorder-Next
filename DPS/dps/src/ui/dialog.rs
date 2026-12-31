@@ -5,7 +5,7 @@ use crate::scene::show_message;
 use anyhow::Error;
 use macroquad::prelude::*;
 
-/// 弹窗皮肤：与 DPRecorder 的 `design/dialog.css` 对齐 —— 32% 黑遮罩、88% 不透明的
+/// 弹窗皮肤：与 DPRecorder-Next 的 `design/dialog.css` 对齐 —— 32% 黑遮罩、88% 不透明的
 /// 深底、1 px 描边、直角；标题居中不加粗，正文纯白，操作项是右对齐的纯文字按钮。
 ///
 /// 常规提示框、评级框、标签框、下拉浮层都套这一套，改弹窗样式只改这里。
