@@ -6,12 +6,13 @@ import { useStorage } from '@vueuse/core';
  * DPRecorder 只有一个窗口：标题栏里 `DPRecorder` 名字右边的切换器决定窗口里放哪一部分，
  * 左栏一级导航、切换时落到的首页路由都按当前部分走（见 `App.vue` 的 `currentPart` / `switchPart`）。
  *
- * 窗口的两个部分（切换器上写 `Render` / `Editor`）：
+ * 窗口的三个部分（切换器上写 `Render` / `Editor` / `Extender`）：
  * - Render：录制与渲染这条线（内部仍叫 dpr）。
  * - Editor：谱面编辑与工具这条线（内部仍叫 dpe），改谱面时主程序另起一份预览进程看效果。
- * - DPS = DPSimulator：移动端的第三部分，但它的界面要另做一套，不进这个窗口的切换器。
+ * - Extend：特色功能开关（网上渲染、集群渲染），开关决定 Render 侧栏里显示哪些入口。
+ * - DPS = DPSimulator：移动端的另一套界面，不进这个窗口的切换器。
  */
-export type PartId = 'dpr' | 'dpe';
+export type PartId = 'dpr' | 'dpe' | 'extend';
 
 export interface PartNavItem {
   /** 路由名，同时是左栏标签的 i18n 键 */
@@ -45,11 +46,9 @@ export const PARTS: Part[] = [
       // DPR 自己的谱面列表，只用来批量渲染（DPE 的谱面列表是另一份，两边不共用）
       { name: 'batch', icon: 'mdi-filmstrip-box-multiple' },
       { name: 'tasks', icon: 'mdi-server' },
-      // 网上渲染：局域网 LocalSend 接收谱面 → 自动渲染 → 回传
-      { name: 'net-render', icon: 'mdi-lan-connect' },
-      // 集群渲染：主节点把谱面任务分发给局域网多台机器并行渲染
-      { name: 'cluster', icon: 'mdi-server-network' },
+      // 网上渲染 / 集群渲染改由 Extend 的开关动态追加，见 App.vue 的 primaryNav
     ],
+    // 两条特色路由也认在 Render 下：从 Render 侧栏点进去时切换器不会跳到 Extend。
     routes: ['render', 'bind', 'batch', 'tasks', 'net-render', 'cluster', 'settings'],
   },
   {
@@ -82,6 +81,14 @@ export const PARTS: Part[] = [
       'pjsk-import',
       'settings',
     ],
+  },
+  {
+    id: 'extend',
+    label: 'Extender',
+    home: 'extend',
+    nav: [{ name: 'extend', icon: 'mdi-tune-variant' }],
+    // 从 Extend 页进入对应功能时留在 Extend，不弹回 Render
+    routes: ['extend', 'net-render', 'cluster'],
   },
 ];
 

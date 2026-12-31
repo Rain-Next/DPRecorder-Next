@@ -50,6 +50,7 @@ import TaskStrip from './components/TaskStrip.vue';
 import { pickActiveTask, useTasks } from './tasks';
 import { pageReady } from './pageLoad';
 import { PARTS, usePart, type PartId } from './parts';
+import { EXTEND_FEATURES, useExtendFeatures } from './config/extendFeatures';
 const appWindow = getCurrentWindow();
 /** 标题栏上显示的版本号：取自 `src-tauri/Cargo.toml` 的 `version`（`tauri.conf.json` 里没有版本号） */
 const appVersion = ref('');
@@ -140,7 +141,26 @@ watch(
  * 子项的 id 就是渲染页里锚点元素的 DOM id（<PhiGroup> 是 grp-xxx、<PhiSection> 是 sec-xxx），
  * 找不到锚点就退化为回到顶部，不会报错。
  */
-const primaryNav = computed(() => currentPart.value.nav);
+const extendFeatures = useExtendFeatures();
+const primaryNav = computed(() => {
+  const base = currentPart.value.nav;
+  const visibleFeatures = EXTEND_FEATURES.filter((f) => extendFeatures[f.key].value).map((f) => ({
+    name: f.name,
+    icon: f.icon,
+  }));
+  // Render 与 Extend 两侧都按开关显示特色功能入口；Editor 不受影响。
+  if (currentPart.value.id === 'dpr' || currentPart.value.id === 'extend') {
+    return [...base, ...visibleFeatures];
+  }
+  return base;
+});
+
+// 关掉某个特色功能时，如果正停在它的页面上，退回 Extend 开关页，避免留在已隐藏的入口。
+for (const feature of EXTEND_FEATURES) {
+  watch(extendFeatures[feature.key], (enabled) => {
+    if (!enabled && route.name === feature.name) routerPush('extend');
+  });
+}
 
 /**
  * 一级导航的选中态。左栏每一项都对应一条自己的路由，所以直接比路由名。
