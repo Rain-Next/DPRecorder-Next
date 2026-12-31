@@ -15,6 +15,7 @@
 - **渲染 / 批量 / 任务**：谱面信息、分辨率与帧率（最高 8K / 240fps）、编码器与质量、抗锯齿、皮肤与资源包、噪域、判定线 / 按键渲染、音频混音与响度、渲染起始 / 结束时间、谱面修改（扫线式 / 旋转式等）与 Riztime 合并。
 - **编辑器（Editor）**：编辑窗口、谱面修改、分数计算器、噪域播放器、Malody / Berry / Pjsk 导入、Riztime 合并。
 - **Android 端**：Tauri 2 + Vue 3 + Vuetify（WebView）移动界面，复用桌面 DPR 的渲染 / 任务 / 设置 / 编辑工具页面并做触控适配；继续使用原 Kotlin 后端（新包名 `app.DPRecorder.Next`）与同一套 `DPS` 引擎（JNI），三 ABI（`arm64-v8a` / `armeabi-v7a` / `x86`），支持导出、命令行渲染（`command/`）。
+  - 内置开发者选项：1.2 秒内连续点击屏幕左上角 5 次打开面板，可开启性能覆盖层（FPS / 最长帧 / JS 堆 / DOM / 桥接耗时）、慢帧告警、桥接耗时日志、禁用动画、布局边界与栅格，以及复制设备信息。
 - **Extender（顶栏第三部分）**：集中放置「网上渲染」「集群渲染」，侧栏固定显示这两个入口；服务启停仍在各自功能页内。
 - **网上渲染（LocalSend 协议）**：
   - 桌面端作为服务端（默认端口 `1016`，UDP 组播 `224.0.0.167:53317` 发现），接收局域网设备发来的 `.pez` / `.zip` / `.json` / `.pec`，可自动渲染并回传成片；
@@ -97,6 +98,7 @@ pnpm exec tauri build --target x86_64-pc-windows-msvc --bundles nsis
 ## 许可与反馈
 
 - 以 [GNU GPL-3.0](LICENSE) 发布；逐项出处、版权与致谢见 [`NOTICE`](NOTICE)，第三方许可证见 [`LICENSES/`](LICENSES/)。
+- Android 端的移动界面与触控适配参考了 **[XylosK14/DPRecorder-Android](https://github.com/XylosK14/DPRecorder-Android)** 的移植实现，感谢其工作。
 - 「网上渲染」的 LocalSend 协议实现（`DPR/src-tauri/src/netrender.rs`、Android `net/NetRenderClient.kt`）按 **Apache-2.0** 授权（协议来自 [localsend/localsend](https://github.com/localsend/localsend)，原文见 [`LICENSES/Apache-2.0.txt`](LICENSES/Apache-2.0.txt)），并入本仓库后整体按 GPL-3.0 分发。
 - **非官方**：与 Pigeon Games（Phigros）、TeamFlos（Phira）、Mojang AB / Microsoft 均无任何隶属、授权或赞助关系；相关游戏名与商标归各自权利人。请勿用它伪造游玩成绩或官方内容。
 - 问题与建议请在本仓库开 [Issue](https://github.com/RainSapce/DPRecorder-Next/issues)；桌面端上游问题请找 [DaogeMM/DPRecorder](https://github.com/DaogeMM/DPRecorder)。
