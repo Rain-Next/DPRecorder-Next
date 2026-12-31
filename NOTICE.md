@@ -27,7 +27,7 @@
 | `DPR/src-tauri/src/netrender.rs`、`DPR/src/NetRenderView.vue`（「网上渲染」：LocalSend 协议局域网收谱面并回传成片） | 协议参照 [LocalSend](https://github.com/localsend/localsend)（LocalSend v2 团队传输协议，按其公开协议独立实现，未拷贝其源码） | Apache-2.0（原文见 `LICENSES/Apache-2.0.txt`；原项目版权行 Copyright 2022-2026 Tien Nam Do；与 GPL-3.0 兼容，并入本仓库后按 GPL-3.0 整体分发） |
 | `DPS/dps/src/core/shaders/` 的 10 个基础着色器（`chromatic` / `circle_blur` / `fisheye` / `glitch` / `grayscale` / `noise` / `pixel` / `radial_blur` / `shockwave` / `vignette`） | 取自 [PhiZone/player](https://github.com/PhiZone/player) 的 `static/game/shaders/`（commit `5b19054`），仅调整换行与文件名；谱面自带的 `.glsl` 按 [PhiZone/player](https://github.com/PhiZone/player) 的片段着色器约定加载 | MPL-2.0（原文见 `LICENSES/MPL-2.0.txt`；与 GPL-3.0 兼容，并入本仓库后整体按 GPL-3.0 分发，源文件保持可获取） |
 
-命名：引擎 **DPS**、桌面渲染器 **DPR**，整个项目叫 **DPRecorder-Next**；早期工作名 `DP-Simulator` / `DP-Recorder` / `DP-Renderer` 从未发布、也从未正式使用过。
+命名：引擎 **DPS**、桌面渲染器 **DPR**，整个项目叫 **DPRecorder-Next**；上游的早期工作名 `DP-Simulator` / `DP-Recorder` / `DP-Renderer` 从未发布、也从未正式使用过。
 
 上游依赖里还有几个自定义 fork（都在 `github.com/2278535805/` 下）：[`prpr-macroquad`](https://github.com/2278535805/prpr-macroquad)、[`prpr-miniquad`](https://github.com/2278535805/prpr-miniquad)、[`sasa`](https://github.com/2278535805/sasa)、[`oboe-rs`](https://github.com/2278535805/oboe-rs) —— 它们对应的上游项目版权归各自作者。其余 Rust 依赖见 [`Cargo.lock`](Cargo.lock)，前端依赖见 [`DPR/pnpm-lock.yaml`](DPR/pnpm-lock.yaml)，各依其自身许可证。
 
@@ -55,7 +55,7 @@
 
 ## 5. 致谢
 
-**DaogeMM**（[DaogeMM/DPRecorder](https://github.com/DaogeMM/DPRecorder)，本仓库的 fork 来源与桌面端基础）；Phi-Recorder 的作者 **HLMC**、**Mivik**；Phira 与 phira-render 的 **TeamFlos** 及其贡献者；Phira-Pro 的维护者；RE:CH-RZL-RUST 的作者 **CHCAT1320**（Rizline 谱面渲染器，`DPS/dps/src/rizline/` 由它移植而来）；**Maturing-Etern** 的 [Mil-Recorder](https://github.com/Maturing-Etern/Mil-Recorder)（Milthm UI 的参考实现，HUD、判定线、命中特效与背景处理照它改写）；[PhiZone/player](https://github.com/PhiZone/player) 的作者与贡献者（内置片段着色器与谱面着色器约定）；以及所有被直接或间接引用的开源项目作者；**LocalSend** 的作者 **Tien Nam Do** 与贡献者（[localsend/localsend](https://github.com/localsend/localsend)，其 Apache-2.0 协议的 LocalSend v2 文件传输协议是「网上渲染」的协议依据）；**RainSpace**（[@RainSapce](https://github.com/RainSapce)，本仓库 Android 移植的维护者）；**XylosK14**（[XylosK14/DPRecorder-Android](https://github.com/XylosK14/DPRecorder-Android)，Android 端移动界面适配的参考实现，其点击导入、全屏/返回键处理、开发者选项与性能覆盖层等适配思路为本仓库 Android 界面提供了参考）。
+**DaogeMM**（[DaogeMM/DPRecorder](https://github.com/DaogeMM/DPRecorder)，本仓库的 fork 来源与桌面端基础）；Phi-Recorder 的作者 **HLMC**、**Mivik**；Phira 与 phira-render 的 **TeamFlos** 及其贡献者；Phira-Pro 的维护者；RE:CH-RZL-RUST 的作者 **CHCAT1320**（Rizline 谱面渲染器，`DPS/dps/src/rizline/` 由它移植而来）；**Maturing-Etern** 的 [Mil-Recorder](https://github.com/Maturing-Etern/Mil-Recorder)（Milthm UI 的参考实现，HUD、判定线、命中特效与背景处理照它改写）；[PhiZone/player](https://github.com/PhiZone/player) 的作者与贡献者（内置片段着色器与谱面着色器约定）；**LocalSend** 的作者 **Tien Nam Do** 与贡献者（[localsend/localsend](https://github.com/localsend/localsend)，其 Apache-2.0 协议的 LocalSend v2 文件传输协议是「网上渲染」的协议依据）；**XylosK14**（[XylosK14/DPRecorder-Android](https://github.com/XylosK14/DPRecorder-Android)，Android 端移动界面适配的参考实现，其点击导入、全屏/返回键处理、开发者选项与性能覆盖层等适配思路为本仓库 Android 界面提供了参考）。;**RainSpace**（[@RainSapce](https://github.com/RainSapce)，本仓库移植的维护者）；以及所有被直接或间接引用的开源项目作者。
 
 ## 6. 非官方声明
 
