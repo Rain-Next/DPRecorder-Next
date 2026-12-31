@@ -74,8 +74,8 @@ pnpm exec tauri android build --debug --apk --target aarch64 armv7 i686
 
 - **CI**：
   - `.github/workflows/debug.yml`：推送 `main` / 手动 → 调用 `android.yml`、`linux.yml`、`macos.yml`、`windows.yml`（reusable workflow）构建四平台 debug 版本，artifact 名带 `-debug` 后缀（Android 仍为 `DPRecorder-Next-<run_number>-triple-abi`，由 Tauri Android 工程产出）
-  - `.github/workflows/release.yml`：推 `v*` 标签 / 手动填 tag → 构建四平台 release 版本并发布 GitHub Release（APK + CLI zip、Windows NSIS、Linux deb/AppImage、macOS dmg）
-  - 平台工作流也可单独手动运行：`linux.yml` → `DPRecorder-Next-linux-x64`（deb / AppImage）、`macos.yml` → `DPRecorder-Next-macos-arm64`（`macos-13` 交叉编译 `aarch64-apple-darwin`，dmg）、`windows.yml` → `DPRecorder-Next-windows-x64`（NSIS）
+  - `.github/workflows/release.yml`：推 `v*` 标签 / 手动填 tag → 构建四平台 release 版本并发布 GitHub Release（APK + CLI zip、Windows NSIS、Linux deb/rpm/AppImage/tar.gz/Arch pacman、macOS dmg）
+  - 平台工作流也可单独手动运行：`linux.yml` → `DPRecorder-Next-linux-x64`（deb / rpm / AppImage / tar.gz / Arch pacman）、`macos.yml` → `DPRecorder-Next-macos-arm64`（`macos-13` 交叉编译 `aarch64-apple-darwin`，dmg）、`windows.yml` → `DPRecorder-Next-windows-x64`（NSIS）
 - **FFmpeg 静态库**：从 [prpr-avc-ffmpeg](https://github.com/TeamFlos/prpr-avc-ffmpeg/releases/latest) 下载对应 `<target>.tar.gz`，解压 `libav*.a` / `libsw*.a` 到 `DPS/prpr-avc/static-lib/<target>/`。
 - **本地构建**：
 

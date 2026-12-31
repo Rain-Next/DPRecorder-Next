@@ -86,7 +86,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          FLAGS="--target x86_64-unknown-linux-gnu --bundles deb,rpm,appimage,tar.gz"
+          FLAGS="--target x86_64-unknown-linux-gnu --bundles deb,rpm,appimage"
           if [ "$PROFILE" = "debug" ]; then
             FLAGS="--debug $FLAGS"
           fi
@@ -100,10 +100,19 @@ jobs:
           cp target/x86_64-unknown-linux-gnu/$PROFILE/bundle/deb/*.deb dist-out/
           cp target/x86_64-unknown-linux-gnu/$PROFILE/bundle/rpm/*.rpm dist-out/
           cp target/x86_64-unknown-linux-gnu/$PROFILE/bundle/appimage/*.AppImage dist-out/
-          cp target/x86_64-unknown-linux-gnu/$PROFILE/bundle/tar.gz/*.tar.gz dist-out/
+
+          # Tauri 没有 tar.gz bundle 目标，便携版由二进制 + assets + config.toml 手动打包
+          VER="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
+          BIN="target/x86_64-unknown-linux-gnu/$PROFILE/DPRecorder-Next"
+          [ -f "$BIN" ] || { echo "找不到 Linux 二进制：$BIN" >&2; exit 1; }
+          TAR_STAGE="$(mktemp -d)"
+          cp "$BIN" "$TAR_STAGE/DPRecorder-Next"
+          cp -r assets "$TAR_STAGE/assets"
+          cp DPR/src-tauri/config.toml "$TAR_STAGE/config.toml"
+          tar -czf "dist-out/DPRecorder-Next-${VER}-x86_64.tar.gz" -C "$TAR_STAGE" .
+          rm -rf "$TAR_STAGE"
 
           # Arch pacman 包：从 deb 解出 /usr 标准布局，补 .PKGINFO 后打成 .pkg.tar.zst
-          VER="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)"
           PKGVER="${VER//-/.}"
           ARCHROOT="$(mktemp -d)"
           dpkg-deb -x "$(ls target/x86_64-unknown-linux-gnu/$PROFILE/bundle/deb/*.deb | head -1)" "$ARCHROOT"
