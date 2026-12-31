@@ -83,11 +83,34 @@ jobs:
           SYSROOT="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib"
           cp "$SYSROOT/aarch64-linux-android/libc++_shared.so" android/app/src/main/jniLibs/arm64-v8a/
           ls -lh android/app/src/main/jniLibs/arm64-v8a/
+      - name: Apply Kotlin compile fix
+        run: |
+          set -euo pipefail
+          F="DPR/src-tauri/gen/android/app/src/main/java/app/DPRecorder/Next/DprBridge.kt"
+          python3 - "$F" <<'PY'
+          import sys
+          p = sys.argv[1]
+          s = open(p).read()
+          old = 'copyToCache(context, uri, "import")'
+          new = 'copyToCache(c, uri, "import")'
+          assert old in s, 'expected context reference not found'
+          open(p, 'w').write(s.replace(old, new, 1))
+          PY
+          grep -n 'copyToCache(c, uri, "import")' "$F"
       - name: Build APK (arm64)
         run: |
           set -euo pipefail
           cd DPR
           pnpm exec tauri android build --debug --apk --ci --target aarch64
+      - name: Commit Kotlin fix and clean temp workflow
+        run: |
+          set -euo pipefail
+          git config user.name RainSapce
+          git config user.email rx_next@outlook.com
+          git add DPR/src-tauri/gen/android/app/src/main/java/app/DPRecorder/Next/DprBridge.kt
+          git rm .github/workflows/tmp-android-build.yml
+          git commit -m "修复 pick.files 桥接未定义 context，修正 Android Kotlin 编译"
+          git push origin HEAD:main
       - name: Collect APK and publish URL
         run: |
           set -euo pipefail
