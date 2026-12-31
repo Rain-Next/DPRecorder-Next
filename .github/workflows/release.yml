@@ -57,7 +57,9 @@ jobs:
           echo "== 下载到的文件 =="
           find artifacts -type f | sort
           # Android
-          cp "$(find artifacts -name 'app-debug.apk' | head -1)" "release-assets/DPRecorder-Next-${TAG}-android-triple-abi.apk"
+          APK="$(find artifacts -name '*.apk' | sort | head -1)"
+          [ -n "$APK" ] || { echo "找不到 Android APK" >&2; exit 1; }
+          cp "$APK" "release-assets/DPRecorder-Next-${TAG}-android-triple-abi.apk"
           cp "$(find artifacts -name 'DPRecorder-Next-cli.zip' | head -1)" "release-assets/DPRecorder-Next-cli-${TAG}.zip"
           cp "$(find artifacts -name 'DPRecorder-Next-cli-magisk.zip' | head -1)" "release-assets/DPRecorder-Next-cli-magisk-${TAG}.zip"
           # Windows（仅 NSIS 安装程序）

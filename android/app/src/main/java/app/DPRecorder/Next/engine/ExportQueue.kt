@@ -6,10 +6,6 @@ import android.content.Context
 import android.net.Uri
 import android.os.SystemClock
 import android.util.Log
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import app.DPRecorder.Next.RenderService
 import app.DPRecorder.Next.chart.ChartEntry
 import app.DPRecorder.Next.settings.GameSettings
@@ -110,18 +106,18 @@ class ExportQueue(private val host: ExportHost, private val context: Context) {
     private var fpsWindowFrame = 0
     private var renderFps = 0.0
 
-    val tasks = mutableStateListOf<ExportTask>()
+    val tasks = mutableListOf<ExportTask>()
 
     /** 已装载、等待引擎 Started 的任务。 */
-    var pendingId by mutableStateOf<String?>(null)
+    var pendingId: String? = null
         private set
 
     /** 正在渲染编码的任务。 */
-    var activeId by mutableStateOf<String?>(null)
+    var activeId: String? = null
         private set
 
     /** 最近入队的一条，供单曲导出对话框显示结果。 */
-    var lastId by mutableStateOf<String?>(null)
+    var lastId: String? = null
         private set
 
     /**
@@ -131,7 +127,7 @@ class ExportQueue(private val host: ExportHost, private val context: Context) {
      * DONE 任务，对话框一打开就直接跳到「导出完成」，参数页永远出不来 ——
      * 表现就是「渲染一次之后再也不能渲染」。
      */
-    var epoch by mutableStateOf(0)
+    var epoch: Int = 0
         private set
 
     val activeTask: ExportTask? get() = tasks.firstOrNull { it.id == activeId }
@@ -171,7 +167,7 @@ class ExportQueue(private val host: ExportHost, private val context: Context) {
                 id = "t${System.currentTimeMillis()}_${(Math.random() * 1e6).toInt()}",
                 chart = chart,
                 spec = spec,
-                enableHitSound = (app.DPRecorder.Next.ui.RenderConfigData.get("enableHitSound") as? Boolean) ?: true,
+                enableHitSound = (app.DPRecorder.Next.settings.RenderConfigData.get("enableHitSound") as? Boolean) ?: true,
             )
             tasks.add(task)
             lastId = task.id
@@ -503,16 +499,16 @@ class ExportQueue(private val host: ExportHost, private val context: Context) {
         // 引擎离线合成的打击音轨（`Cmd::Export` 写的 wav）；缺失就当没有按键音。
         val sfx = task.tempSfx.takeIf { it.isNotBlank() }?.let { java.io.File(it) }?.takeIf { it.isFile && it.length() > 44 }
         // 音乐音量与播放时听到的一致（设置页「音乐音量」）。
-        val volume = app.DPRecorder.Next.ui.RenderConfigData.get("volumeMusic")
+        val volume = app.DPRecorder.Next.settings.RenderConfigData.get("volumeMusic")
             ?.toString()?.toFloatOrNull() ?: 1f
         fun num(key: String, def: Float): Float =
-            app.DPRecorder.Next.ui.RenderConfigData.get(key)?.toString()?.toFloatOrNull() ?: def
+            app.DPRecorder.Next.settings.RenderConfigData.get(key)?.toString()?.toFloatOrNull() ?: def
         val musicLeft = num("musicLeftGain", 1f)
         val musicRight = num("musicRightGain", 1f)
         val sfxLeft = num("sfxLeftGain", 1f)
         val sfxRight = num("sfxRightGain", 1f)
         val limitThreshold = num("limitThreshold", 0.5f)
-        val forceLimit = app.DPRecorder.Next.ui.RenderConfigData.get("forceLimit") != false
+        val forceLimit = app.DPRecorder.Next.settings.RenderConfigData.get("forceLimit") != false
         // 混音这一层的参数全打出来：一旦成片又没声音，先看这行就知道是
         // 音乐路径丢了、打击音没写出来，还是 offset/时长不对。
         Log.i(
@@ -729,7 +725,7 @@ class ExportQueue(private val host: ExportHost, private val context: Context) {
         val task = tasks[i]
         pendingId = task.id
         tasks[i] = task.copy(status = ExportStatus.LOADING, frame = 0, total = 0, error = "")
-        val baseJson = app.DPRecorder.Next.ui.RenderConfigData.engineJsonFor(task.chart.path, forExport = true)
+        val baseJson = app.DPRecorder.Next.settings.RenderConfigData.engineJsonFor(task.chart.path, forExport = true)
         // CLI `--config` / `--preset` 只覆盖这一条任务的引擎配置，不污染用户界面配置；
         // 导出语义（autoplay / interactive）始终强制，避免覆盖项把暂停按钮带进成片。
         val json = if (task.cliConfigOverride.isBlank()) baseJson else runCatching {
@@ -746,7 +742,7 @@ class ExportQueue(private val host: ExportHost, private val context: Context) {
         }.onFailure {
             Log.w("ExportQueue", "CLI 配置覆盖解析失败，回退默认配置", it)
         }.getOrDefault(baseJson)
-        val cfg = app.DPRecorder.Next.ui.RenderConfigData
+        val cfg = app.DPRecorder.Next.settings.RenderConfigData
         // Android 导出管线不支持倒放（音乐不会倒放）与变速（时间轴/音乐不缩放）：直接拒绝并提示。
         val reject = when {
             cfg.get("reverse") == true -> tr("安卓导出暂不支持「谱面倒放」，请关闭后重试")
@@ -815,7 +811,7 @@ class ExportQueue(private val host: ExportHost, private val context: Context) {
     }
 
     private fun formatFileName(task: ExportTask): String {
-        val pattern = app.DPRecorder.Next.ui.RenderConfigData.get("fileNameFormat").toString()
+        val pattern = app.DPRecorder.Next.settings.RenderConfigData.get("fileNameFormat").toString()
         val now = System.currentTimeMillis()
         val date = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(now)
         val time = SimpleDateFormat("HH-MM-SS", Locale.US).format(now)

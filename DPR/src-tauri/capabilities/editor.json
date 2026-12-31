@@ -1,6 +1,11 @@
 {
   "identifier": "editor",
   "description": "「编辑窗口」那个独立 webview（label = editor）的权限：它能监听后端的 editor-draft-changed、能操作自己的窗口，也要能弹文件选择框（导入素材）。",
+  "platforms": [
+    "linux",
+    "macOS",
+    "windows"
+  ],
   "local": true,
   "windows": [
     "editor"

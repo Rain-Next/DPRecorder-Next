@@ -1,7 +1,6 @@
 package app.DPRecorder.Next.settings
 
 import android.content.Context
-import app.DPRecorder.Next.ui.RenderConfigData
 import org.json.JSONObject
 
 /**

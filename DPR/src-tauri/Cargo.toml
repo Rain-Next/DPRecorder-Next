@@ -21,7 +21,14 @@ path = "src/main.rs"
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
-[dependencies]
+[target.'cfg(target_os = "android")'.dependencies]
+serde = { version = "1.0.217", features = ["derive"] }
+serde_json = "1.0.138"
+anyhow = { version = "1.0.95", features = ["backtrace"] }
+tracing = "0.1.37"
+tauri = { version = "2.9.4", features = ["protocol-asset"] }
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
 # env_logger = "0.11.6"
 serde_json = "1.0.138"
 toml = "0.7.3"
@@ -66,7 +73,8 @@ chardetng = "0.1.17"
 encoding_rs = "0.8.42"
 # sysinfo = "0.29.0"
 
-[target.'cfg(windows)'.dependencies]
+
+[target.'cfg(all(windows, not(target_os = "android")))'.dependencies]
 winapi = { version = "0.3", features = ["wincon", "consoleapi", "processenv", "winuser", "shellapi", "winreg"] }
 
 [features]

@@ -1,0 +1,9 @@
+{
+  "build": {
+    "beforeBuildCommand": "pnpm build:android",
+    "beforeDevCommand": "pnpm dev:android"
+  },
+  "bundle": {
+    "resources": {}
+  }
+}

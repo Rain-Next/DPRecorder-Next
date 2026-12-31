@@ -9,7 +9,7 @@ import app.DPRecorder.Next.engine.EngineHost
 import app.DPRecorder.Next.engine.ExportSpec
 import app.DPRecorder.Next.engine.ExportStatus
 import app.DPRecorder.Next.engine.ExportTask
-import app.DPRecorder.Next.ui.RenderConfigData
+import app.DPRecorder.Next.settings.RenderConfigData
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection

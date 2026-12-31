@@ -12,11 +12,11 @@
 
 - **渲染 / 批量 / 任务**：谱面信息、分辨率与帧率（最高 8K / 240fps）、编码器与质量、抗锯齿、皮肤与资源包、噪域、判定线 / 按键渲染、音频混音与响度、渲染起始 / 结束时间、谱面修改（扫线式 / 旋转式等）与 Riztime 合并。
 - **编辑器（Editor）**：编辑窗口、谱面修改、分数计算器、噪域播放器、Malody / Berry / Pjsk 导入、Riztime 合并。
-- **Android 端**：与桌面端同一套 `DPS` 引擎（JNI），三 ABI（`arm64-v8a` / `armeabi-v7a` / `x86`），支持导出到相册、命令行渲染（`command/`）、多语言（简体中文 / English / 日本語 / 繁體中文 / 한국어）。界面正迁移至 Tauri 2 + Vue 3 + Vuetify，Compose 界面暂停维护。
+- **Android 端**：Tauri 2 + Vue 3 + Vuetify（WebView）移动界面，复用桌面 DPR 的渲染 / 任务 / 设置 / 编辑工具页面并做触控适配；继续使用原 Kotlin 后端（新包名 `app.DPRecorder.Next`）与同一套 `DPS` 引擎（JNI），三 ABI（`arm64-v8a` / `armeabi-v7a` / `x86`），支持导出、命令行渲染（`command/`）。
 - **Extender（顶栏第三部分）**：集中放置「网上渲染」「集群渲染」，侧栏固定显示这两个入口；服务启停仍在各自功能页内。
 - **网上渲染（LocalSend 协议）**：
   - 桌面端作为服务端（默认端口 `1016`，UDP 组播 `224.0.0.167:53317` 发现），接收局域网设备发来的 `.pez` / `.zip` / `.json` / `.pec`，可自动渲染并回传成片；
-  - Android 端提供「网上渲染」页，作为发送端选择谱面 → 发送到电脑 → 接收回传的成片（保存到 `/sdcard/Android/data/app.DPRecorder.Next/files/video`）。
+  - Android 端提供「网上渲染」页，作为发送端选择谱面 → 发送到电脑 → 接收回传的成片（保存到 `/sdcard/Android/data/app.DPRecorder.Next/files/video`）；「扩展功能」页可开关特色功能入口。
 - **集群渲染**：
   - 桌面端（Windows / macOS / Linux）「集群渲染」页可作主节点（HTTP 默认端口 `1017`）：添加谱面任务后自动分发给局域网内多个工作节点，节点失联 30 秒任务重新排队（最多 3 次），成片回传后汇总到输出目录；
   - 桌面端与 Android 端都可作为工作节点：连接主节点 → 拉取任务 → 下载谱面 → 本机引擎渲染 → 上传成片（Android 在「网上渲染」页底部的「集群渲染（作为工作节点）」区块连接）。
@@ -34,8 +34,8 @@
 | 路径 | 作用 |
 | --- | --- |
 | `DPS/` | 引擎（Rust）6 个 crate：`dps` 核心库、`dps-android`（Android 宿主 + JNI）、`dps-ui`、`dps-main`、`prpr-avc`、`prpr-pbc` |
-| `DPR/` | 桌面端（Tauri 2）：`DPR/src/` 为 Vue 3 + Vuetify 界面，`DPR/src-tauri/` 为 Rust 后端 |
-| `android/` | Android 工程：Gradle + Kotlin / Jetpack Compose 界面 |
+| `DPR/` | 桌面端与 Android 共用（Tauri 2 + Vue 3 + Vuetify）：`DPR/src/` 为桌面界面，`DPR/src/android/` 为 Android 移动界面，`DPR/src-tauri/` 为 Rust 壳；`DPR/src-tauri/gen/android/` 为 Android Tauri 工程 |
+| `android/` | Android Kotlin 后端（包 `app.DPRecorder.Next`：引擎宿主 / 导出队列 / MediaCodec / SAF / CLI / 网络 / 工具 / 编辑器导出）与引擎原生库产出目录；旧 Compose 界面已删除 |
 | `command/` | 命令行说明（桌面端 `DPRecorder-Next` 的 command 模式 + Android `dpr` 脚本），见 [`command/README.md`](command/README.md) |
 | `assets/` | 运行资源真源（Android 构建时由 Gradle 任务 `syncEngineAssets` 平铺进 APK） |
 | `docs/` | [`docs/AGENT.md`](docs/AGENT.md)（贡献者指南）、[`docs/rpen-rendering.md`](docs/rpen-rendering.md)（RPEN 噪域与渲染） |
@@ -45,28 +45,35 @@
 
 ### Android
 
-需要 JDK 21、Android SDK（`platforms;android-36`、build-tools 36.x）、NDK r29、`cargo-ndk`，以及 Rust 目标 `aarch64-linux-android` / `armv7-linux-androideabi` / `i686-linux-android`。
+需要 JDK 21、Android SDK（`platforms;android-36`、build-tools 36.x）、NDK r29、`cargo-ndk`、Node.js 22 + pnpm 11，以及 Rust 目标 `aarch64-linux-android` / `armv7-linux-androideabi` / `i686-linux-android`。
 
-- **CI（推荐）**：推送到 `main` 自动触发 `.github/workflows/debug.yml`（四平台 debug 构建），Android 产物为 artifact `DPRecorder-Next-<run_number>-triple-abi`（内含 `app-debug.apk`）；发版用 `release.yml`。
-- **发布**：推送 `v*` 标签，或手动运行 `release` 工作流并填 tag，生成 Release 并上传 APK 与 Android CLI 包。发版前同步根 `Cargo.toml` 的 `[workspace.package] version` 与 `android/app/build.gradle.kts` 的 `versionName` / `versionCode`。
+- **CI（推荐）**：推送到 `main` 自动触发 `.github/workflows/debug.yml`（四平台 debug 构建），Android 产物为 artifact `DPRecorder-Next-<run_number>-triple-abi`（由 Tauri Android 工程产出的三 ABI APK，debug 签名）；发版用 `release.yml`。
+- **发布**：推送 `v*` 标签，或手动运行 `release` 工作流并填 tag，生成 Release 并上传 APK 与 Android CLI 包。发版前同步根 `Cargo.toml` 的 `[workspace.package] version` 与 `DPR/src-tauri/gen/android/app/build.gradle.kts` 的 `versionName` / `versionCode`。
 - **本地构建**：
 
 ```bash
+# 1) 前端依赖
+pnpm --dir DPR install
+# 2) 引擎三 ABI 原生库（落在 android/app/src/main/jniLibs，Gradle 会一并打包）
 for abi in arm64-v8a armeabi-v7a x86; do
   cargo ndk -t "$abi" -o android/app/src/main/jniLibs build -p dps-android --release
 done
 # 从同一 NDK sysroot 拷 libc++_shared.so 到各 ABI 目录（缺了会一打开就闪退）
-cd android && ./gradlew assembleDebug   # 产物: app/build/outputs/apk/debug/app-debug.apk
+# 3) Tauri Android 打包（Gradle 同时编译 android/ 下的新包 Kotlin 后端与 Vue 前端）
+cd DPR
+export JAVA_HOME=/path/to/jdk21 ANDROID_HOME=/path/to/android-sdk NDK_HOME=/path/to/ndk
+pnpm exec tauri android build --debug --apk --target aarch64 armv7 i686
+# 产物: DPR/src-tauri/gen/android/app/build/outputs/apk/.../*.apk
 ```
 
-也可用 `android/build-native.sh`（Windows 为 `build-native.ps1`）一键编译原生库。首次构建的依赖重写、已知限制与排查见 [`android/README.md`](android/README.md)。
+只检查前端/类型可跑 `pnpm --dir DPR build:android`。也可用 `android/build-native.sh`（Windows 为 `build-native.ps1`）一键编译原生库。首次构建的依赖重写、已知限制与排查见 [`android/README.md`](android/README.md)。
 
 ### 桌面端
 
 支持 **Windows 10/11 x64**、**macOS（仅 Apple Silicon / arm64）**、**Linux x86_64**。需要 Rust、Node.js 20.19+ / 22.12+、pnpm，以及 `prpr-avc` 的 FFmpeg 静态库；Windows 另需 MSVC 工具链与 WebView2 Runtime，Linux 需 WebKitGTK 4.1 / GTK3 / ALSA 等开发包。
 
 - **CI**：
-  - `.github/workflows/debug.yml`：推送 `main` / 手动 → 调用 `android.yml`、`linux.yml`、`macos.yml`、`windows.yml`（reusable workflow）构建四平台 debug 版本，artifact 名带 `-debug` 后缀（Android 仍为 `DPRecorder-Next-<run_number>-triple-abi`）
+  - `.github/workflows/debug.yml`：推送 `main` / 手动 → 调用 `android.yml`、`linux.yml`、`macos.yml`、`windows.yml`（reusable workflow）构建四平台 debug 版本，artifact 名带 `-debug` 后缀（Android 仍为 `DPRecorder-Next-<run_number>-triple-abi`，由 Tauri Android 工程产出）
   - `.github/workflows/release.yml`：推 `v*` 标签 / 手动填 tag → 构建四平台 release 版本并发布 GitHub Release（APK + CLI zip、Windows NSIS、Linux deb/AppImage、macOS dmg）
   - 平台工作流也可单独手动运行：`linux.yml` → `DPRecorder-Next-linux-x64`（deb / AppImage）、`macos.yml` → `DPRecorder-Next-macos-arm64`（`macos-13` 交叉编译 `aarch64-apple-darwin`，dmg）、`windows.yml` → `DPRecorder-Next-windows-x64`（NSIS）
 - **FFmpeg 静态库**：从 [prpr-avc-ffmpeg](https://github.com/TeamFlos/prpr-avc-ffmpeg/releases/latest) 下载对应 `<target>.tar.gz`，解压 `libav*.a` / `libsw*.a` 到 `DPS/prpr-avc/static-lib/<target>/`。

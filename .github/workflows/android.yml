@@ -26,7 +26,7 @@ concurrency:
 jobs:
   apk:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -52,17 +52,38 @@ jobs:
       - name: NDK + platform + build-tools
         run: |
           set -euo pipefail
+          NDK_VERSION=""
           for v in 29.0.14206865 28.2.13676358 27.0.12077973; do
             if "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --install "ndk;$v" >/dev/null 2>&1; then
+              NDK_VERSION="$v"
               echo "NDK: $v"
               break
             fi
           done
+          [ -n "$NDK_VERSION" ] || { echo "找不到可安装的 NDK（r29 / r28 / r27）" >&2; exit 1; }
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
           "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --install "platforms;android-36"
           for bt in 36.0.0 35.0.0; do
             "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --install "build-tools;$bt" >/dev/null 2>&1 && break
           done
+          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --install "platform-tools" >/dev/null 2>&1 || true
           ls "$ANDROID_HOME/ndk" "$ANDROID_HOME/platforms"
+
+      - name: Node + pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: '11'
+          package_json_file: DPR/package.json
+          run_install: false
+
+      - name: Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+          cache-dependency-path: DPR/pnpm-lock.yaml
 
       - name: Rust + Android targets
         uses: dtolnay/rust-toolchain@stable
@@ -73,7 +94,10 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: .
-          key: android-triple-abi-v1
+          key: android-tauri-triple-abi-v1
+
+      - name: 安装前端依赖
+        run: pnpm --dir DPR install --frozen-lockfile
 
       - name: dps 宿主单元测试（谱面校验 / 配置 / PEC / 粒子曲线）
         run: |
@@ -103,16 +127,15 @@ jobs:
       - name: cargo-ndk
         run: cargo install cargo-ndk --locked
 
-      - name: 编译三 ABI native 库（arm64 / arm32 / x86）
+      - name: 编译三 ABI 引擎库（arm64 / arm32 / x86）
         run: |
           set -euo pipefail
           export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
           export ANDROID_SDK_ROOT="$ANDROID_HOME"
-          NDK="$(ls -d "$ANDROID_HOME"/ndk/* 2>/dev/null | sort -V | tail -1)"
-          [ -n "$NDK" ] || { echo "找不到 NDK" >&2; exit 1; }
-          export ANDROID_NDK_HOME="$NDK"
-          export ANDROID_NDK_ROOT="$NDK"
-          echo "NDK=$NDK"
+          export ANDROID_NDK_HOME="${ANDROID_NDK_HOME:-$NDK_HOME}"
+          export ANDROID_NDK_ROOT="$ANDROID_NDK_HOME"
+          export NDK_HOME="$ANDROID_NDK_HOME"
+          echo "NDK=$NDK_HOME"
 
           # 旧 fork 地址映射到 Mivik 仓库：Cargo 解析 git 源时不再撞 404。
           export GIT_CONFIG_COUNT=3
@@ -131,32 +154,32 @@ jobs:
             cargo ndk -t "$abi" -o android/app/src/main/jniLibs build -p dps-android --release
           done
 
-          SYSROOT="$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib"
+          SYSROOT="$NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib"
           cp "$SYSROOT/aarch64-linux-android/libc++_shared.so" android/app/src/main/jniLibs/arm64-v8a/
           cp "$SYSROOT/arm-linux-androideabi/libc++_shared.so" android/app/src/main/jniLibs/armeabi-v7a/
           cp "$SYSROOT/i686-linux-android/libc++_shared.so" android/app/src/main/jniLibs/x86/
           ls -lh android/app/src/main/jniLibs/*/
 
-      - name: Gradle 8.13
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.13'
-
-      - name: 打包 APK
+      - name: Tauri Android 打包（Vue 3 + Vuetify WebView 壳）
         run: |
-          cd android
-          gradle --no-daemon --stacktrace assembleDebug
+          set -euo pipefail
+          cd DPR
+          pnpm exec tauri android build --debug --apk --ci --target aarch64 armv7 i686
 
       - name: 产物信息
         run: |
-          ls -lh android/app/build/outputs/apk/debug/
-          unzip -l android/app/build/outputs/apk/debug/app-debug.apk | grep -E 'lib/.*/libdps_engine.so|assets/font.ttf|AndroidManifest.xml' | head -20
+          set -euo pipefail
+          APK_DIR="DPR/src-tauri/gen/android/app/build/outputs/apk"
+          ls -lh "$APK_DIR"/*/*/*.apk 2>/dev/null || find "$APK_DIR" -name '*.apk' -exec ls -lh {} +
+          APK="$(find "$APK_DIR" -name '*.apk' | head -1)"
+          echo "APK=$APK" >> "$GITHUB_ENV"
+          unzip -l "$APK" | grep -E 'lib/(arm64-v8a|armeabi-v7a|x86)/lib(dps_engine|dpr_lib|c\+\+_shared)\.so|assets/(font\.ttf|config\.toml)|AndroidManifest.xml' | head -30
 
       - name: 上传 APK
         uses: actions/upload-artifact@v4
         with:
           name: DPRecorder-Next-${{ github.run_number }}-triple-abi
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: DPR/src-tauri/gen/android/app/build/outputs/apk/**/*.apk
           if-no-files-found: error
           compression-level: 0
 

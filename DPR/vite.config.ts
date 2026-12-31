@@ -104,7 +104,11 @@ function mdiWoff2Only(): Plugin {
 // https://vitejs.dev/config/
 export default defineConfig(({ mode }) => {
   process.env = { ...process.env, ...loadEnv(mode, process.cwd()) };
+  const androidTarget = process.env.VITE_DPR_TARGET === 'android' || process.env.TAURI_ENV_PLATFORM === 'android';
   return {
+    define: {
+      __DPR_ANDROID__: JSON.stringify(androidTarget),
+    },
     plugins: [
       vue(),
       // 按需引入：模板里用到的 Vuetify 组件才会进包。不再在 `main.ts` 里全量注册

@@ -1,9 +1,6 @@
 package app.DPRecorder.Next.i18n
 
 import android.content.Context
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 
 /**
  * 轻量多语言：以简体中文原文为 key，按系统语言查表返回译文。
@@ -11,12 +8,13 @@ import androidx.compose.runtime.setValue
  * 支持：简体中文（默认 / 原文）、English、日本語、繁體中文（zh-TW / zh-HK / zh-MO）、한국어。
  * 其他语言回落到 English。表里没有的条目回落原文，保证不会显示成空串或 key。
  *
- * `lang` 是 Compose 状态：在组合里调用 [tr] 会订阅它，系统语言变化时
- * 各 Activity 的 `onConfigurationChanged` 重新 [init] 即可触发重组。
+ * `lang` 是普通状态变量（Tauri WebView 界面不依赖 Compose 重组）；
+ * 系统语言变化时各 Activity 的 `onConfigurationChanged` 重新 [init] 即可。
  */
 object I18n {
     /** "zh" / "en" / "ja" / "tw" / "ko" */
-    var lang by mutableStateOf("zh")
+    @Volatile
+    var lang: String = "zh"
         private set
 
     fun init(context: Context) {

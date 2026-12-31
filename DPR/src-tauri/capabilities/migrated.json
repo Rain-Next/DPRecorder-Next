@@ -1,6 +1,11 @@
 {
   "identifier": "migrated",
   "description": "permissions that were migrated from v1",
+  "platforms": [
+    "linux",
+    "macOS",
+    "windows"
+  ],
   "local": true,
   "windows": [
     "main"

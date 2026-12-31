@@ -10,12 +10,6 @@ import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import java.io.File
 import java.util.concurrent.CountDownLatch
@@ -158,23 +152,6 @@ class StorageGate(
                     .setData(Uri.parse("package:${context.packageName}"))
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
             )
-        }
-    }
-}
-
-/** 在 Composable 里拿到 [StorageGate]；权限对话框由各页面共享的 launcher 拉起。 */
-@Composable
-fun rememberStorageGate(): StorageGate {
-    val context = LocalContext.current
-    val callback = remember { mutableStateOf<((Boolean) -> Unit)?>(null) }
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        callback.value?.invoke(ok)
-        callback.value = null
-    }
-    return remember(context, launcher) {
-        StorageGate(context) { _, cb ->
-            callback.value = cb
-            launcher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
         }
     }
 }

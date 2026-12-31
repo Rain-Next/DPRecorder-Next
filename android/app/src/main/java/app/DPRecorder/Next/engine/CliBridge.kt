@@ -13,8 +13,8 @@ import app.DPRecorder.Next.CliRenderService
 import app.DPRecorder.Next.chart.ChartRepository
 import app.DPRecorder.Next.storage.DprPaths
 import app.DPRecorder.Next.storage.StorageGate
-import app.DPRecorder.Next.ui.RenderConfigData
-import app.DPRecorder.Next.ui.RenderPresets
+import app.DPRecorder.Next.settings.RenderConfigData
+import app.DPRecorder.Next.settings.RenderPresets
 import org.json.JSONObject
 import java.io.File
 import java.util.UUID

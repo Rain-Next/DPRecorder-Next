@@ -1,0 +1,7 @@
+{
+  "identifier": "mobile",
+  "description": "Android WebView 主窗口：只使用 Tauri core 与 dprbridge 移动插件，不授予桌面专属插件权限。",
+  "platforms": ["android"],
+  "windows": ["main"],
+  "permissions": ["core:default", "dprbridge:default"]
+}
