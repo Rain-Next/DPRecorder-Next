@@ -1,0 +1,26 @@
+name: apply-android-ui
+on:
+  push:
+    paths:
+      - .github/workflows/apply-android-ui.yml
+permissions:
+  contents: write
+jobs:
+  apply:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Apply Android UI patch
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o /tmp/android-ui.patch "https://aka.doubaocdn.com/s/Ertac9aO5H"
+          ls -lh /tmp/android-ui.patch
+          git apply --index /tmp/android-ui.patch
+          git rm .github/workflows/apply-android-ui.yml
+          git config user.name "RainSapce"
+          git config user.email "rx_next@outlook.com"
+          git commit -m "Android 界面：移植开发者选项分区、关于页作者/致谢与返回键历史"
+          git push origin HEAD:main
