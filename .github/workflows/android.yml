@@ -228,17 +228,24 @@ jobs:
           set -euo pipefail
           APK_DIR="DPR/src-tauri/gen/android/app/build/outputs/apk"
           ls -lh "$APK_DIR"/*/*/*.apk 2>/dev/null || find "$APK_DIR" -name '*.apk' -exec ls -lh {} +
-          APK="$(find "$APK_DIR" -name '*.apk' | sort | head -1)"
+          APK="$(find "$APK_DIR" -name '*.apk' | sort | sed -n '1p')"
           [ -n "$APK" ] || { echo "找不到 APK" >&2; exit 1; }
           echo "APK=$APK" >> "$GITHUB_ENV"
 
-          unzip -l "$APK" | grep -E "lib/(arm64-v8a|armeabi-v7a|x86)/lib(dps_engine|dpr_lib|c\+\+_shared)\.so|assets/(font\.ttf|config\.toml)|AndroidManifest.xml" | head -30
+          # unzip 输出先写入文件，避免 pipefail 下 head / grep -q 提前关闭管道触发 SIGPIPE(141)。
+          LIST=/tmp/apk-contents.txt
+          PATHS=/tmp/apk-paths.txt
+          unzip -l "$APK" > "$LIST"
+          grep -E "lib/(arm64-v8a|armeabi-v7a|x86)/lib(dps_engine|dpr_lib|c\+\+_shared)\.so|assets/(font\.ttf|config\.toml)|AndroidManifest.xml" "$LIST" | sed -n '1,30p' || true
 
           # 单 ABI 包校验：必须包含目标 ABI 的引擎库与 Tauri 库，且不能混入其他 ABI。
-          unzip -l "$APK" | awk '{print $NF}' | grep -q "^lib/${{ matrix.abi }}/libdpr_lib.so$"
-          unzip -l "$APK" | awk '{print $NF}' | grep -q "^lib/${{ matrix.abi }}/libdps_engine.so$"
-          if unzip -l "$APK" | awk '{print $NF}' | grep -E '^lib/(arm64-v8a|armeabi-v7a|x86)/' | grep -v "^lib/${{ matrix.abi }}/" | grep -q .; then
-            echo "APK 中混入了非目标 ABI 的 .so" >&2
+          awk '{print $NF}' "$LIST" > "$PATHS"
+          grep -qx "lib/${{ matrix.abi }}/libdpr_lib.so" "$PATHS"
+          grep -qx "lib/${{ matrix.abi }}/libdps_engine.so" "$PATHS"
+          OTHER_ABI="$(grep -E '^lib/(arm64-v8a|armeabi-v7a|x86)/' "$PATHS" | grep -v "^lib/${{ matrix.abi }}/" || true)"
+          if [ -n "$OTHER_ABI" ]; then
+            echo "APK 中混入了非目标 ABI 的 .so：" >&2
+            echo "$OTHER_ABI" >&2
             exit 1
           fi
 
