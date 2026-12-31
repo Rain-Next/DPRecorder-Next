@@ -67,6 +67,7 @@ const DEFAULT_PORT = 1017;
 const view = ref<ClusterView | null>(null);
 const busy = ref(false);
 const dirty = ref(false);
+const workerDirty = ref(false);
 const form = reactive<ClusterConfig>({ name: '', port: DEFAULT_PORT, outputDir: '' });
 const workerForm = reactive({ masterUrl: '', name: '' });
 const newChart = ref('');
@@ -80,8 +81,10 @@ function applyView(next: ClusterView) {
     form.port = next.config.port;
     form.outputDir = next.config.outputDir;
   }
-  if (!workerForm.masterUrl) workerForm.masterUrl = next.masterUrl;
-  workerForm.name = next.workerName;
+  if (!workerDirty.value) {
+    if (!workerForm.masterUrl) workerForm.masterUrl = next.masterUrl;
+    workerForm.name = next.workerName;
+  }
 }
 
 async function refresh() {
@@ -421,6 +424,7 @@ onUnmounted(() => {
                   v-model="workerForm.masterUrl"
                   :disabled="workerRunning"
                   placeholder="http://192.168.1.10:1017"
+                  @update:model-value="workerDirty = true"
                 ></v-text-field>
               </CfgField>
               <CfgField :label="t('cl-worker-name')" :tip="t('cl-worker-name-tip')" :default="''">
@@ -429,6 +433,7 @@ onUnmounted(() => {
                   hide-details="auto"
                   v-model="workerForm.name"
                   :disabled="workerRunning"
+                  @update:model-value="workerDirty = true"
                 ></v-text-field>
               </CfgField>
             </div>

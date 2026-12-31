@@ -90,7 +90,6 @@ jobs:
           set -euo pipefail
           mkdir -p dist-out
           cp target/x86_64-pc-windows-msvc/$PROFILE/bundle/nsis/*.exe dist-out/
-          cp target/x86_64-pc-windows-msvc/$PROFILE/DPRecorder.exe dist-out/
           ls -lh dist-out
 
       - name: 上传产物

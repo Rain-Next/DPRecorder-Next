@@ -41,6 +41,8 @@ const MAX_TASK_ATTEMPTS: u32 = 3;
 const RENDER_TIMEOUT_SECS: u64 = 10 * 60;
 /// 单张谱面下载上限（字节）。
 const MAX_CHART_BYTES: u64 = 512 * 1024 * 1024;
+/// 上传成片的大小上限（4 GB）。
+const MAX_RESULT_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 
 fn lock_inner(inner: &Arc<Mutex<Inner>>) -> MutexGuard<'_, Inner> {
     inner.lock().unwrap_or_else(|e| e.into_inner())
@@ -224,12 +226,19 @@ fn resolve_output_dir(config: &ClusterConfig) -> PathBuf {
 }
 
 fn local_ips() -> Vec<String> {
-    let mut out = Vec::new();
-    if let Ok(sock) = UdpSocket::bind("0.0.0.0:0") {
-        if sock.connect("8.8.8.8:80").is_ok() {
-            if let Ok(addr) = sock.local_addr() {
-                if !addr.ip().is_loopback() {
-                    out.push(addr.ip().to_string());
+    let mut out: Vec<String> = Vec::new();
+    // 连多个目标探测不同网卡的出口 IP（默认路由 / 常见内网段 / VPN 虚拟网卡）。
+    for target in ["8.8.8.8:80", "192.168.1.1:80", "172.16.0.1:80", "10.0.0.1:80"] {
+        if let Ok(sock) = UdpSocket::bind("0.0.0.0:0") {
+            if sock.connect(target).is_ok() {
+                if let Ok(addr) = sock.local_addr() {
+                    let ip = addr.ip();
+                    if !ip.is_loopback() && !ip.is_unspecified() && !ip.is_link_local() {
+                        let text = ip.to_string();
+                        if !out.contains(&text) {
+                            out.push(text);
+                        }
+                    }
                 }
             }
         }
@@ -793,18 +802,27 @@ fn handle_conn(mut stream: TcpStream, inner: Arc<Mutex<Inner>>, app: AppHandle) 
             let now = now_ms();
             if let Some(w) = i.workers.get_mut(&id) {
                 w.last_seen = now;
-                if !task_id.is_empty() {
-                    w.task_id = task_id.clone();
-                    w.progress = progress;
-                }
             }
+            // 只接受任务当前归属者、且仍处于 assigned/rendering 的进度上报，
+            // 防止旧节点或已重排的任务被迟到的 heartbeat 改写。
             if !task_id.is_empty() {
-                if let Some(t) = i.tasks.iter_mut().find(|t| t.id == task_id) {
-                    if t.status == "assigned" {
-                        t.status = "rendering".into();
+                let owned = i.tasks.iter().any(|t| {
+                    t.id == task_id
+                        && t.worker_id == id
+                        && (t.status == "assigned" || t.status == "rendering")
+                });
+                if owned {
+                    if let Some(w) = i.workers.get_mut(&id) {
+                        w.task_id = task_id.clone();
+                        w.progress = progress;
                     }
-                    t.progress = progress;
-                    t.updated_at = now;
+                    if let Some(t) = i.tasks.iter_mut().find(|t| t.id == task_id) {
+                        if t.status == "assigned" {
+                            t.status = "rendering".into();
+                        }
+                        t.progress = progress;
+                        t.updated_at = now;
+                    }
                 }
             }
         }
@@ -813,6 +831,13 @@ fn handle_conn(mut stream: TcpStream, inner: Arc<Mutex<Inner>>, app: AppHandle) 
 
     if method == "GET" && path == "/api/cluster/poll" {
         let wid = query_get(&query, "worker_id").unwrap_or_default();
+        let registered = {
+            let i = lock_inner(&inner);
+            i.workers.contains_key(&wid)
+        };
+        if !registered {
+            return write_json(&mut stream, 409, &json!({"error": "worker not registered"}));
+        }
         let task = {
             let mut i = lock_inner(&inner);
             let now = now_ms();
@@ -893,6 +918,14 @@ fn handle_conn(mut stream: TcpStream, inner: Arc<Mutex<Inner>>, app: AppHandle) 
         {
             let mut i = lock_inner(&inner);
             let now = now_ms();
+            let owned = i.tasks.iter().any(|t| {
+                t.id == task_id
+                    && t.worker_id == worker_id
+                    && (t.status == "assigned" || t.status == "rendering")
+            });
+            if !owned {
+                return write_json(&mut stream, 409, &json!({"error": "task not owned by worker"}));
+            }
             if let Some(w) = i.workers.get_mut(&worker_id) {
                 w.task_id.clear();
                 w.progress = 0.0;
@@ -942,6 +975,16 @@ fn handle_result(
     let worker_id = query_get(query, "worker_id").unwrap_or_default();
     let (chart_name, out_dir) = {
         let i = lock_inner(&inner);
+        // 只接受任务当前归属者、且仍处于 assigned/rendering 的结果，
+        // 防止旧节点迟到上传覆盖已重排给其他节点的任务。
+        let owned = i.tasks.iter().any(|t| {
+            t.id == task_id
+                && t.worker_id == worker_id
+                && (t.status == "assigned" || t.status == "rendering")
+        });
+        if !owned {
+            return write_json(stream, 409, &json!({"error": "task not owned by worker"}));
+        }
         let Some(t) = i.tasks.iter().find(|t| t.id == task_id) else {
             return write_json(stream, 404, &json!({"error": "任务不存在"}));
         };
@@ -966,62 +1009,27 @@ fn handle_result(
         Err(e) => return write_json(stream, 500, &json!({"error": format!("创建成片文件失败：{e}")})),
     };
 
-    // 流式接收成片（Content-Length 或 chunked）。
-    let written: u64 = if let Some(len) = headers.get("content-length").and_then(|v| v.parse::<u64>().ok()) {
-        let mut remaining = len;
-        let mut buf = [0u8; 64 * 1024];
-        while remaining > 0 {
-            let want = remaining.min(buf.len() as u64) as usize;
-            let n = stream.read(&mut buf[..want])?;
-            if n == 0 {
-                break;
-            }
-            file.write_all(&buf[..n])?;
-            remaining -= n as u64;
-        }
-        len - remaining
-    } else if headers
-        .get("transfer-encoding")
-        .map(|v| v.to_ascii_lowercase().contains("chunked"))
-        .unwrap_or(false)
-    {
-        let mut total = 0u64;
-        loop {
-            let line = read_line(stream)?;
-            let size_str = line.split(';').next().unwrap_or("").trim();
-            let size = u64::from_str_radix(size_str, 16).unwrap_or(0);
-            if size == 0 {
-                let _ = read_line(stream);
-                break;
-            }
-            let mut remaining = size;
-            let mut buf = [0u8; 64 * 1024];
-            while remaining > 0 {
-                let want = remaining.min(buf.len() as u64) as usize;
-                let n = stream.read(&mut buf[..want])?;
-                if n == 0 {
-                    break;
-                }
-                file.write_all(&buf[..n])?;
-                remaining -= n as u64;
-                total += n as u64;
-            }
-            let _ = read_line(stream);
-        }
-        total
-    } else {
-        let mut buf = Vec::new();
-        stream.read_to_end(&mut buf)?;
-        file.write_all(&buf)?;
-        buf.len() as u64
-    };
+    // 流式接收成片（Content-Length 或 chunked）；任何截断 / 非法长度 / 超限都拒绝并删文件。
+    let received = receive_result_body(stream, headers, &mut file);
     let _ = file.flush();
     drop(file);
 
-    if written == 0 {
-        let _ = fs::remove_file(&out_path);
-        return write_json(stream, 400, &json!({"error": "成片为空"}));
-    }
+    let written = match received {
+        Ok(n) if n > 0 && n <= MAX_RESULT_BYTES => n,
+        Ok(0) => {
+            let _ = fs::remove_file(&out_path);
+            return write_json(stream, 400, &json!({"error": "成片为空"}));
+        }
+        Ok(_) => {
+            let _ = fs::remove_file(&out_path);
+            return write_json(stream, 413, &json!({"error": "成片超过大小上限"}));
+        }
+        Err(e) => {
+            let _ = fs::remove_file(&out_path);
+            return write_json(stream, 400, &json!({"error": format!("成片接收不完整：{e:#}")}));
+        }
+    };
+
     {
         let mut i = lock_inner(&inner);
         let now = now_ms();
@@ -1043,19 +1051,108 @@ fn handle_result(
     write_json(stream, 200, &json!({"ok": true, "output": out_path.display().to_string()}))
 }
 
+/// 完整接收上传正文；提前 EOF、非法 chunk 长度、缺少 chunked 终止块或超限一律返回 Err。
+fn receive_result_body(
+    stream: &mut TcpStream,
+    headers: &HashMap<String, String>,
+    file: &mut File,
+) -> Result<u64> {
+    let mut buf = [0u8; 64 * 1024];
+    if let Some(len) = headers.get("content-length").and_then(|v| v.parse::<u64>().ok()) {
+        if len > MAX_RESULT_BYTES {
+            bail!("成片超过大小上限");
+        }
+        let mut remaining = len;
+        while remaining > 0 {
+            let want = remaining.min(buf.len() as u64) as usize;
+            let n = stream.read(&mut buf[..want])?;
+            if n == 0 {
+                bail!("Content-Length 未收完（还差 {} 字节）", remaining);
+            }
+            file.write_all(&buf[..n])?;
+            remaining -= n as u64;
+        }
+        return Ok(len);
+    }
+    if headers
+        .get("transfer-encoding")
+        .map(|v| v.to_ascii_lowercase().contains("chunked"))
+        .unwrap_or(false)
+    {
+        let mut total = 0u64;
+        loop {
+            let line = read_line(stream)?;
+            let size_str = line.split(';').next().unwrap_or("").trim();
+            let size = u64::from_str_radix(size_str, 16).with_context(|| format!("非法 chunk 长度：{line}"))?;
+            if size == 0 {
+                // 必须读到合法的 0 终止块（忽略其后的 trailer 空行）。
+                let _ = read_line(stream);
+                return Ok(total);
+            }
+            if total.saturating_add(size) > MAX_RESULT_BYTES {
+                bail!("成片超过大小上限");
+            }
+            let mut remaining = size;
+            while remaining > 0 {
+                let want = remaining.min(buf.len() as u64) as usize;
+                let n = stream.read(&mut buf[..want])?;
+                if n == 0 {
+                    bail!("chunk 未收完（还差 {} 字节）", remaining);
+                }
+                file.write_all(&buf[..n])?;
+                remaining -= n as u64;
+                total += n as u64;
+            }
+            let _ = read_line(stream);
+        }
+    }
+    bail!("缺少 Content-Length 或 Transfer-Encoding: chunked")
+}
+
 // ───────────────────────────── HTTP 客户端（工作节点） ─────────────────────────────
 
-fn parse_master_url(raw: &str) -> (String, u16) {
+fn parse_master_url(raw: &str) -> Result<(String, u16)> {
     let mut s = raw.trim().to_string();
+    if s.starts_with("https://") {
+        bail!("集群渲染仅支持 http:// 明文地址，不支持 https://");
+    }
     if let Some(rest) = s.strip_prefix("http://") {
-        s = rest.to_string();
-    } else if let Some(rest) = s.strip_prefix("https://") {
         s = rest.to_string();
     }
     let s = s.trim_end_matches('/');
+    if s.is_empty() {
+        bail!("主节点地址为空");
+    }
+    if let Some(rest) = s.strip_prefix('[') {
+        // IPv6：[fe80::1]:1017 或 [fe80::1]
+        if let Some((host, port)) = rest.split_once("]:") {
+            if host.is_empty() {
+                bail!("IPv6 地址为空");
+            }
+            return Ok((host.to_string(), port.parse().unwrap_or(DEFAULT_PORT)));
+        }
+        if let Some(host) = rest.strip_suffix(']') {
+            if host.is_empty() {
+                bail!("IPv6 地址为空");
+            }
+            return Ok((host.to_string(), DEFAULT_PORT));
+        }
+        bail!("IPv6 地址缺少右括号 ]");
+    }
     match s.rsplit_once(':') {
-        Some((host, port)) => (host.to_string(), port.parse().unwrap_or(DEFAULT_PORT)),
-        None => (s.to_string(), DEFAULT_PORT),
+        Some((host, port)) if !host.is_empty() && !host.contains(':') => {
+            Ok((host.to_string(), port.parse().unwrap_or(DEFAULT_PORT)))
+        }
+        _ => Ok((s.to_string(), DEFAULT_PORT)),
+    }
+}
+
+/// HTTP Host 头：IPv6 字面量需要加方括号。
+fn host_header(host: &str, port: u16) -> String {
+    if host.contains(':') {
+        format!("[{host}]:{port}")
+    } else {
+        format!("{host}:{port}")
     }
 }
 
@@ -1099,7 +1196,8 @@ fn read_response_head(stream: &mut TcpStream) -> Result<(u16, HashMap<String, St
 
 fn http_get_json(host: &str, port: u16, path: &str) -> Result<Value> {
     let mut stream = http_connect(host, port)?;
-    let req = format!("GET {path} HTTP/1.1\r\nHost: {host}:{port}\r\nConnection: close\r\n\r\n");
+    let hh = host_header(host, port);
+    let req = format!("GET {path} HTTP/1.1\r\nHost: {hh}\r\nConnection: close\r\n\r\n");
     stream.write_all(req.as_bytes())?;
     stream.flush()?;
     let (status, headers) = read_response_head(&mut stream)?;
@@ -1113,8 +1211,9 @@ fn http_get_json(host: &str, port: u16, path: &str) -> Result<Value> {
 fn http_post_json(host: &str, port: u16, path: &str, value: &Value) -> Result<Value> {
     let body = serde_json::to_vec(value)?;
     let mut stream = http_connect(host, port)?;
+    let hh = host_header(host, port);
     let req = format!(
-        "POST {path} HTTP/1.1\r\nHost: {host}:{port}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        "POST {path} HTTP/1.1\r\nHost: {hh}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
         body.len()
     );
     stream.write_all(req.as_bytes())?;
@@ -1130,7 +1229,8 @@ fn http_post_json(host: &str, port: u16, path: &str, value: &Value) -> Result<Va
 
 fn http_download(host: &str, port: u16, path: &str, dest: &Path) -> Result<u64> {
     let mut stream = http_connect(host, port)?;
-    let req = format!("GET {path} HTTP/1.1\r\nHost: {host}:{port}\r\nConnection: close\r\n\r\n");
+    let hh = host_header(host, port);
+    let req = format!("GET {path} HTTP/1.1\r\nHost: {hh}\r\nConnection: close\r\n\r\n");
     stream.write_all(req.as_bytes())?;
     stream.flush()?;
     let (status, headers) = read_response_head(&mut stream)?;
@@ -1163,8 +1263,9 @@ fn http_upload(host: &str, port: u16, path: &str, file: &Path) -> Result<Value> 
     let mut f = File::open(file)?;
     let len = f.metadata()?.len();
     let mut stream = http_connect(host, port)?;
+    let hh = host_header(host, port);
     let req = format!(
-        "POST {path} HTTP/1.1\r\nHost: {host}:{port}\r\nContent-Type: application/octet-stream\r\nContent-Length: {len}\r\nConnection: close\r\n\r\n"
+        "POST {path} HTTP/1.1\r\nHost: {hh}\r\nContent-Type: application/octet-stream\r\nContent-Length: {len}\r\nConnection: close\r\n\r\n"
     );
     stream.write_all(req.as_bytes())?;
     std::io::copy(&mut f, &mut stream)?;
@@ -1187,7 +1288,15 @@ fn worker_loop(
     name: String,
     worker_id: String,
 ) {
-    let (host, port) = parse_master_url(&master_url);
+    let (host, port) = match parse_master_url(&master_url) {
+        Ok(v) => v,
+        Err(e) => {
+            let mut i = lock_inner(&inner);
+            i.worker_message = format!("主节点地址无效：{e:#}");
+            emit_view(&inner, &app);
+            return;
+        }
+    };
     let mut registered = false;
     let mut last_beat = Instant::now() - Duration::from_secs(10);
 

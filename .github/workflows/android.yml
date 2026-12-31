@@ -20,7 +20,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: android-${{ github.ref }}
+  group: android-${{ github.ref }}-${{ inputs.profile || 'release' }}
   cancel-in-progress: true
 
 jobs:

@@ -15,6 +15,7 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * 集群渲染的安卓工作节点：连接桌面端「集群渲染」主节点（HTTP，默认端口 1017），
@@ -37,49 +38,68 @@ object ClusterWorker {
 
     private var thread: Thread? = null
 
+    /** 每次 start 生成独立停止标志，旧线程退出时不会覆盖新线程状态。 */
     @Volatile
-    private var stopFlag = false
+    private var stopFlagRef: AtomicBoolean? = null
 
+    @Synchronized
     fun start(context: Context, masterUrl: String, name: String) {
         val url = masterUrl.trim().trimEnd('/')
         if (url.isEmpty()) {
             status = tr("请先填写主节点地址")
             return
         }
-        stop()
-        stopFlag = false
+        val appContext = context.applicationContext
+        val nodeId = "a-" + UUID.randomUUID().toString().replace("-", "").take(12)
+        val nodeName = name.ifBlank { "DPRecorder@Android" }
+        stopLocked()
+        val stop = AtomicBoolean(false)
+        stopFlagRef = stop
         running = true
         status = tr("正在连接主节点…")
         progress = 0f
         currentTask = ""
-        val appContext = context.applicationContext
-        val nodeId = "a-" + UUID.randomUUID().toString().replace("-", "").take(12)
-        thread = Thread({
+        val t = Thread({
             try {
-                loop(appContext, url, name.ifBlank { "DPRecorder@Android" }, nodeId)
+                loop(appContext, url, nodeName, nodeId, stop)
             } catch (e: Throwable) {
-                status = tr("工作节点异常：{0}", e.message ?: e.javaClass.simpleName)
+                if (!stop.get()) status = tr("工作节点异常：{0}", e.message ?: e.javaClass.simpleName)
             } finally {
-                running = false
-                progress = 0f
-                currentTask = ""
+                // 只有当前代次的线程才允许清理状态
+                if (stopFlagRef === stop) {
+                    running = false
+                    progress = 0f
+                    currentTask = ""
+                }
             }
-        }, "cluster-worker").apply {
-            isDaemon = true
-            start()
-        }
+        }, "cluster-worker")
+        t.isDaemon = true
+        thread = t
+        t.start()
     }
 
-    fun stop() {
-        stopFlag = true
+    @Synchronized
+    fun stop() = stopLocked()
+
+    private fun stopLocked() {
+        stopFlagRef?.set(true)
         running = false
+        thread?.let { t ->
+            t.interrupt()
+            try {
+                t.join(2000)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
+        }
         thread = null
+        stopFlagRef = null
         if (status.isNotEmpty()) status = tr("已停止")
     }
 
-    private fun loop(context: Context, base: String, name: String, nodeId: String) {
+    private fun loop(context: Context, base: String, name: String, nodeId: String, stop: AtomicBoolean) {
         var registered = false
-        while (!stopFlag) {
+        while (!stop.get()) {
             if (!registered) {
                 try {
                     val body = JSONObject().put("id", nodeId).put("name", name).put("platform", "android")
@@ -113,7 +133,7 @@ object ClusterWorker {
             progress = 0f
             status = tr("正在处理：{0}", taskName)
             try {
-                processTask(context, base, nodeId, taskId, taskName, chartUrl)
+                processTask(context, base, nodeId, taskId, taskName, chartUrl, stop)
                 status = tr("已完成：{0}", taskName)
             } catch (e: Exception) {
                 val msg = e.message ?: e.javaClass.simpleName
@@ -130,7 +150,7 @@ object ClusterWorker {
         }
     }
 
-    private fun processTask(context: Context, base: String, nodeId: String, taskId: String, taskName: String, chartUrl: String) {
+    private fun processTask(context: Context, base: String, nodeId: String, taskId: String, taskName: String, chartUrl: String, stop: AtomicBoolean) {
         val dir = File(context.cacheDir, "cluster/$taskId")
         dir.mkdirs()
         val safeName = taskName.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifBlank { "chart.pez" }
@@ -148,7 +168,7 @@ object ClusterWorker {
         queue.enqueueTask(task)
 
         val deadline = System.currentTimeMillis() + 15 * 60 * 1000L
-        while (!stopFlag) {
+        while (!stop.get()) {
             if (System.currentTimeMillis() > deadline) throw IllegalStateException(tr("等待导出超时"))
             val t = queue.tasks.firstOrNull { it.id == task.id }
                 ?: throw IllegalStateException(tr("导出任务丢失"))
@@ -236,6 +256,7 @@ object ClusterWorker {
         try {
             Thread.sleep(ms)
         } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
         }
     }
 }
