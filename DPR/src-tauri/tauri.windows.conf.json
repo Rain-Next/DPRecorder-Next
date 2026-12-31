@@ -1,0 +1,9 @@
+{
+  "bundle": {
+    "resources": {
+      "../../assets": "assets",
+      "config.toml": "config.toml",
+      "pez-icon/pez_icon.dll": "pez_icon.dll"
+    }
+  }
+}

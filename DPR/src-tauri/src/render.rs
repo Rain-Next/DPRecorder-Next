@@ -309,10 +309,12 @@ pub async fn generate_resource(
 
         // 配置文件也按 exe 位置找；错误里带上路径，否则「没有 config.toml」看不出找的是哪
         let read_config_toml = || -> Result<RenderConfig> {
-            let path = std::env::current_exe()?
-                .parent()
-                .unwrap()
-                .join("config.toml");
+            let path = crate::common::bundled_resource("config.toml").unwrap_or_else(|| {
+                std::env::current_exe()
+                    .ok()
+                    .and_then(|exe| exe.parent().map(|p| p.join("config.toml")))
+                    .unwrap_or_else(|| PathBuf::from("config.toml"))
+            });
             crate::console!("[配置] 读取 {}", path.display());
             let text = std::fs::read_to_string(&path)
                 .with_context(|| format!("读取配置失败：{}", path.display()))?;

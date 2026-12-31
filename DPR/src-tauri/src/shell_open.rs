@@ -6,7 +6,10 @@ use super::*;
 #[tauri::command]
 pub(crate) fn open_default_apps_settings() -> Result<(), InvokeError> {
     (|| {
-        start_via_cmd("ms-settings:defaultapps")?;
+        #[cfg(target_os = "windows")]
+        {
+            start_via_cmd("ms-settings:defaultapps")?;
+        }
         Ok(())
     })()
     .map_err(InvokeError::from_anyhow)
@@ -252,6 +255,15 @@ pub(crate) fn open_external(url: String) -> Result<(), InvokeError> {
         info!("[目录] 打开外部链接 {}", url);
         open_log(&format!("--- open_external url={url}"));
 
+        #[cfg(not(target_os = "windows"))]
+        {
+            // macOS 用 open、Linux 用 xdg-open，`open` crate 已经按平台处理。
+            open::that_detached(&url).map_err(|err| anyhow::anyhow!("{err}"))?;
+            Ok(())
+        }
+
+        #[cfg(target_os = "windows")]
+        {
         let mut fails: Vec<String> = Vec::new();
 
         // `cmd /c start` 是主路，但它会把 URL 里的 `&` 当成命令分隔符 —— 带参数的长链接
@@ -284,6 +296,7 @@ pub(crate) fn open_external(url: String) -> Result<(), InvokeError> {
 
         open_log(&format!("all failed: {}", fails.join(" | ")));
         bail!("failed to open {}: {}", url, fails.join(" | "))
+        }
     })()
     .map_err(InvokeError::from_anyhow)
 }
@@ -334,6 +347,7 @@ pub(crate) fn shell_execute(
 /// `cmd /c start "" <url>`：**主路**。cmd 有自己的消息泵，`start` 按系统关联唤起默认浏览器。
 /// 命令行照平时那样传参数即可（Rust 会把那个空串转义成 `""`，这条命令确实把请求送到了
 /// Edge，别改成 `raw_arg` 手拼——那是没验证过的写法）。
+#[cfg(target_os = "windows")]
 pub(crate) fn start_via_cmd(url: &str) -> anyhow::Result<String> {
     use std::os::windows::process::CommandExt;
     let mut cmd = std::process::Command::new("cmd");
@@ -347,6 +361,7 @@ pub(crate) fn start_via_cmd(url: &str) -> anyhow::Result<String> {
 }
 
 /// `rundll32 url.dll,FileProtocolHandler <url>`：最老牌的「用系统默认程序打开」路子。
+#[cfg(target_os = "windows")]
 pub(crate) fn start_via_rundll32(url: &str) -> anyhow::Result<String> {
     use std::os::windows::process::CommandExt;
     let mut cmd = std::process::Command::new("rundll32");

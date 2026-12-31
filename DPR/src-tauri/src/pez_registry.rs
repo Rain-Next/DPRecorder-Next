@@ -217,6 +217,10 @@ pub(crate) fn write_pez_icon_handlers(dll: &Path, progs: &[String]) -> Result<()
 /// 安装包只创建 ProgID 与文件类型，不写 CLSID 和 IconHandler；装完第一次启动补上，
 /// 用户不用再去设置页点「关联到本程序」。已经是对的就不重复写注册表，失败只记日志。
 pub(crate) fn ensure_pez_icon_handlers() {
+    #[cfg(not(target_os = "windows"))]
+    {
+        return;
+    }
     let progs = pez_icon_progs();
     let Some(dll) = pez_icon_registered_dll() else {
         // DLL 不在（比如从源码目录直接跑）：把旧注册清掉，让资源管理器退回静态图标。
@@ -274,6 +278,10 @@ pub(crate) fn reg_has_value(key: &str, name: &str) -> bool {
 #[tauri::command]
 pub(crate) fn set_pez_default() -> Result<String, InvokeError> {
     (|| {
+        #[cfg(not(target_os = "windows"))]
+        {
+            return Ok("unsupported".to_string());
+        }
         let exe = std::env::current_exe().context("取当前程序路径失败")?;
         let exe = exe.to_string_lossy().into_owned();
         let prog = format!(r"HKCU\Software\Classes\{PEZ_PROG_ID}");

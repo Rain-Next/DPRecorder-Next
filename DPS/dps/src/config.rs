@@ -293,7 +293,7 @@ pub struct Config {
     pub mp_enabled: bool,
     pub mp_address: String,
     pub offline_mode: bool,
-    #[cfg(any(target_os = "windows", target_os = "linux"))]
+    #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
     pub fullscreen_mode: bool,
     pub offset: f64,
     pub particle: bool,
@@ -1268,7 +1268,7 @@ impl Default for Config {
             background_dim: 0.1,
             player_avatar: String::new(),
             offline_mode: false,
-            #[cfg(any(target_os = "windows", target_os = "linux"))]
+            #[cfg(any(target_os = "windows", target_os = "linux", target_os = "macos"))]
             fullscreen_mode: false,
             offset: 0.0,
             particle: true,

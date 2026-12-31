@@ -9,10 +9,35 @@ use super::*;
 /// - 从别处启动 exe、或资源没被复制时：沿祖先目录找到 `<repo>\assets`；
 /// - 都没有时退回 `<exe 目录>/assets`，与旧行为一致。
 pub(crate) fn resolve_asset_dir(exe_dir: &Path) -> PathBuf {
+    // dev / 便携：从 exe 目录向上找仓库根的 assets/
     for dir in exe_dir.ancestors() {
         let candidate = dir.join("assets");
         if candidate.is_dir() {
             return candidate;
+        }
+    }
+    // macOS .app：Contents/MacOS/DPRecorder，资源在 Contents/Resources/assets
+    if let Some(parent) = exe_dir.parent() {
+        let mac = parent.join("Resources").join("assets");
+        if mac.is_dir() {
+            return mac;
+        }
+        // Linux deb / AppImage：/usr/bin/DPRecorder，资源在 /usr/lib/DPRecorder/assets
+        let lib = parent.join("lib").join("DPRecorder").join("assets");
+        if lib.is_dir() {
+            return lib;
+        }
+        let share = parent.join("share").join("DPRecorder").join("assets");
+        if share.is_dir() {
+            return share;
+        }
+    }
+    for fixed in [
+        Path::new("/usr/lib/DPRecorder/assets"),
+        Path::new("/usr/share/DPRecorder/assets"),
+    ] {
+        if fixed.is_dir() {
+            return fixed.to_path_buf();
         }
     }
     exe_dir.join("assets")

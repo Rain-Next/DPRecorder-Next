@@ -86,6 +86,20 @@ cd DPR && cargo tauri build     # 出安装包 → <仓库根>\target\release\bu
 - 运行时目录跟随 exe（`assets/`、`config.toml`、`appendant/`、`output/`、`logs/` 都在 exe 旁），`target/` 位置不要随便挪。
 - 改到 `DPS/dps` 共享代码时应至少保证桌面侧可编译（例如 `cargo check -p dps` / `cargo build -p dpr`，按本机环境）。
 
+#### macOS（仅 Apple Silicon / arm64）与 Linux
+
+- **FFmpeg 静态库**：从同一发布页下载 `aarch64-apple-darwin.tar.gz` 或 `x86_64-unknown-linux-gnu.tar.gz`，把 `libav*.a` / `libsw*.a` 解压到 `DPS/prpr-avc/static-lib/<target>/`。
+- **系统依赖**：Linux（Ubuntu 22.04）需 `libwebkit2gtk-4.1-dev build-essential libgtk-3-dev libasound2-dev libayatana-appindicator3-dev librsvg2-dev patchelf libfuse2 zlib1g-dev`；macOS 用 Xcode Command Line Tools。
+- **构建**：
+  ```bash
+  pnpm --dir DPR install
+  cd DPR
+  pnpm exec tauri build --target aarch64-apple-darwin --bundles app,dmg      # macOS
+  pnpm exec tauri build --target x86_64-unknown-linux-gnu --bundles deb,appimage  # Linux
+  ```
+  CI 见 `.github/workflows/desktop-build.yml`。`pez-icon` 的 COM 图标处理器只在 Windows 构建，资源清单按平台拆在 `tauri.windows.conf.json` / `tauri.macos.conf.json` / `tauri.linux.conf.json`。
+- **运行时**：渲染成片需系统 `ffmpeg` 在 PATH 中或放在程序目录旁（设置页的自动下载仅 Windows 可用）。macOS 应用使用标准用户目录（`~/Library/Application Support/com.daogemm.dpr`），不往 `.app` 内写配置；资源目录兼容 `Contents/Resources` 与 Linux `/usr/lib/DPRecorder`。
+
 ### 检查清单
 
 - 仓库没有独立测试套件/测试工作流，以「编译通过 + 相关设备/桌面实测」为准；改动渲染、判定、音频、输入路径时说明测了什么、在什么设备上测的。

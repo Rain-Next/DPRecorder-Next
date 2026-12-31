@@ -332,9 +332,15 @@ pub fn run() -> Result<()> {
     // 好清理。只有那里写不进去时（装在 `Program Files`、只读介质、受限沙箱）才退回系统标准
     // 目录（`%APPDATA%` / `%LOCALAPPDATA%`），第一次回退/切换时会把已有的
     // config.toml / presets.* / respack 复制过来，免得看起来像「配置全没了」。
+    #[cfg(target_os = "macos")]
+    let config_preferred = resolver
+        .app_config_dir()
+        .unwrap_or_else(|_| exe_dir.join("config"));
+    #[cfg(not(target_os = "macos"))]
+    let config_preferred = exe_dir.join("config");
     CONFIG_DIR
         .set(ensure_dir(resolve_user_dir(
-            exe_dir.join("config"),
+            config_preferred,
             resolver
                 .app_config_dir()
                 .unwrap_or_else(|_| exe_dir.to_owned()),
@@ -343,9 +349,15 @@ pub fn run() -> Result<()> {
         .ok();
     // DATA_DIR 目前只用来放默认输出目录的兜底点，所以它本身就是程序目录（输出落到
     // `<程序目录>/output`）；这里不复制任何东西。
+    #[cfg(target_os = "macos")]
+    let data_preferred = resolver
+        .app_data_dir()
+        .unwrap_or_else(|_| exe_dir.to_owned());
+    #[cfg(not(target_os = "macos"))]
+    let data_preferred = exe_dir.to_owned();
     DATA_DIR
         .set(ensure_dir(resolve_user_dir(
-            exe_dir.to_owned(),
+            data_preferred,
             resolver
                 .app_data_dir()
                 .unwrap_or_else(|_| exe_dir.to_owned()),
@@ -355,6 +367,7 @@ pub fn run() -> Result<()> {
 
     // 便携布局：用户会直接看到的几个文件夹都先在 exe 旁边建好（打包后一打开文件夹就能看到
     // 该放什么、该去哪儿找输出）。建不出来（exe 目录不可写）就跳过，后面各自的解析会兜底。
+    #[cfg(not(target_os = "macos"))]
     for name in ["config", "respack", "appendant", "output", "tmp"] {
         let dir = exe_dir.join(name);
         if !dir.is_dir() {

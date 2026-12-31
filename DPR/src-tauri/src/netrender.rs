@@ -1239,9 +1239,7 @@ fn run_render(inner: Arc<Mutex<Inner>>, app: AppHandle, task_id: String, chart_p
     };
     // 优先用程序目录下用户保存的 config.toml（当前渲染设置），没有再退回默认配置。
     let cfg_json = {
-        let parsed = exe
-            .parent()
-            .map(|p| p.join("config.toml"))
+        let parsed = crate::common::bundled_resource("config.toml")
             .and_then(|p| fs::read_to_string(p).ok())
             .and_then(|text| toml::from_str::<RenderConfig>(&text).ok());
         match parsed {

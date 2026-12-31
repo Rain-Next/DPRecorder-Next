@@ -44,7 +44,11 @@ cd android && ./gradlew assembleDebug   # 产物: app/build/outputs/apk/debug/ap
 
 ### 桌面端
 
-仅 Windows 10/11 x64，需要 Rust（MSVC target）、Microsoft C++ Build Tools、WebView2 Runtime、Node.js 20.19+ / 22.12+、pnpm，以及 `prpr-avc` 的 FFmpeg 静态库。完整步骤（FFmpeg 静态库、wasm 引擎、`cargo tauri build`、命令行参数）见 [`docs/AGENT.md`](docs/AGENT.md#桌面端)。
+支持 Windows 10/11 x64、macOS（仅 Apple Silicon / arm64）与 Linux x86_64。需要 Rust、Node.js 20.19+ / 22.12+、pnpm，以及 `prpr-avc` 的 FFmpeg 静态库；Windows 另需 MSVC 工具链与 WebView2 Runtime，Linux 需 WebKitGTK 4.1 / GTK3 / ALSA 开发包。
+
+- **CI**：`.github/workflows/desktop-build.yml` 自动构建 macOS（`aarch64-apple-darwin`，dmg）与 Linux（`x86_64-unknown-linux-gnu`，deb / AppImage），产物在 Actions artifact `DPRecorder-macos-arm64` / `DPRecorder-linux-x64`。
+- **运行时 FFmpeg**：渲染成片需要 ffmpeg 可执行文件；Windows 可在设置页一键下载，macOS / Linux 请自行安装（`brew install ffmpeg` / `apt install ffmpeg`）或放到程序目录旁。
+- 完整步骤（FFmpeg 静态库、wasm 引擎、`cargo tauri build`、命令行参数）见 [`docs/AGENT.md`](docs/AGENT.md#桌面端)。
 
 ## 许可与反馈
 

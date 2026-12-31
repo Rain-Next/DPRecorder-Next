@@ -32,16 +32,20 @@ function run(command, args, cwd) {
   }
 }
 
-run('cargo', ['build', '-p', 'dpr-pez-icon', '--release'], repo);
+// pez-icon 是 Windows 资源管理器的 COM 图标处理器（crate 本身 `#![cfg(windows)]`），
+// macOS / Linux 不需要也无法构建，跳过即可；对应资源由 tauri.windows.conf.json 只在 Windows 打包。
+if (windows) {
+  run('cargo', ['build', '-p', 'dpr-pez-icon', '--release'], repo);
 
-const builtCandidates = targetCandidates.map((dir) => join(dir, 'release', 'dpr_pez_icon.dll'));
-const built = builtCandidates.find((path) => existsSync(path));
-if (!built) {
-  console.error(`[pez-icon] 找不到 dpr_pez_icon.dll，试过：\n${builtCandidates.join('\n')}`);
-  process.exit(1);
+  const builtCandidates = targetCandidates.map((dir) => join(dir, 'release', 'dpr_pez_icon.dll'));
+  const built = builtCandidates.find((path) => existsSync(path));
+  if (!built) {
+    console.error(`[pez-icon] 找不到 dpr_pez_icon.dll，试过：\n${builtCandidates.join('\n')}`);
+    process.exit(1);
+  }
+  const dest = join(dpr, 'src-tauri', 'pez-icon', 'pez_icon.dll');
+  mkdirSync(dirname(dest), { recursive: true });
+  copyFileSync(built, dest);
 }
-const dest = join(dpr, 'src-tauri', 'pez-icon', 'pez_icon.dll');
-mkdirSync(dirname(dest), { recursive: true });
-copyFileSync(built, dest);
 
 run('pnpm', ['build'], dpr);
