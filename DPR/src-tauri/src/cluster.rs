@@ -16,7 +16,7 @@ use std::{
     collections::HashMap,
     fs::{self, File},
     io::{BufRead, BufReader, Read, Write},
-    net::{Ipv4Addr, TcpListener, TcpStream, UdpSocket},
+    net::{IpAddr, Ipv4Addr, TcpListener, TcpStream, UdpSocket},
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::{
@@ -233,7 +233,13 @@ fn local_ips() -> Vec<String> {
             if sock.connect(target).is_ok() {
                 if let Ok(addr) = sock.local_addr() {
                     let ip = addr.ip();
-                    if !ip.is_loopback() && !ip.is_unspecified() && !ip.is_link_local() {
+                    // 链路本地地址（169.254.0.0/16、fe80::/10）不是能跨机器访问的出口地址，跳过
+                    // （IpAddr 本身没有 is_link_local，IPv4 / IPv6 要分开判断）。
+                    let link_local = match ip {
+                        IpAddr::V4(v4) => v4.is_link_local(),
+                        IpAddr::V6(v6) => (v6.segments()[0] & 0xffc0) == 0xfe80,
+                    };
+                    if !ip.is_loopback() && !ip.is_unspecified() && !link_local {
                         let text = ip.to_string();
                         if !out.contains(&text) {
                             out.push(text);
@@ -851,16 +857,22 @@ fn handle_conn(mut stream: TcpStream, inner: Arc<Mutex<Inner>>, app: AppHandle) 
                 w.last_seen = now;
             }
             if !busy {
-                if let Some(t) = i.tasks.iter_mut().find(|t| t.status == "queued") {
-                    t.status = "assigned".into();
-                    t.worker_id = wid.clone();
-                    t.worker_name = i.workers.get(&wid).map(|w| w.name.clone()).unwrap_or_default();
-                    t.progress = 0.0;
-                    t.message = "已分发给节点".into();
-                    t.updated_at = now;
-                    picked = Some(t.clone());
+                let queued_idx = i.tasks.iter().position(|t| t.status == "queued");
+                if let Some(idx) = queued_idx {
+                    let worker_name = i.workers.get(&wid).map(|w| w.name.clone()).unwrap_or_default();
+                    let task_id = i.tasks[idx].id.clone();
+                    {
+                        let t = &mut i.tasks[idx];
+                        t.status = "assigned".into();
+                        t.worker_id = wid.clone();
+                        t.worker_name = worker_name;
+                        t.progress = 0.0;
+                        t.message = "已分发给节点".into();
+                        t.updated_at = now;
+                        picked = Some(t.clone());
+                    }
                     if let Some(w) = i.workers.get_mut(&wid) {
-                        w.task_id = t.id.clone();
+                        w.task_id = task_id;
                         w.progress = 0.0;
                     }
                 }
