@@ -58,7 +58,7 @@
     "about-author-label": "作者",
     "about-author": "DaogeMM (咕的岛鸽)",
     "about-thanks-label": "致谢",
-    "about-thanks": "HLMC、Mivik（Phi-Recorder 的作者）；TeamFlos 及其贡献者（Phira、phira-render）；Phira-Pro 的维护者；Maturing-Etern（Mil-Recorder，Milthm UI 的参考实现）；PhiZone/player 的作者与贡献者（内置着色器）；以及所有被本仓库直接或间接引用的开源项目作者",
+    "about-thanks": "HLMC、Mivik（Phi-Recorder 的作者）；TeamFlos 及其贡献者（Phira、phira-render）；Phira-Pro 的维护者；Maturing-Etern（Mil-Recorder，Milthm UI 的参考实现）；PhiZone/player 的作者与贡献者（内置着色器）；XylosK14（DPRecorder-Android，Android 端移动界面与触控适配的参考实现）；以及所有被本仓库直接或间接引用的开源项目作者",
     "about-projects-label": "引用项目",
     "about-projects-tip": "上游与参考实现（点击打开）",
     "about-proj-phira": "Phira 本体，prpr 引擎的出处（GPL-3.0）",
