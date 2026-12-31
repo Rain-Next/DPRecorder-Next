@@ -1,0 +1,26 @@
+name: apply-metal-patch
+on:
+  push:
+    paths:
+      - .github/workflows/apply-metal-patch.yml
+permissions:
+  contents: write
+jobs:
+  apply:
+    if: github.actor != 'github-actions[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Apply patch
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o /tmp/metal.patch "https://aka.doubaocdn.com/s/K24LVqBO1m"
+          ls -lh /tmp/metal.patch
+          git apply --index /tmp/metal.patch
+          git rm .github/workflows/apply-metal-patch.yml
+          git config user.name "RainSapce"
+          git config user.email "rx_next@outlook.com"
+          git commit -m "macOS 渲染后端迁移至 Metal（wgpu）"
+          git push origin HEAD:main
