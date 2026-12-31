@@ -7,6 +7,7 @@
 
 > [!WARNING]
 > **本项目是 vibe coding 的产物。** 代码、文档与重构大量由 AI 生成 ，人类作者负责需求、决策与验收。AI 输出**可能包含错误、过时或不安全的内容**，一切以仓库代码和本机实测为准；构建、提交、再分发前请自行审查与测试。完整声明见 [`NOTICE`](NOTICE) 第 1 节。
+> 
 > [!CAUTION]
 > **由于macos与linux未经验证（作者没有设备），所以可能会有更多问题，遇到问题可以提交[Issue](https://github.com/RainSapce/DPRecorder-Next/issues)**
 ## 主要功能
