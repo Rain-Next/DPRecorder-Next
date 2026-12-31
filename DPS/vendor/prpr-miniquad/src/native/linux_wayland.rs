@@ -9,6 +9,9 @@ mod shm;
 
 use libwayland_client::*;
 use libwayland_egl::*;
+use raw_window_handle::{RawDisplayHandle, RawWindowHandle, WaylandDisplayHandle, WaylandWindowHandle};
+use std::ffi::c_void;
+use std::ptr::NonNull;
 
 use crate::{
     event::EventHandler,
@@ -289,7 +292,7 @@ unsafe extern "C" fn xdg_toplevel_handle_configure(
         } else {
             (width, height)
         };
-        (display.egl.wl_egl_window_resize)(display.egl_window, egl_w, egl_h, 0, 0);
+        let _ = (egl_w, egl_h);
 
         display.data.screen_width = width;
         display.data.screen_height = height;
@@ -374,14 +377,6 @@ where
             println!("Decoration manager not found, will draw fallback decorations");
         }
 
-        let mut libegl = egl::LibEgl::try_load()?;
-        let (context, config, egl_display) = egl::create_egl_context(
-            &mut libegl,
-            wdisplay as *mut _,
-            conf.platform.framebuffer_alpha,
-        )
-        .unwrap();
-
         payload.display.surface = wl_request_constructor!(
             payload.display.client,
             payload.display.compositor,
@@ -435,31 +430,6 @@ where
         );
         (payload.display.client.wl_display_roundtrip)(wdisplay);
 
-        payload.display.egl_window = (payload.display.egl.wl_egl_window_create)(
-            payload.display.surface as _,
-            conf.window_width as _,
-            conf.window_height as _,
-        );
-
-        let egl_surface = (libegl.eglCreateWindowSurface.unwrap())(
-            egl_display,
-            config,
-            payload.display.egl_window as _,
-            std::ptr::null_mut(),
-        );
-
-        if egl_surface == /* EGL_NO_SURFACE  */ std::ptr::null_mut() {
-            panic!("surface creation failed");
-        }
-        if (libegl.eglMakeCurrent.unwrap())(egl_display, egl_surface, egl_surface, context) == 0 {
-            panic!("eglMakeCurrent failed");
-        }
-
-        crate::native::gl::load_gl_funcs(|proc| {
-            let name = std::ffi::CString::new(proc).unwrap();
-            libegl.eglGetProcAddress.expect("non-null function pointer")(name.as_ptr() as _)
-        });
-
         if payload.display.decoration_manager.is_null() == false {
             let server_decoration: *mut extensions::xdg_decoration::zxdg_toplevel_decoration_v1 = wl_request_constructor!(
                 payload.display.client,
@@ -484,9 +454,20 @@ where
             ));
         }
 
-        payload.context = Some(crate::GraphicsContext::new(false));
         payload.display.data.screen_width = conf.window_width;
         payload.display.data.screen_height = conf.window_height;
+        let raw_display = RawDisplayHandle::Wayland(WaylandDisplayHandle::new(
+            NonNull::new(wdisplay as *mut c_void).unwrap(),
+        ));
+        let raw_window = RawWindowHandle::Wayland(WaylandWindowHandle::new(
+            NonNull::new(payload.display.surface as *mut c_void).unwrap(),
+        ));
+        payload.context = Some(crate::GraphicsContext::new_vulkan(
+            Some(raw_display),
+            Some(raw_window),
+            conf.window_width.max(1) as u32,
+            conf.window_height.max(1) as u32,
+        ));
 
         let event_handler = (f.take().unwrap())(&mut payload.context().0);
         payload.event_handler = Some(event_handler);
@@ -497,8 +478,7 @@ where
             let (mut context, event_handler) = payload.context();
             event_handler.as_mut().unwrap().update(&mut context);
             event_handler.as_mut().unwrap().draw(&mut context);
-
-            (libegl.eglSwapBuffers.unwrap())(egl_display, egl_surface);
+            context.commit_frame();
         }
     }
 

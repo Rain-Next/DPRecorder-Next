@@ -18,7 +18,10 @@ use crate::{
 
 use libx11::*;
 
+use raw_window_handle::{RawDisplayHandle, RawWindowHandle, XlibDisplayHandle, XlibWindowHandle};
 use std::collections::HashMap;
+use std::ffi::c_void;
+use std::ptr::NonNull;
 
 pub struct Dummy;
 
@@ -233,7 +236,11 @@ impl X11Display {
             0 as libc::c_int,
             ::std::mem::size_of::<XSetWindowAttributes>() as _,
         );
-        let wamask = (CWBorderPixel | CWColormap | CWEventMask) as u32;
+        let wamask = if visual.is_null() {
+            (CWBorderPixel | CWEventMask) as u32
+        } else {
+            (CWBorderPixel | CWColormap | CWEventMask) as u32
+        };
 
         if !visual.is_null() {
             let colormap =
@@ -667,115 +674,10 @@ unsafe fn glx_main_loop<F>(
 where
     F: 'static + FnOnce(&mut Context) -> Box<dyn EventHandler>,
 {
-    let mut glx = match glx::Glx::init(&mut display) {
-        Some(glx) => glx,
-        _ => return Err(display),
-    };
-    let visual = glx.visual;
-    let depth = glx.depth;
-    let window = display.create_window(visual, depth, conf);
-    display.window = window;
-    let (glx_context, glx_window) = glx.create_context(&mut display, window);
-    glx.swap_interval(
-        &mut display,
-        glx_window,
-        glx_context,
-        conf.platform.swap_interval.unwrap_or(1),
-    );
-    gl::load_gl_funcs(|proc| glx.libgl.get_procaddr(proc));
-
-    if !conf.headless {
-        display.show_window(window);
-    }
-
-    if conf.fullscreen {
-        display.set_fullscreen(window, true);
-    }
-
-    (display.libx11.XFlush)(display.display);
-
-    let (w, h) = display.query_window_size(window);
-
-    display.data.screen_width = w;
-    display.data.screen_height = h;
-
-    let mut context = GraphicsContext::new(gl::is_gl2());
-
-    let mut data = (f.take().unwrap())(context.with_display(&mut display));
-
-    while !display.data.quit_ordered {
-        {
-            glx.make_current(&mut display, glx_window, glx_context);
-
-            let count = (display.libx11.XPending)(display.display);
-            for _ in 0..count {
-                let mut event = _XEvent { type_0: 0 };
-                (display.libx11.XNextEvent)(display.display, &mut event);
-
-                display.process_event(&mut context, &mut *data, &mut event);
-            }
-        }
-
-        data.update(context.with_display(&mut display));
-        data.draw(context.with_display(&mut display));
-
-        glx.swap_buffers(&mut display, glx_window);
-
-        (display.libx11.XFlush)(display.display);
-        //display.process_requests(window, &mut data);
-    }
-
-    glx.destroy_context(&mut display, glx_window, glx_context);
-
-    (display.libx11.XUnmapWindow)(display.display, window);
-    (display.libx11.XDestroyWindow)(display.display, window);
-    (display.libx11.XCloseDisplay)(display.display);
-
-    Ok(())
-}
-
-unsafe fn egl_main_loop<F>(
-    mut display: X11Display,
-    conf: &crate::conf::Conf,
-    f: &mut Option<F>,
-) -> Result<(), X11Display>
-where
-    F: 'static + FnOnce(&mut Context) -> Box<dyn EventHandler>,
-{
-    let mut egl_lib = match egl::LibEgl::try_load() {
-        Some(glx) => glx,
-        _ => return Err(display),
-    };
-
+    // Vulkan backend: no GLX/EGL context is created; the X11 window is
+    // handed to wgpu through raw-window-handle.
     let window = display.create_window(std::ptr::null_mut(), 0, conf);
     display.window = window;
-    let (context, config, egl_display) = egl::create_egl_context(
-        &mut egl_lib,
-        display.display as *mut _,
-        conf.platform.framebuffer_alpha,
-    )
-    .unwrap();
-
-    let egl_surface = (egl_lib.eglCreateWindowSurface.unwrap())(
-        egl_display,
-        config,
-        window,
-        std::ptr::null_mut(),
-    );
-
-    if egl_surface == /* EGL_NO_SURFACE  */ std::ptr::null_mut() {
-        panic!("surface creation failed");
-    }
-    if (egl_lib.eglMakeCurrent.unwrap())(egl_display, egl_surface, egl_surface, context) == 0 {
-        panic!("eglMakeCurrent failed");
-    }
-
-    crate::native::gl::load_gl_funcs(|proc| {
-        let name = std::ffi::CString::new(proc).unwrap();
-        egl_lib
-            .eglGetProcAddress
-            .expect("non-null function pointer")(name.as_ptr() as _)
-    });
 
     if !conf.headless {
         display.show_window(window);
@@ -787,11 +689,21 @@ where
 
     (display.libx11.XFlush)(display.display);
 
-    let mut context = GraphicsContext::new(gl::is_gl2());
-
     let (w, h) = display.query_window_size(window);
     display.data.screen_width = w;
     display.data.screen_height = h;
+
+    let raw_display = RawDisplayHandle::Xlib(XlibDisplayHandle::new(
+        NonNull::new(display.display as *mut c_void),
+        display.screen,
+    ));
+    let raw_window = RawWindowHandle::Xlib(XlibWindowHandle::new(window as libc::c_ulong));
+    let mut context = GraphicsContext::new_vulkan(
+        Some(raw_display),
+        Some(raw_window),
+        w.max(1) as u32,
+        h.max(1) as u32,
+    );
 
     let mut data = (f.take().unwrap())(context.with_display(&mut display));
 
@@ -806,18 +718,28 @@ where
 
         data.update(context.with_display(&mut display));
         data.draw(context.with_display(&mut display));
+        context.with_display(&mut display).commit_frame();
 
-        (egl_lib.eglSwapBuffers.unwrap())(egl_display, egl_surface);
         (display.libx11.XFlush)(display.display);
-
-        //display.process_requests(window, &mut data);
     }
 
-    // (display.libx11.XUnmapWindow)(display.display, window);
-    // (display.libx11.XDestroyWindow)(display.display, window);
-    // (display.libx11.XCloseDisplay)(display.display);
+    drop(context);
+    (display.libx11.XUnmapWindow)(display.display, window);
+    (display.libx11.XDestroyWindow)(display.display, window);
+    (display.libx11.XCloseDisplay)(display.display);
 
     Ok(())
+}
+
+unsafe fn egl_main_loop<F>(
+    display: X11Display,
+    conf: &crate::conf::Conf,
+    f: &mut Option<F>,
+) -> Result<(), X11Display>
+where
+    F: 'static + FnOnce(&mut Context) -> Box<dyn EventHandler>,
+{
+    glx_main_loop(display, conf, f)
 }
 
 pub fn run<F>(conf: &crate::conf::Conf, f: &mut Option<F>) -> Option<()>

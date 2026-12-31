@@ -1,9 +1,10 @@
-use macroquad::{
-    texture::{RenderTarget, Texture2D},
-    window::get_internal_gl,
-};
-use miniquad::{gl::GLuint, RenderPass, Texture, TextureFormat};
-
+#[cfg(all(any(target_os = "macos", target_os = "ios", target_arch = "wasm32", target_env = "ohos")))]
+mod gl_backend {
+    use macroquad::{
+        texture::{RenderTarget, Texture2D},
+        window::get_internal_gl,
+    };
+    use miniquad::{gl::GLuint, RenderPass, Texture, TextureFormat};
 #[derive(Clone)]
 pub struct MSRenderTarget {
     dim: (u32, u32),
@@ -17,7 +18,7 @@ pub fn copy_fbo(src: GLuint, dst: GLuint, dim: (u32, u32)) -> bool {
     copy_fbo_region(src, dst, (0, 0), (0, 0), (dim.0 as i32, dim.1 as i32))
 }
 
-pub(super) fn copy_fbo_region(src: GLuint, dst: GLuint, (x, y): (i32, i32), (dx, dy): (i32, i32), (w, h): (i32, i32)) -> bool {
+pub fn copy_fbo_region(src: GLuint, dst: GLuint, (x, y): (i32, i32), (dx, dy): (i32, i32), (w, h): (i32, i32)) -> bool {
     unsafe {
         use miniquad::gl::*;
         glBindFramebuffer(GL_READ_FRAMEBUFFER, src);
@@ -166,3 +167,146 @@ impl Drop for MSRenderTarget {
         }
     }
 }
+
+}
+
+#[cfg(all(not(target_os = "macos"), not(target_os = "ios"), not(target_arch = "wasm32"), not(target_env = "ohos")))]
+mod vk_backend {
+    use macroquad::{
+        texture::{RenderTarget, Texture2D},
+        window::get_internal_gl,
+    };
+    use miniquad::{RenderPass, Texture, TextureFormat};
+pub struct MSRenderTarget {
+    dim: (u32, u32),
+    dummy: RenderTarget,
+    output: [Option<RenderTarget>; 2],
+}
+
+pub fn copy_fbo(src: u32, dst: u32, dim: (u32, u32)) -> bool {
+    copy_fbo_region(src, dst, (0, 0), (0, 0), (dim.0 as i32, dim.1 as i32))
+}
+
+pub fn copy_fbo_region(
+    src: u32,
+    dst: u32,
+    (x, y): (i32, i32),
+    (dx, dy): (i32, i32),
+    (w, h): (i32, i32),
+) -> bool {
+    let gl = unsafe { get_internal_gl() };
+    gl.quad_context
+        .copy_render_target_region(src, dst, (x, y), (dx, dy), (w, h))
+}
+
+pub fn internal_id(target: RenderTarget) -> u32 {
+    target.render_pass.gl_internal_id(unsafe { get_internal_gl() }.quad_context)
+}
+
+impl MSRenderTarget {
+    pub fn new(dim: (u32, u32), samples: u32) -> Self {
+        let gl = unsafe { get_internal_gl() };
+        let ctx = gl.quad_context;
+        let input_tex = Texture::new_render_texture(
+            ctx,
+            miniquad::TextureParams {
+                width: dim.0,
+                height: dim.1,
+                format: TextureFormat::RGBA8,
+                ..Default::default()
+            },
+        );
+        let input_pass = RenderPass::new_msaa(ctx, input_tex, samples.max(1), None);
+        let output_tex = Texture::new_render_texture(
+            ctx,
+            miniquad::TextureParams {
+                width: dim.0,
+                height: dim.1,
+                format: TextureFormat::RGBA8,
+                ..Default::default()
+            },
+        );
+        let output_pass = RenderPass::new(ctx, output_tex, None);
+        Self {
+            dim,
+            dummy: RenderTarget {
+                texture: Texture2D::from_miniquad_texture(input_tex),
+                render_pass: input_pass,
+            },
+            output: [
+                Some(RenderTarget {
+                    texture: Texture2D::from_miniquad_texture(output_tex),
+                    render_pass: output_pass,
+                }),
+                None,
+            ],
+        }
+    }
+
+    pub fn blit(&self) {
+        let Some(out) = self.output[0] else { return; };
+        copy_fbo(internal_id(self.dummy), internal_id(out), self.dim);
+    }
+
+    pub fn swap(&mut self) {
+        self.output.swap(0, 1);
+        if self.output[0].is_none() {
+            let gl = unsafe { get_internal_gl() };
+            let texture = miniquad::Texture::new_render_texture(
+                gl.quad_context,
+                miniquad::TextureParams {
+                    width: self.dim.0,
+                    height: self.dim.1,
+                    format: TextureFormat::RGBA8,
+                    ..Default::default()
+                },
+            );
+            let render_pass = RenderPass::new(gl.quad_context, texture, None);
+            self.output[0] = Some(RenderTarget {
+                texture: Texture2D::from_miniquad_texture(texture),
+                render_pass,
+            });
+            copy_fbo(
+                internal_id(self.output[1].unwrap()),
+                internal_id(self.output[0].unwrap()),
+                self.dim,
+            );
+        }
+    }
+
+    pub fn input(&self) -> RenderTarget {
+        self.dummy
+    }
+
+    pub fn dim(&self) -> (u32, u32) {
+        self.dim
+    }
+
+    pub fn output(&self) -> RenderTarget {
+        self.output[0].unwrap()
+    }
+
+    pub fn old(&self) -> RenderTarget {
+        self.output[1].unwrap()
+    }
+
+    pub fn old_opt(&self) -> Option<RenderTarget> {
+        self.output[1]
+    }
+}
+
+impl Drop for MSRenderTarget {
+    fn drop(&mut self) {
+        self.dummy.delete();
+        for target in self.output.iter().flatten() {
+            target.delete();
+        }
+    }
+}
+
+}
+
+#[cfg(all(any(target_os = "macos", target_os = "ios", target_arch = "wasm32", target_env = "ohos")))]
+pub use gl_backend::*;
+#[cfg(all(not(target_os = "macos"), not(target_os = "ios"), not(target_arch = "wasm32"), not(target_env = "ohos")))]
+pub use vk_backend::*;

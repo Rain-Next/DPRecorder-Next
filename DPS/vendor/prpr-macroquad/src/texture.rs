@@ -606,21 +606,28 @@ impl Texture2D {
 
     /// Updates this texture from the screen.
     pub fn grab_screen(&self) {
-        use miniquad::*;
+        #[cfg(any(target_os = "macos", target_os = "ios", target_arch = "wasm32", target_env = "ohos"))]
+        {
+            use miniquad::*;
 
-        let (internal_format, _, _) = self.texture.format.into_gl_params(false);
-        unsafe {
-            gl::glBindTexture(gl::GL_TEXTURE_2D, self.texture.gl_internal_id());
-            gl::glCopyTexImage2D(
-                gl::GL_TEXTURE_2D,
-                0,
-                internal_format,
-                0,
-                0,
-                self.texture.width as _,
-                self.texture.height as _,
-                0,
-            );
+            let (internal_format, _, _) = self.texture.format.into_gl_params(false);
+            unsafe {
+                gl::glBindTexture(gl::GL_TEXTURE_2D, self.texture.gl_internal_id());
+                gl::glCopyTexImage2D(
+                    gl::GL_TEXTURE_2D,
+                    0,
+                    internal_format,
+                    0,
+                    0,
+                    self.texture.width as _,
+                    self.texture.height as _,
+                    0,
+                );
+            }
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "ios", target_arch = "wasm32", target_env = "ohos")))]
+        {
+            get_quad_context().copy_default_to_texture(self.texture);
         }
     }
 

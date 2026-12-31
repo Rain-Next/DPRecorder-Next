@@ -8,10 +8,9 @@
 use crate::{
     conf::Conf,
     event::EventHandler,
-    native::{egl, gl, NativeDisplay, NativeDisplayData},
+    native::{NativeDisplay, NativeDisplayData},
     Context,
 };
-use std::ffi::CString;
 
 struct HeadlessDisplay {
     data: NativeDisplayData,
@@ -68,34 +67,17 @@ pub fn run<F>(conf: &Conf, f: &mut Option<F>) -> Option<()>
 where
     F: 'static + FnOnce(&mut Context) -> Box<dyn EventHandler>,
 {
-    unsafe {
-        let mut egl_lib = egl::LibEgl::try_load()?;
-        let (context_handle, _config, egl_display, egl_surface) =
-            egl::create_headless_egl_context(&mut egl_lib, conf.platform.framebuffer_alpha).ok()?;
+    let mut display = HeadlessDisplay::new(conf.window_width, conf.window_height);
+    let mut context = Context::new_headless(
+        conf.window_width.max(1) as u32,
+        conf.window_height.max(1) as u32,
+    );
+    let mut data = (f.take().unwrap())(context.with_display(&mut display));
 
-        gl::load_gl_funcs(|proc| {
-            let name = CString::new(proc).unwrap();
-            egl_lib
-                .eglGetProcAddress
-                .expect("non-null function pointer")(name.as_ptr() as _)
-        });
-
-        let mut display = HeadlessDisplay::new(conf.window_width, conf.window_height);
-        let mut context = Context::new(gl::is_gl2());
-        let mut data = (f.take().unwrap())(context.with_display(&mut display));
-
-        while !display.data.quit_ordered {
-            data.update(context.with_display(&mut display));
-            data.draw(context.with_display(&mut display));
-            std::thread::yield_now();
-        }
-
-        let _ = (egl_lib.eglMakeCurrent.unwrap())(egl_display, std::ptr::null_mut(), std::ptr::null_mut(), std::ptr::null_mut());
-        if !egl_surface.is_null() {
-            let _ = (egl_lib.eglDestroySurface.unwrap())(egl_display, egl_surface);
-        }
-        let _ = (egl_lib.eglDestroyContext.unwrap())(egl_display, context_handle);
-        let _ = (egl_lib.eglTerminate.unwrap())(egl_display);
+    while !display.data.quit_ordered {
+        data.update(context.with_display(&mut display));
+        data.draw(context.with_display(&mut display));
+        std::thread::yield_now();
     }
     Some(())
 }

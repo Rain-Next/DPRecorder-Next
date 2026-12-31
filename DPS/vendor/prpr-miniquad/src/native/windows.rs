@@ -27,10 +27,7 @@ use winapi::{
 
 mod clipboard;
 mod keycodes;
-mod libopengl32;
-mod wgl;
 
-use libopengl32::LibOpengl32;
 
 const WHEEL_DELTA: f32 = 120.0;
 
@@ -46,7 +43,6 @@ pub(crate) struct Display {
     mouse_scale: f32,
     user_cursor: bool,
     cursor: HCURSOR,
-    libopengl32: LibOpengl32,
     _msg_wnd: HWND,
     msg_dc: HDC,
     wnd: HWND,
@@ -780,19 +776,6 @@ unsafe fn create_msg_window() -> (HWND, HDC) {
 }
 
 impl Display {
-    unsafe fn get_proc_address(&mut self, proc: &str) -> Option<unsafe extern "C" fn() -> ()> {
-        let proc = std::ffi::CString::new(proc).unwrap();
-        let mut proc_ptr = (self.libopengl32.wglGetProcAddress)(proc.as_ptr());
-        if proc_ptr.is_null() {
-            proc_ptr = GetProcAddress(self.libopengl32.module.0, proc.as_ptr());
-        }
-        if proc_ptr.is_null() {
-            println!("Load GL func {:?} failed.", proc);
-            return None;
-        }
-        Some(std::mem::transmute(proc_ptr))
-    }
-
     /// updates current window and framebuffer size from the window's client rect,
     /// returns true if size has changed
     unsafe fn update_dimensions(&mut self, hwnd: HWND) -> bool {
@@ -903,6 +886,13 @@ impl Display {
     }
 }
 
+fn p_screen_w(display: &Display) -> u32 {
+    display.display_data.screen_width as u32
+}
+fn p_screen_h(display: &Display) -> u32 {
+    display.display_data.screen_height as u32
+}
+
 pub fn run<F>(conf: &Conf, f: F)
 where
     F: 'static + FnOnce(&mut Context) -> Box<dyn EventHandler>,
@@ -920,8 +910,6 @@ where
             set_icon(wnd, icon);
         }
 
-        let libopengl32 = LibOpengl32::try_load().expect("Failed to load opengl32.dll.");
-
         let (msg_wnd, msg_dc) = create_msg_window();
         let mut display = Display {
             fullscreen: conf.fullscreen,
@@ -935,7 +923,6 @@ where
             user_cursor: false,
             cursor: std::ptr::null_mut(),
             display_data: Default::default(),
-            libopengl32,
             _msg_wnd: msg_wnd,
             msg_dc,
             wnd,
@@ -945,16 +932,20 @@ where
         display.update_dimensions(wnd);
         display.init_dpi(conf.high_dpi);
 
-        let mut wgl = wgl::Wgl::new(&mut display);
-        let gl_ctx = wgl.create_context(
-            &mut display,
-            conf.sample_count,
-            conf.platform.swap_interval.unwrap_or(1),
+        let raw_display = raw_window_handle::RawDisplayHandle::Windows(
+            raw_window_handle::WindowsDisplayHandle::new(),
         );
-
-        super::gl::load_gl_funcs(|proc| display.get_proc_address(proc));
-
-        let mut context = GraphicsContext::new(crate::gl::is_gl2());
+        let raw_window = std::num::NonZeroIsize::new(wnd as isize).map(|hwnd| {
+            raw_window_handle::RawWindowHandle::Win32(
+                raw_window_handle::Win32WindowHandle::new(hwnd),
+            )
+        });
+        let mut context = GraphicsContext::new_vulkan(
+            Some(raw_display),
+            raw_window,
+            p_screen_w(&display).max(1),
+            p_screen_h(&display).max(1),
+        );
 
         let event_handler = f(context.with_display(&mut display));
 
@@ -982,7 +973,7 @@ where
             p.event_handler
                 .update(p.context.with_display(&mut p.display));
             p.event_handler.draw(p.context.with_display(&mut p.display));
-            SwapBuffers(p.display.dc);
+            p.context.with_display(&mut p.display).commit_frame();
 
             if p.display.update_dimensions(wnd) {
                 let width = p.display.display_data.screen_width as _;
@@ -994,7 +985,7 @@ where
                 PostMessageW(p.display.wnd, WM_CLOSE, 0, 0);
             }
         }
-        (p.display.libopengl32.wglDeleteContext)(gl_ctx);
+        drop(p);
         DestroyWindow(wnd);
     }
 }

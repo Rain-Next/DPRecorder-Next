@@ -227,12 +227,7 @@ impl<'a, 's, 'ui> DrawText<'a, 's, 'ui> {
     }
 }
 
-static TEXTURE_DIM: Lazy<u32> = Lazy::new(|| unsafe {
-    use miniquad::gl::*;
-    let mut size = 0;
-    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &mut size);
-    (size as u32).min(2048)
-});
+static TEXTURE_DIM: Lazy<u32> = Lazy::new(|| 2048);
 
 pub struct TextPainter {
     brush: GlyphBrush<[Vertex; 4]>,

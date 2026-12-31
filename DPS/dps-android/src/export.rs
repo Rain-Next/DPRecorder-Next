@@ -25,7 +25,6 @@ use std::sync::{mpsc, Arc, Condvar, Mutex};
 use std::thread;
 
 use macroquad::texture::{render_target, RenderTarget};
-use miniquad::gl::*;
 
 // ─────────────────────────── 管线结构 ───────────────────────────
 
@@ -317,12 +316,13 @@ impl ExportState {
     /// 渲染结果读回 RGBA，投给转换 worker。返回 `true` 表示还有下一帧。
     pub fn capture_frame(&mut self) -> bool {
         let (w, h) = (self.width as i32, self.height as i32);
-        unsafe {
-            // 绑定离屏 FBO 的颜色附件作为读取源。
-            let fbo = internal_id(self.target);
-            glBindFramebuffer(GL_FRAMEBUFFER, fbo);
-            glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, self.rgba_buf.as_mut_ptr() as *mut c_void);
-            glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        {
+            // 从离屏渲染目标的颜色纹理读回 RGBA（行序与 GL 读回一致：第 0 行是画面底行）。
+            let id = internal_id(self.target);
+            let ctx = unsafe { macroquad::window::get_internal_gl() }.quad_context;
+            if !ctx.read_render_target_pixels(id, 0, 0, w, h, &mut self.rgba_buf) {
+                self.rgba_buf.fill(0);
+            }
         }
         // 优先复用丢帧时留下的空闲缓冲，其次复用 worker 归还的缓冲；都没有才新分配。
         let mut recycled = self.idle_rgba.take().unwrap_or_else(|| {
@@ -412,7 +412,7 @@ pub fn write_pcm16_wav(path: &str, samples: &[f32], sample_rate: u32) -> std::io
 }
 
 /// 拿到 RenderTarget 底层 FBO 的 GL id。
-fn internal_id(target: RenderTarget) -> GLuint {
+fn internal_id(target: RenderTarget) -> u32 {
     target.render_pass.gl_internal_id(unsafe { macroquad::window::get_internal_gl() }.quad_context)
 }
 

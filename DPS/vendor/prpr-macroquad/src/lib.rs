@@ -694,7 +694,7 @@ impl EventHandler for Stage {
             get_context().frame_time = date::now() - get_context().last_frame_time;
             get_context().last_frame_time = date::now();
 
-            #[cfg(any(target_arch = "wasm32", target_os = "linux"))]
+            #[cfg(any(target_arch = "wasm32", all(target_os = "linux", target_env = "ohos")))]
             {
                 let _z = telemetry::ZoneGuard::new("glFinish/glFLush");
 
@@ -702,6 +702,11 @@ impl EventHandler for Stage {
                     miniquad::gl::glFlush();
                     miniquad::gl::glFinish();
                 }
+            }
+            #[cfg(all(target_os = "linux", not(target_env = "ohos")))]
+            {
+                // Vulkan 后端的 present/提交已经由 end_frame -> commit_frame 完成。
+                let _z = telemetry::ZoneGuard::new("frame committed");
             }
         }
 

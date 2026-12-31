@@ -1463,28 +1463,49 @@ fn copy_scene(
     viewport: (i32, i32, i32, i32),
     scene_pass: miniquad::RenderPass,
 ) {
-    use miniquad::gl::*;
-    // 这个 GLES3 常量在本仓库 miniquad fork 的桌面表里没有。
-    const READ_FRAMEBUFFER_BINDING: u32 = 0x8CAA;
-    unsafe {
-        let ctx = get_internal_gl().quad_context;
-        let (mut read, mut draw) = (0, 0);
-        glGetIntegerv(READ_FRAMEBUFFER_BINDING, &mut read);
-        glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &mut draw);
+    #[cfg(any(target_os = "macos", target_os = "ios", target_arch = "wasm32", target_env = "ohos"))]
+    {
+        use miniquad::gl::*;
+        // 这个 GLES3 常量在本仓库 miniquad fork 的桌面表里没有。
+        const READ_FRAMEBUFFER_BINDING: u32 = 0x8CAA;
+        unsafe {
+            let ctx = get_internal_gl().quad_context;
+            let (mut read, mut draw) = (0, 0);
+            glGetIntegerv(READ_FRAMEBUFFER_BINDING, &mut read);
+            glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &mut draw);
+            let src = if let Some(target) = chart_target.filter(|target| Some(target.input().render_pass) == pass) {
+                target.blit();
+                target.output().render_pass.gl_internal_id(get_internal_gl().quad_context)
+            } else {
+                // 否则源就是当前逻辑 pass 自己；`None` 表示默认 framebuffer（id 0）。
+                pass.map(|pass| pass.gl_internal_id(ctx)).unwrap_or(0)
+            };
+            let (w, h) = (viewport.2.max(1), viewport.3.max(1));
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, src);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, scene_pass.gl_internal_id(ctx));
+            glBlitFramebuffer(viewport.0, viewport.1, viewport.0 + w, viewport.1 + h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+            // `glBlitFramebuffer` 不恢复绑定，这里自己还原成进来时的样子。
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, read as u32);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, draw as u32);
+        }
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "ios", target_arch = "wasm32", target_env = "ohos")))]
+    {
         let src = if let Some(target) = chart_target.filter(|target| Some(target.input().render_pass) == pass) {
             target.blit();
-            target.output().render_pass.gl_internal_id(get_internal_gl().quad_context)
+            crate::core::internal_id(target.output())
         } else {
-            // 否则源就是当前逻辑 pass 自己；`None` 表示默认 framebuffer（id 0）。
-            pass.map(|pass| pass.gl_internal_id(ctx)).unwrap_or(0)
+            pass.map(|pass| pass.gl_internal_id(unsafe { get_internal_gl() }.quad_context)).unwrap_or(0)
         };
         let (w, h) = (viewport.2.max(1), viewport.3.max(1));
-        glBindFramebuffer(GL_READ_FRAMEBUFFER, src);
-        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, scene_pass.gl_internal_id(ctx));
-        glBlitFramebuffer(viewport.0, viewport.1, viewport.0 + w, viewport.1 + h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
-        // `glBlitFramebuffer` 不恢复绑定，这里自己还原成进来时的样子。
-        glBindFramebuffer(GL_READ_FRAMEBUFFER, read as u32);
-        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, draw as u32);
+        let dst = scene_pass.gl_internal_id(unsafe { get_internal_gl() }.quad_context);
+        unsafe { get_internal_gl() }.quad_context.copy_render_target_region(
+            src,
+            dst,
+            (viewport.0, viewport.1),
+            (0, 0),
+            (w, h),
+        );
     }
 }
 

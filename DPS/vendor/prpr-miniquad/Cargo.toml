@@ -46,6 +46,14 @@ rustls-platform-verifier = "0.6.2"
 [target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
 objc = "0.2"
 
+
+[target.'cfg(all(not(target_os = "macos"), not(target_os = "ios"), not(target_arch = "wasm32"), not(target_env = "ohos")))'.dependencies]
+wgpu = { version = "0.20.1", default-features = false, features = ["wgsl", "spirv"] }
+pollster = "0.2.5"
+raw-window-handle = "0.6"
+rglsl = "0.1.5"
+regex = "1.7"
+
 [dev-dependencies]
 glam = { version = "0.14", features = ["scalar-math"] }
 quad-rand = "0.1"

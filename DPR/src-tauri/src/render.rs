@@ -24,7 +24,9 @@ use crate::{
     ASSET_PATH,
 };
 use anyhow::{bail, Context, Result};
-use macroquad::{miniquad::gl::*, prelude::*};
+use macroquad::prelude::*;
+#[cfg(any(target_os = "macos", target_os = "ios", target_arch = "wasm32", target_env = "ohos"))]
+use macroquad::miniquad::gl::*;
 use ndarray::{s, Array1};
 use dps::{
     config::{ChallengeModeColor, Config, Mods},
@@ -1141,8 +1143,13 @@ async fn render_main(cmd: bool, cli: &CliArgs) -> Result<i32> {
 
     // 高性能模式的「GPU 翻转」离屏目标：帧先 blit 进它（上下镜像），再从它读回。
     // 见下面帧循环里 `READBACK_FLIP` 分支的注释。没开高性能模式时两个 id 都是 0，一个字节都不碰。
-    let mut flip_tex: GLuint = 0;
-    let mut flip_fbo: GLuint = 0;
+    let mut flip_tex: u32 = 0;
+    let mut flip_fbo: u32 = 0;
+    #[cfg(all(not(target_os = "macos"), not(target_os = "ios"), not(target_arch = "wasm32"), not(target_env = "ohos")))]
+    {
+        let _ = (&mut flip_tex, &mut flip_fbo);
+    }
+    #[cfg(any(target_os = "macos", target_os = "ios", target_arch = "wasm32", target_env = "ohos"))]
     if READBACK_FLIP.load(AtomicOrdering::Relaxed) {
         unsafe {
             glGenTextures(1, &mut flip_tex);
@@ -1530,23 +1537,35 @@ async fn render_main(cmd: bool, cli: &CliArgs) -> Result<i32> {
             if MSAA.load(AtomicOrdering::SeqCst) {
                 mst.blit();
             }
-            let gl_err = unsafe {
-                while glGetError() != GL_NO_ERROR {}
-                glBindFramebuffer(GL_READ_FRAMEBUFFER, internal_id(mst.output()));
-                glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
-                glReadPixels(
-                    0,
-                    0,
-                    vw as _,
-                    vh as _,
-                    GL_RGBA,
-                    GL_UNSIGNED_BYTE,
-                    pixels.as_mut_ptr() as _,
-                );
-                glGetError()
-            };
-            if gl_err != GL_NO_ERROR {
-                bail!("读取帧像素失败（第 {frame} 帧，GL 错误 0x{gl_err:x}）");
+            #[cfg(any(target_os = "macos", target_os = "ios", target_arch = "wasm32", target_env = "ohos"))]
+            {
+                let gl_err = unsafe {
+                    while glGetError() != GL_NO_ERROR {}
+                    glBindFramebuffer(GL_READ_FRAMEBUFFER, internal_id(mst.output()));
+                    glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
+                    glReadPixels(
+                        0,
+                        0,
+                        vw as _,
+                        vh as _,
+                        GL_RGBA,
+                        GL_UNSIGNED_BYTE,
+                        pixels.as_mut_ptr() as _,
+                    );
+                    glGetError()
+                };
+                if gl_err != GL_NO_ERROR {
+                    bail!("读取帧像素失败（第 {frame} 帧，GL 错误 0x{gl_err:x}）");
+                }
+            }
+            #[cfg(all(not(target_os = "macos"), not(target_os = "ios"), not(target_arch = "wasm32"), not(target_env = "ohos")))]
+            {
+                let id = internal_id(mst.output());
+                if !gl.quad_context.read_render_target_pixels(
+                    id, 0, 0, vw as i32, vh as i32, &mut pixels,
+                ) {
+                    bail!("读取帧像素失败（第 {frame} 帧，Vulkan 读回失败）");
+                }
             }
             input.write_all(&pixels)?;
             if ipc {
@@ -1725,8 +1744,11 @@ async fn render_main(cmd: bool, cli: &CliArgs) -> Result<i32> {
         None
     };
 
+    #[cfg(any(target_os = "macos", target_os = "ios", target_arch = "wasm32", target_env = "ohos"))]
     const N: usize = 5; // Buffer Size
-    let mut pbos: [GLuint; N] = [0; N];
+    #[cfg(any(target_os = "macos", target_os = "ios", target_arch = "wasm32", target_env = "ohos"))]
+    let mut pbos: [u32; N] = [0; N];
+    #[cfg(any(target_os = "macos", target_os = "ios", target_arch = "wasm32", target_env = "ohos"))]
     unsafe {
         use miniquad::gl::*;
         glGenBuffers(N as _, pbos.as_mut_ptr());
@@ -1741,6 +1763,8 @@ async fn render_main(cmd: bool, cli: &CliArgs) -> Result<i32> {
         }
         glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
     }
+    #[cfg(all(not(target_os = "macos"), not(target_os = "ios"), not(target_arch = "wasm32"), not(target_env = "ohos")))]
+    let mut readback_buf: Vec<u8> = vec![0u8; packed_byte_size];
 
     if ipc {
         send(IPCEvent::RenderFrame(video_frames));
@@ -1815,6 +1839,10 @@ async fn render_main(cmd: bool, cli: &CliArgs) -> Result<i32> {
             require_output_space(&output_path, SPACE_WHILE_RENDERING)?;
         }
 
+        // 本帧的「显存 → 内存」：GPU 打包时先跑一趟 YUV 着色器，再从打包贴图读回；
+        // 否则退回原来的 RGBA 读回（高性能模式下还会先在显存里翻一遍）。
+        #[cfg(any(target_os = "macos", target_os = "ios", target_arch = "wasm32", target_env = "ohos"))]
+        {
         // 本帧的「显存 → 内存」：GPU 打包时先跑一趟 YUV 着色器，再从打包贴图读回；
         // 否则退回原来的 RGBA 读回（高性能模式下还会先在显存里翻一遍）。
         let readback_fbo;
@@ -1896,27 +1924,84 @@ async fn render_main(cmd: bool, cli: &CliArgs) -> Result<i32> {
             }
         }
 
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "ios", target_arch = "wasm32", target_env = "ohos")))]
+        {
+            let readback_id;
+            let read_w;
+            let read_h;
+            if let Some((yuv_target, yuv_material)) = &yuv_pack {
+                yuv_material.set_texture("screenTexture", mst.output().texture);
+                // zoom 取 1、target/offset 取 0 ⇒ 世界坐标就是裁剪坐标，
+                // 所以下面那个 2×2 的矩形正好盖满整个打包贴图。
+                set_camera(&Camera2D {
+                    zoom: vec2(1., 1.),
+                    render_target: Some(*yuv_target),
+                    ..Default::default()
+                });
+                gl_use_material(*yuv_material);
+                draw_rectangle(-1., -1., 2., 2., WHITE);
+                gl_use_default_material();
+                gl.flush();
+                readback_id = internal_id(*yuv_target);
+                read_w = vw;
+                read_h = yuv_height;
+            } else {
+                readback_id = internal_id(mst.output());
+                read_w = vw;
+                read_h = vh;
+            }
+            let read_len = (read_w as usize) * (read_h as usize) * 4;
+            if readback_buf.len() < read_len {
+                readback_buf.resize(read_len, 0);
+            }
+            if !gl.quad_context.read_render_target_pixels(
+                readback_id,
+                0,
+                0,
+                read_w as i32,
+                read_h as i32,
+                &mut readback_buf[..read_len],
+            ) {
+                bail!("PBO 读回失败（第 {frame} 帧，Vulkan 读回失败）");
+            }
+            if !gpu_yuv && READBACK_FLIP.load(AtomicOrdering::Relaxed) {
+                // 高性能模式：读回后按行上下翻转（等价于原 GL 路径的 GPU flip）。
+                let stride = (read_w as usize) * 4;
+                for y in 0..(read_h as usize) / 2 {
+                    let a = y * stride;
+                    let b = (read_h as usize - 1 - y) * stride;
+                    for i in 0..stride {
+                        readback_buf.swap(a + i, b + i);
+                    }
+                }
+            }
+            input.write_all(&readback_buf[..byte_size])?;
+        }
         if ipc {
             send(IPCEvent::Frame);
         }
     }
-    unsafe {
-        let start = (frames as usize + 1) % N;
-        for i in 0..N - 1 {
-            glBindBuffer(GL_PIXEL_PACK_BUFFER, pbos[(start + i) % N]);
-            let src: *const u8 = glMapBuffer(GL_PIXEL_PACK_BUFFER, 0x88B8 /* GL_READ_ONLY */);
-            if src.is_null() {
-                let err = glGetError();
-                bail!("PBO 读回收尾失败（glMapBuffer 返回空，glGetError=0x{err:x}）");
+    #[cfg(any(target_os = "macos", target_os = "ios", target_arch = "wasm32", target_env = "ohos"))]
+    {
+        unsafe {
+            let start = (frames as usize + 1) % N;
+            for i in 0..N - 1 {
+                glBindBuffer(GL_PIXEL_PACK_BUFFER, pbos[(start + i) % N]);
+                let src: *const u8 = glMapBuffer(GL_PIXEL_PACK_BUFFER, 0x88B8 /* GL_READ_ONLY */);
+                if src.is_null() {
+                    let err = glGetError();
+                    bail!("PBO 读回收尾失败（glMapBuffer 返回空，glGetError=0x{err:x}）");
+                }
+                let write_res = input.write_all(&std::slice::from_raw_parts(src, byte_size));
+                glUnmapBuffer(GL_PIXEL_PACK_BUFFER);
+                write_res?;
             }
-            let write_res = input.write_all(&std::slice::from_raw_parts(src, byte_size));
-            glUnmapBuffer(GL_PIXEL_PACK_BUFFER);
-            write_res?;
-        }
-        glDeleteBuffers(N as _, pbos.as_ptr());
-        if flip_fbo != 0 {
-            glDeleteFramebuffers(1, &flip_fbo);
-            glDeleteTextures(1, &flip_tex);
+            glDeleteBuffers(N as _, pbos.as_ptr());
+            if flip_fbo != 0 {
+                glDeleteFramebuffers(1, &flip_fbo);
+                glDeleteTextures(1, &flip_tex);
+            }
         }
     }
     drop(input);
@@ -2151,25 +2236,35 @@ async fn snapshot(params: RenderParams, time: f64, output: PathBuf, alpha: bool)
     gl.flush();
 
     let mut pixels = vec![0u8; (vw * vh * 4) as usize];
-    unsafe {
-        // 先把之前帧遗留的错误清掉，否则下面的检查会误报。
-        while glGetError() != GL_NO_ERROR {}
-        glBindFramebuffer(GL_READ_FRAMEBUFFER, internal_id(mst.output()));
-        glReadPixels(
-            0,
-            0,
-            vw as _,
-            vh as _,
-            GL_RGBA,
-            GL_UNSIGNED_BYTE,
-            pixels.as_mut_ptr() as _,
-        );
+    #[cfg(any(target_os = "macos", target_os = "ios", target_arch = "wasm32", target_env = "ohos"))]
+    {
+        unsafe {
+            // 先把之前帧遗留的错误清掉，否则下面的检查会误报。
+            while glGetError() != GL_NO_ERROR {}
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, internal_id(mst.output()));
+            glReadPixels(
+                0,
+                0,
+                vw as _,
+                vh as _,
+                GL_RGBA,
+                GL_UNSIGNED_BYTE,
+                pixels.as_mut_ptr() as _,
+            );
+        }
+        // 读像素失败时缓冲里全是 0：写成 PNG 会是一张全透明图，看图软件上就是一片白。
+        // 与其交一张白图，不如把 GL 错误报出来。
+        let gl_err = unsafe { glGetError() };
+        if gl_err != GL_NO_ERROR {
+            bail!("读取截图像素失败（GL 错误 0x{gl_err:x}）");
+        }
     }
-    // 读像素失败时缓冲里全是 0：写成 PNG 会是一张全透明图，看图软件上就是一片白。
-    // 与其交一张白图，不如把 GL 错误报出来。
-    let gl_err = unsafe { glGetError() };
-    if gl_err != GL_NO_ERROR {
-        bail!("读取截图像素失败（GL 错误 0x{gl_err:x}）");
+    #[cfg(not(any(target_os = "macos", target_os = "ios", target_arch = "wasm32", target_env = "ohos")))]
+    {
+        let id = internal_id(mst.output());
+        if !gl.quad_context.read_render_target_pixels(id, 0, 0, vw as i32, vh as i32, &mut pixels) {
+            bail!("读取截图像素失败（Vulkan 读回失败）");
+        }
     }
 
     if let Some(parent) = output.parent() {

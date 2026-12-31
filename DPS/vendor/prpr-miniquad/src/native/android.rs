@@ -1,6 +1,5 @@
 use crate::{
     event::{EventHandler, KeyCode, TouchPhase},
-    native::egl::{self, LibEgl},
     native::NativeDisplay,
     GraphicsContext,
 };
@@ -207,12 +206,7 @@ pub unsafe fn console_error(msg: *const ::std::os::raw::c_char) {
 // }
 
 struct MainThreadState {
-    libegl: LibEgl,
     context: GraphicsContext,
-    egl_display: egl::EGLDisplay,
-    egl_config: egl::EGLConfig,
-    egl_context: egl::EGLContext,
-    surface: egl::EGLSurface,
     display: AndroidDisplay,
     window: *mut ndk_sys::ANativeWindow,
     event_handler: Box<dyn EventHandler>,
@@ -221,48 +215,39 @@ struct MainThreadState {
 
 impl MainThreadState {
     unsafe fn destroy_surface(&mut self) {
-        (self.libegl.eglMakeCurrent.unwrap())(
-            self.egl_display,
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
+        self.context.set_android_window(
+            None,
+            self.display.screen_width.max(1.0) as u32,
+            self.display.screen_height.max(1.0) as u32,
         );
-        (self.libegl.eglDestroySurface.unwrap())(self.egl_display, self.surface);
-        self.surface = std::ptr::null_mut();
+        if !self.window.is_null() {
+            ndk_sys::ANativeWindow_release(self.window);
+            self.window = std::ptr::null_mut();
+        }
     }
 
-    unsafe fn update_surface(&mut self, window: *mut ndk_sys::ANativeWindow) {
-        if !self.window.is_null() {
+    unsafe fn update_surface(&mut self, window: *mut ndk_sys::ANativeWindow, width: i32, height: i32) {
+        if !self.window.is_null() && self.window != window {
             ndk_sys::ANativeWindow_release(self.window);
         }
         self.window = window;
-        if self.surface.is_null() == false {
-            self.destroy_surface();
-        }
-
-        self.surface = (self.libegl.eglCreateWindowSurface.unwrap())(
-            self.egl_display,
-            self.egl_config,
-            window as _,
-            std::ptr::null_mut(),
+        let width = width.max(1);
+        let height = height.max(1);
+        self.display.screen_width = width as f32;
+        self.display.screen_height = height as f32;
+        self.context.set_android_window(
+            if window.is_null() { None } else { Some(window as *mut std::ffi::c_void) },
+            width as u32,
+            height as u32,
         );
-
-        assert!(!self.surface.is_null());
-
-        let res = (self.libegl.eglMakeCurrent.unwrap())(
-            self.egl_display,
-            self.surface,
-            self.surface,
-            self.egl_context,
-        );
-
-        assert!(res != 0);
     }
 
     fn process_message(&mut self, msg: Message) {
         match msg {
             Message::SurfaceCreated { window } => unsafe {
-                self.update_surface(window);
+                let w = self.display.screen_width.max(1.0) as i32;
+                let h = self.display.screen_height.max(1.0) as i32;
+                self.update_surface(window, w, h);
             },
             Message::SurfaceDestroyed => unsafe {
                 self.destroy_surface();
@@ -273,11 +258,8 @@ impl MainThreadState {
                 height,
             } => {
                 unsafe {
-                    self.update_surface(window);
+                    self.update_surface(window, width, height);
                 }
-
-                self.display.screen_width = width as _;
-                self.display.screen_height = height as _;
                 self.event_handler.resize_event(
                     self.context.with_display(&mut self.display),
                     width as _,
@@ -349,13 +331,10 @@ impl MainThreadState {
         self.event_handler
             .update(self.context.with_display(&mut self.display));
 
-        if self.surface.is_null() == false {
+        if self.window.is_null() == false {
             self.event_handler
                 .draw(self.context.with_display(&mut self.display));
-
-            unsafe {
-                (self.libegl.eglSwapBuffers.unwrap())(self.egl_display, self.surface);
-            }
+            self.context.commit_frame();
         }
     }
 }
@@ -424,12 +403,11 @@ where
     MESSAGES_TX.with(move |messages_tx| *messages_tx.borrow_mut() = Some(tx));
 
     thread::spawn(move || {
-        let mut libegl = LibEgl::try_load().expect("Cant load LibEGL");
+        use raw_window_handle::{AndroidDisplayHandle, AndroidNdkWindowHandle, RawDisplayHandle, RawWindowHandle};
+        use std::ffi::c_void;
+        use std::ptr::NonNull;
 
         // skip all the messages until android will be able to actually open a window
-        //
-        // sometimes before launching an app android will show a permission dialog
-        // it is important to create GL context only after a first SurfaceChanged
         let (window, screen_width, screen_height) = 'a: loop {
             match rx.try_recv() {
                 Ok(Message::SurfaceChanged {
@@ -443,33 +421,15 @@ where
             }
         };
 
-        let (egl_context, egl_config, egl_display) = crate::native::egl::create_egl_context(
-            &mut libegl,
-            std::ptr::null_mut(), /* EGL_DEFAULT_DISPLAY */
-            conf.platform.framebuffer_alpha,
-        )
-        .expect("Cant create EGL context");
-
-        assert!(!egl_display.is_null());
-        assert!(!egl_config.is_null());
-
-        crate::native::gl::load_gl_funcs(|proc| {
-            let name = std::ffi::CString::new(proc).unwrap();
-            libegl.eglGetProcAddress.expect("non-null function pointer")(name.as_ptr() as _)
-        });
-
-        let surface = (libegl.eglCreateWindowSurface.unwrap())(
-            egl_display,
-            egl_config,
-            window as _,
-            std::ptr::null_mut(),
+        let raw_display = RawDisplayHandle::Android(AndroidDisplayHandle::new());
+        let raw_window = NonNull::new(window as *mut c_void)
+            .map(|p| RawWindowHandle::AndroidNdk(AndroidNdkWindowHandle::new(p)));
+        let mut context = GraphicsContext::new_vulkan(
+            Some(raw_display),
+            raw_window,
+            screen_width.max(1.0) as u32,
+            screen_height.max(1.0) as u32,
         );
-
-        if (libegl.eglMakeCurrent.unwrap())(egl_display, surface, surface, egl_context) == 0 {
-            panic!();
-        }
-
-        let mut context = GraphicsContext::new(gl::is_gl2());
 
         let mut display = AndroidDisplay {
             screen_width,
@@ -478,11 +438,6 @@ where
         };
         let event_handler = f.0(context.with_display(&mut display));
         let mut s = MainThreadState {
-            libegl,
-            egl_display,
-            egl_config,
-            egl_context,
-            surface,
             context,
             display,
             window,
@@ -501,18 +456,14 @@ where
             thread::yield_now();
         }
 
-        (s.libegl.eglMakeCurrent.unwrap())(
-            s.egl_display,
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-        );
-        (s.libegl.eglDestroySurface.unwrap())(s.egl_display, s.surface);
-        (s.libegl.eglDestroyContext.unwrap())(s.egl_display, s.egl_context);
-        // 不要 eglTerminate：这里的 display 是 EGL_DEFAULT_DISPLAY，进程级共享 ——
-        // 同一个进程里 Compose 的 HWUI 也挂在它上面，terminate 会把别的 GL 使用者的
-        // 上下文一起作废（共享进程里二次初始化驱动 SIGABRT 实测过）。
-        // 本线程自己的 surface / context 已销毁，display 保持初始化状态即可。
+        if !s.window.is_null() {
+            unsafe {
+                s.context.set_android_window(None, 1, 1);
+                ndk_sys::ANativeWindow_release(s.window);
+                s.window = std::ptr::null_mut();
+            }
+        }
+
     });
 }
 
