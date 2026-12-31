@@ -25,7 +25,7 @@
 
 - **Android**：在 [Releases](https://github.com/RainSapce/DPRecorder-Next/releases) 下载最新的 `DPRecorder-Next-vX.Y.Z-android-triple-abi.apk`（三 ABI，debug 签名，侧载测试用）。
 - **桌面端**：在 Actions 的 `debug` 工作流（推送 main 触发）或各平台工作流手动运行的 artifact 下载：
-  - Linux x64：`DPRecorder-Next-linux-x64`（deb / AppImage）
+  - Linux x64：`DPRecorder-Next-linux-x64`（deb / rpm / AppImage / tar.gz / Arch pacman `.pkg.tar.zst`）
   - macOS（仅 Apple Silicon）：`DPRecorder-Next-macos-arm64`（dmg）
   - Windows x64：`DPRecorder-Next-windows-x64`（NSIS 安装包）
 
