@@ -29,7 +29,7 @@
 | `assets/` | 运行资源的**唯一真源**（桌面直接读；Android 由 Gradle 同步进 APK） |
 | `docs/` | `docs/rpen-rendering.md`（RPEN 噪域/渲染改动表）、本文件 |
 | `LICENSES/` | 第三方许可证原文（Apache-2.0 / MIT-ch-rzl-rust / MPL-2.0） |
-| `.github/workflows/` | `android.yml`（Android 三 ABI）、`linux.yml` / `macos.yml` / `windows.yml`（桌面端各平台打包）、`release.yml`（`v*` 标签 / 手动填 tag → 构建并发布 Release） |
+| `.github/workflows/` | `debug.yml`（推送 main / 手动 → 调用四平台 reusable workflow 构建 debug 版本并上传 artifact）、`release.yml`（`v*` 标签 / 手动填 tag → 调用四平台构建 release 并发布 GitHub Release）、`android.yml`（Android 三 ABI）、`linux.yml` / `macos.yml` / `windows.yml`（各平台打包，可被调用也可手动运行） |
 
 ## 3. 必须守住的约束
 
@@ -62,7 +62,7 @@ cd android && ./gradlew assembleDebug     # CI 与 release 工作流用的就是
 
 本机有封装脚本：`android/build-native.sh [release|dev]`（Windows 为 `build-native.ps1`）、`android/build-apk.sh [debug|release]`。`release` 变体同样用 debug 签名（`build.gradle.kts` 里显式配置，侧载用），不是生产签名。
 
-**首选验证方式**：提交后看 GitHub Actions `android` 工作流（推 `main` 且命中 `paths` 过滤，或手动 `Run workflow`）。成功产物名 `DPRecorder-<run_number>-triple-abi`，内含 `app-debug.apk`。
+**首选验证方式**：提交后看 GitHub Actions `debug` 工作流（推 `main` 且命中 `paths` 过滤，或手动 `Run workflow`）；它调用 `android.yml` 等四个平台 workflow。成功产物名 `DPRecorder-<run_number>-triple-abi`，内含 `app-debug.apk`。
 
 ### 桌面端
 
@@ -97,7 +97,7 @@ cd DPR && cargo tauri build     # 出安装包 → <仓库根>\target\release\bu
   pnpm exec tauri build --target aarch64-apple-darwin --bundles app,dmg      # macOS
   pnpm exec tauri build --target x86_64-unknown-linux-gnu --bundles deb,appimage  # Linux
   ```
-  CI 见 `.github/workflows/linux.yml` / `macos.yml` / `windows.yml`。`pez-icon` 的 COM 图标处理器只在 Windows 构建，资源清单按平台拆在 `tauri.windows.conf.json` / `tauri.macos.conf.json` / `tauri.linux.conf.json`。
+  CI 见 `.github/workflows/debug.yml` / `release.yml`（调用 `linux.yml` / `macos.yml` / `windows.yml`）。`pez-icon` 的 COM 图标处理器只在 Windows 构建，资源清单按平台拆在 `tauri.windows.conf.json` / `tauri.macos.conf.json` / `tauri.linux.conf.json`。
 - **运行时**：渲染成片需系统 `ffmpeg` 在 PATH 中或放在程序目录旁（设置页的自动下载仅 Windows 可用）。macOS 应用使用标准用户目录（`~/Library/Application Support/com.daogemm.dpr`），不往 `.app` 内写配置；资源目录兼容 `Contents/Resources` 与 Linux `/usr/lib/DPRecorder`。
 
 ### 检查清单
@@ -143,7 +143,7 @@ cd DPR && cargo tauri build     # 出安装包 → <仓库根>\target\release\bu
 1. 改版本：根 `Cargo.toml` `[workspace.package] version` = `X.Y.Z`；`android/app/build.gradle.kts` `versionName = "X.Y.Z"`、`versionCode` 递增（当前 1.4.7-android → 10601）；必要时同步文档中的版本描述。
 2. 合并/推送到 `main`，等 `android` 工作流通过。
 3. 打 tag 并推送：`git tag vX.Y.Z && git push origin vX.Y.Z`；或在 Actions 手动运行 `release` 工作流，输入 tag（如 `v1.4.0`）。
-4. `release.yml` 会编译三 ABI → 打包 `app-debug.apk` → 命名为 `DPRecorder-<TAG>-android-triple-abi.apk` → `gh release create "$TAG" ... --generate-notes`（Release 已存在时改为 `gh release upload --clobber`）。
+4. `release.yml` 调用四平台 workflow 构建 release（Android 编译三 ABI → `app-debug.apk`；Windows NSIS；Linux deb/AppImage；macOS dmg）→ `publish` job 汇总产物并按 `DPRecorder-<TAG>-<平台>` 重命名 → `gh release create "$TAG"`（Release 已存在时改为 `gh release upload --clobber`）。
 5. 到 Releases 核对：标题、tag、APK 资产、自动生成的说明。**不要移动或复用已发布的 tag**；若只是重传产物，重跑 `release` 工作流并检查 APK 校验值。
 
 ## 8. 资料索引
@@ -155,5 +155,5 @@ cd DPR && cargo tauri build     # 出安装包 → <仓库根>\target\release\bu
 | Android 移植架构与踩坑 | `android/README.md` |
 | 噪域 / 渲染改动清单 | `docs/rpen-rendering.md` |
 | 三个 vendor fork 的来源 | `DPS/vendor/README.md` |
-| CI / 发布 | `.github/workflows/android.yml`、`linux.yml`、`macos.yml`、`windows.yml`、`release.yml` |
+| CI / 发布 | `.github/workflows/debug.yml`、`release.yml`、`android.yml`、`linux.yml`、`macos.yml`、`windows.yml` |
 | 版本与 SDK 配置 | 根 `Cargo.toml`、`android/app/build.gradle.kts`、`android/build.gradle.kts` |

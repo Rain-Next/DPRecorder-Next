@@ -20,7 +20,7 @@
 ## 下载安装
 
 - **Android**：在 [Releases](https://github.com/RainSapce/DPRecorder-Next/releases) 下载最新的 `DPRecorder-vX.Y.Z-android-triple-abi.apk`（三 ABI，debug 签名，侧载测试用）。
-- **桌面端**：在 Actions 的 `linux` / `macos` / `windows` 工作流 artifact 下载：
+- **桌面端**：在 Actions 的 `debug` 工作流（推送 main 触发）或各平台工作流手动运行的 artifact 下载：
   - Linux x64：`DPRecorder-linux-x64`（deb / AppImage）
   - macOS（仅 Apple Silicon）：`DPRecorder-macos-arm64`（dmg）
   - Windows x64：`DPRecorder-windows-x64`（NSIS 安装包）
@@ -43,7 +43,7 @@
 
 需要 JDK 21、Android SDK（`platforms;android-36`、build-tools 36.x）、NDK r29、`cargo-ndk`，以及 Rust 目标 `aarch64-linux-android` / `armv7-linux-androideabi` / `i686-linux-android`。
 
-- **CI（推荐）**：推送到 `main` 自动触发 `.github/workflows/android.yml`，产物为 artifact `DPRecorder-<run_number>-triple-abi`（内含 `app-debug.apk`）。
+- **CI（推荐）**：推送到 `main` 自动触发 `.github/workflows/debug.yml`（四平台 debug 构建），Android 产物为 artifact `DPRecorder-<run_number>-triple-abi`（内含 `app-debug.apk`）；发版用 `release.yml`。
 - **发布**：推送 `v*` 标签，或手动运行 `release` 工作流并填 tag，生成 Release 并上传 APK 与 Android CLI 包。发版前同步根 `Cargo.toml` 的 `[workspace.package] version` 与 `android/app/build.gradle.kts` 的 `versionName` / `versionCode`。
 - **本地构建**：
 
@@ -62,9 +62,9 @@ cd android && ./gradlew assembleDebug   # 产物: app/build/outputs/apk/debug/ap
 支持 **Windows 10/11 x64**、**macOS（仅 Apple Silicon / arm64）**、**Linux x86_64**。需要 Rust、Node.js 20.19+ / 22.12+、pnpm，以及 `prpr-avc` 的 FFmpeg 静态库；Windows 另需 MSVC 工具链与 WebView2 Runtime，Linux 需 WebKitGTK 4.1 / GTK3 / ALSA 等开发包。
 
 - **CI**：
-  - `.github/workflows/linux.yml` → `DPRecorder-linux-x64`（deb / AppImage）
-  - `.github/workflows/macos.yml` → `DPRecorder-macos-arm64`（`macos-13` 交叉编译 `aarch64-apple-darwin`，dmg）
-  - `.github/workflows/windows.yml` → `DPRecorder-windows-x64`（NSIS）
+  - `.github/workflows/debug.yml`：推送 `main` / 手动 → 调用 `android.yml`、`linux.yml`、`macos.yml`、`windows.yml`（reusable workflow）构建四平台 debug 版本，artifact 名带 `-debug` 后缀（Android 仍为 `DPRecorder-<run_number>-triple-abi`）
+  - `.github/workflows/release.yml`：推 `v*` 标签 / 手动填 tag → 构建四平台 release 版本并发布 GitHub Release（APK + CLI zip、Windows NSIS、Linux deb/AppImage、macOS dmg）
+  - 平台工作流也可单独手动运行：`linux.yml` → `DPRecorder-linux-x64`（deb / AppImage）、`macos.yml` → `DPRecorder-macos-arm64`（`macos-13` 交叉编译 `aarch64-apple-darwin`，dmg）、`windows.yml` → `DPRecorder-windows-x64`（NSIS）
 - **FFmpeg 静态库**：从 [prpr-avc-ffmpeg](https://github.com/TeamFlos/prpr-avc-ffmpeg/releases/latest) 下载对应 `<target>.tar.gz`，解压 `libav*.a` / `libsw*.a` 到 `DPS/prpr-avc/static-lib/<target>/`。
 - **本地构建**：
 

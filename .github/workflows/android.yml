@@ -1,24 +1,20 @@
 name: android
 
+# 可被 debug.yml / release.yml 以 reusable workflow 调用；也可在 Actions 页单独手动运行。
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - .github/workflows/android.yml
-      - Cargo.toml
-      - Cargo.lock
-      - DPS/dps/**
-      - DPS/dps-android/**
-      - DPS/dps-ui/**
-      - DPS/vendor/**
-      - DPS/prpr-avc/**
-      - DPS/prpr-pbc/**
-      - DPS/dps-main/**
-      - android/**
-      - command/**
-      - assets/**
-      - patches/**
+    inputs:
+      profile:
+        description: 'debug / release（Android 目前固定输出 debug 签名 APK）'
+        default: 'release'
+        type: choice
+        options: [release, debug]
+  workflow_call:
+    inputs:
+      profile:
+        description: 'debug / release'
+        type: string
+        default: 'release'
 
 permissions:
   contents: read

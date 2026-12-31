@@ -1,24 +1,27 @@
 name: windows
 
 # 桌面端 Windows（x64 / MSVC）打包：Tauri 2 + DPS 渲染引擎 → NSIS 安装包。
+# 由 debug.yml（debug）与 release.yml（release）以 reusable workflow 调用，也可手动运行。
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - .github/workflows/windows.yml
-      - Cargo.toml
-      - Cargo.lock
-      - DPS/**
-      - DPR/**
-      - assets/**
-      - patches/**
+    inputs:
+      profile:
+        description: 'debug / release'
+        default: 'release'
+        type: choice
+        options: [release, debug]
+  workflow_call:
+    inputs:
+      profile:
+        description: 'debug / release'
+        type: string
+        default: 'release'
 
 permissions:
   contents: read
 
 concurrency:
-  group: windows-${{ github.ref }}
+  group: windows-${{ github.ref }}-${{ inputs.profile || 'release' }}
   cancel-in-progress: true
 
 jobs:
@@ -27,6 +30,7 @@ jobs:
     timeout-minutes: 90
     env:
       CI: 'true'
+      PROFILE: ${{ inputs.profile || 'release' }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -39,7 +43,7 @@ jobs:
       - name: Rust 缓存
         uses: Swatinem/rust-cache@v2
         with:
-          key: windows-x64
+          key: windows-x64-${{ inputs.profile || 'release' }}
           workspaces: '. -> target'
 
       - name: Node 22
@@ -71,13 +75,27 @@ jobs:
 
       - name: 打包（tauri build）
         working-directory: DPR
-        run: pnpm exec tauri build --target x86_64-pc-windows-msvc --bundles nsis
+        shell: bash
+        run: |
+          set -euo pipefail
+          FLAGS="--target x86_64-pc-windows-msvc --bundles nsis"
+          if [ "$PROFILE" = "debug" ]; then
+            FLAGS="--debug $FLAGS"
+          fi
+          pnpm exec tauri build $FLAGS
+
+      - name: 整理产物
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist-out
+          cp target/x86_64-pc-windows-msvc/$PROFILE/bundle/nsis/*.exe dist-out/
+          cp target/x86_64-pc-windows-msvc/$PROFILE/DPRecorder.exe dist-out/
+          ls -lh dist-out
 
       - name: 上传产物
         uses: actions/upload-artifact@v4
         with:
-          name: DPRecorder-windows-x64
-          path: |
-            target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
-            target/x86_64-pc-windows-msvc/release/DPRecorder.exe
+          name: DPRecorder-windows-x64${{ inputs.profile == 'debug' && '-debug' || '' }}
+          path: dist-out/*
           if-no-files-found: error

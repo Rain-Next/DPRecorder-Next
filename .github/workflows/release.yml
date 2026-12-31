@@ -1,14 +1,14 @@
 name: release
 
-# 推 v* 标签 → 编译三 ABI（arm64 / arm32 / x86）→ 打包 APK → 发布 GitHub Release（附带 APK）。
-# 也可在 Actions 页面手动 Run workflow 并填 tag（例如 v1.4.0）。
+# 推送 v* 标签 / 手动填 tag：构建四平台 release 版本并发布 GitHub Release。
+# 平台构建逻辑复用 android.yml / windows.yml / linux.yml / macos.yml（reusable workflow）。
 on:
   push:
     tags: ['v*']
   workflow_dispatch:
     inputs:
       tag:
-        description: '要发布的 tag（如 v1.4.0）'
+        description: '要发布的 tag（如 v1.4.8）'
         required: true
         type: string
 
@@ -20,159 +20,74 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  apk:
+  android:
+    uses: ./.github/workflows/android.yml
+    with:
+      profile: release
+  windows:
+    uses: ./.github/workflows/windows.yml
+    with:
+      profile: release
+  linux:
+    uses: ./.github/workflows/linux.yml
+    with:
+      profile: release
+  macos:
+    uses: ./.github/workflows/macos.yml
+    with:
+      profile: release
+
+  publish:
+    needs: [android, windows, linux, macos]
     runs-on: ubuntu-latest
-    timeout-minutes: 60
     env:
       TAG: ${{ inputs.tag || github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: JDK 21
-        uses: actions/setup-java@v5
+      - name: 下载全部产物
+        uses: actions/download-artifact@v4
         with:
-          distribution: temurin
-          java-version: '21'
+          path: artifacts
 
-      - name: Android SDK
-        run: |
-          set -euo pipefail
-          : "${ANDROID_HOME:=/usr/local/lib/android/sdk}"
-          export ANDROID_HOME
-          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$ANDROID_HOME" >> "$GITHUB_ENV"
-          SDKMANAGER="$(ls "$ANDROID_HOME"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -1)"
-          [ -n "$SDKMANAGER" ] || { echo "找不到 sdkmanager" >&2; exit 1; }
-          echo "SDKMANAGER=$SDKMANAGER" >> "$GITHUB_ENV"
-          yes 2>/dev/null | "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --licenses >/dev/null || true
-
-      - name: NDK + platform + build-tools
-        run: |
-          set -euo pipefail
-          for v in 29.0.14206865 28.2.13676358 27.0.12077973; do
-            if "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --install "ndk;$v" >/dev/null 2>&1; then
-              echo "NDK: $v"
-              break
-            fi
-          done
-          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --install "platforms;android-36"
-          for bt in 36.0.0 35.0.0; do
-            "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --install "build-tools;$bt" >/dev/null 2>&1 && break
-          done
-          ls "$ANDROID_HOME/ndk" "$ANDROID_HOME/platforms"
-
-      - name: Rust + Android targets
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android
-
-      - name: Cache cargo
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: .
-          key: android-triple-abi-v1
-
-      - name: cargo-ndk
-        run: cargo install cargo-ndk --locked
-
-      - name: 编译三 ABI native 库（arm64 / arm32 / x86）
-        run: |
-          set -euo pipefail
-          export ANDROID_HOME="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-          export ANDROID_SDK_ROOT="$ANDROID_HOME"
-          NDK="$(ls -d "$ANDROID_HOME"/ndk/* 2>/dev/null | sort -V | tail -1)"
-          [ -n "$NDK" ] || { echo "找不到 NDK" >&2; exit 1; }
-          export ANDROID_NDK_HOME="$NDK"
-          export ANDROID_NDK_ROOT="$NDK"
-          echo "NDK=$NDK"
-
-          # 旧 fork 地址映射到 Mivik 仓库：Cargo 解析 git 源时不再撞 404。
-          export GIT_CONFIG_COUNT=3
-          export GIT_CONFIG_KEY_0=url.https://github.com/Mivik/prpr-macroquad.insteadOf
-          export GIT_CONFIG_VALUE_0=https://github.com/2278535805/prpr-macroquad
-          export GIT_CONFIG_KEY_1=url.https://github.com/Mivik/prpr-miniquad.insteadOf
-          export GIT_CONFIG_VALUE_1=https://github.com/2278535805/prpr-miniquad
-          export GIT_CONFIG_KEY_2=url.https://github.com/Mivik/sasa.insteadOf
-          export GIT_CONFIG_VALUE_2=https://github.com/2278535805/sasa
-          export CARGO_NET_GIT_FETCH_WITH_CLI=true
-          export GIT_TERMINAL_PROMPT=0
-
-          mkdir -p android/app/src/main/jniLibs/arm64-v8a android/app/src/main/jniLibs/armeabi-v7a android/app/src/main/jniLibs/x86
-          for abi in arm64-v8a armeabi-v7a x86; do
-            echo "=== building $abi ==="
-            cargo ndk -t "$abi" -o android/app/src/main/jniLibs build -p dps-android --release
-          done
-
-          SYSROOT="$NDK/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib"
-          cp "$SYSROOT/aarch64-linux-android/libc++_shared.so" android/app/src/main/jniLibs/arm64-v8a/
-          cp "$SYSROOT/arm-linux-androideabi/libc++_shared.so" android/app/src/main/jniLibs/armeabi-v7a/
-          cp "$SYSROOT/i686-linux-android/libc++_shared.so" android/app/src/main/jniLibs/x86/
-          ls -lh android/app/src/main/jniLibs/*/
-
-      - name: Gradle 8.13
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.13'
-
-      - name: 打包 APK
-        run: |
-          cd android
-          gradle --no-daemon --stacktrace assembleDebug
-
-      - name: 产物信息
-        run: |
-          ls -lh android/app/build/outputs/apk/debug/
-          unzip -l android/app/build/outputs/apk/debug/app-debug.apk | grep -E 'lib/.*/libdps_engine.so|assets/font.ttf|AndroidManifest.xml' | head -20
-
-      - name: 打包 CLI（通用 zip + 可选 Magisk 模块）
-        run: bash command/build.sh
-
-      # 以下三步是本工作流与 android.yml 的差异所在：整理并发布带 CLI 的 Release 产物。
       - name: 整理 Release 产物
         run: |
           set -euo pipefail
-          echo "TAG=$TAG"
           mkdir -p release-assets
-          cp android/app/build/outputs/apk/debug/app-debug.apk "release-assets/DPRecorder-${TAG}-android-triple-abi.apk"
-          cp command/dist/DPRecorder-cli.zip "release-assets/DPRecorder-cli-${TAG}.zip"
-          cp command/dist/DPRecorder-cli-magisk.zip "release-assets/DPRecorder-cli-magisk-${TAG}.zip"
+          echo "== 下载到的文件 =="
+          find artifacts -type f | sort
+          # Android
+          cp "$(find artifacts -name 'app-debug.apk' | head -1)" "release-assets/DPRecorder-${TAG}-android-triple-abi.apk"
+          cp "$(find artifacts -name 'DPRecorder-cli.zip' | head -1)" "release-assets/DPRecorder-cli-${TAG}.zip"
+          cp "$(find artifacts -name 'DPRecorder-cli-magisk.zip' | head -1)" "release-assets/DPRecorder-cli-magisk-${TAG}.zip"
+          # Windows
+          cp "$(find artifacts -path '*windows-x64*' -name '*setup.exe' | head -1)" "release-assets/DPRecorder-${TAG}-windows-x64-setup.exe"
+          # Linux
+          cp "$(find artifacts -path '*linux-x64*' -name '*.deb' | head -1)" "release-assets/DPRecorder-${TAG}-linux-amd64.deb"
+          cp "$(find artifacts -path '*linux-x64*' -name '*.AppImage' | head -1)" "release-assets/DPRecorder-${TAG}-linux-x86_64.AppImage"
+          # macOS（仅 Apple Silicon）
+          cp "$(find artifacts -path '*macos-arm64*' -name '*.dmg' | head -1)" "release-assets/DPRecorder-${TAG}-macos-arm64.dmg"
+          echo "== Release 产物 =="
           ls -lh release-assets
           sha256sum release-assets/*
 
       - name: 发布 GitHub Release
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          echo "TAG=$TAG"
-          cat > release-notes.md <<'EOF'
-          ## 主要变化（<TAG>）
+          cat > release-notes.md <<EOF
+          ## DPRecorder-Next ${TAG}
 
-          - 大小核调度：按 CPU 拓扑自动划分 prime / 大核 / 小核，渲染线程钉 prime 核，rayon 与导出转换 worker 落在大核，IO/混音落小核；失败自动降级
-          - 多线程导出管线：N 个大核转换 worker 并行 RGBA→NV12，独立编码线程按帧序交付 MediaCodec，转换与编码重叠；实测 720P60 约 210fps、360P30 约 453fps，0 丢帧
-          - MediaCodec 混音提速：修正 `dequeue*` 微秒超时误用、批量重采样与 ShortBuffer 读写、连续区间混音；同素材混音从 ~10.8s 降到 ~2.0s
-          - 修复 AAC 浮点 PCM 输入缓冲溢出导致无声视频的问题，统一 16bit 输入；修正正 offset seek 后音乐错位
-          - 渲染 → 音频新增「打击音效」开关（默认开），关闭时不合成打击音轨也不混入按键音
-          - CLI 渲染进度输出：占用时 `[Waiting|谱面|百分比|渲染FPS|总FPS]`，自身渲染时 `[rendering|谱面百分比|渲染FPS|总FPS]`
-          - 着色器资源预算保护：PhiZone 等大量 shader 不再顶掉打击特效材质
-          - 修复「噪域按键 / 噪域判定线 / 纯配置按键噪域」不显示：噪域四边形改为本帧噪域层绘制完之后再清理
-          - 完整 bug report R01–R33 修复：CLI 前台服务宿主、流式混音、动态视频色彩矩阵、ZIP 限额、原子导入与路径防护等
-          - 沿用 v1.5.0：严格谱面校验、PEC BOM / Mods 兼容、统一 `/sdcard/DPRecorder/out` 输出目录、结算页 RKS 与加载页 Tip 修复
-
-          ## 产物
-
-          - `DPRecorder-<TAG>-android-triple-abi.apk`：arm64-v8a + armeabi-v7a + x86 三 ABI
-          - `DPRecorder-cli-<TAG>.zip`：通用 CLI（无需 Root / Magisk）
-          - `DPRecorder-cli-magisk-<TAG>.zip`：可选 Magisk 模块形式
+          - Android：三 ABI APK（arm64-v8a / armeabi-v7a / x86）+ Android CLI 通用 zip / Magisk 模块
+          - Windows x64：NSIS 安装包
+          - Linux x64：deb / AppImage
+          - macOS（仅 Apple Silicon / arm64）：dmg
           EOF
-          sed -i "s/<TAG>/$TAG/g" release-notes.md
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "Release $TAG 已存在，改为上传/覆盖产物并更新说明"
             gh release upload "$TAG" release-assets/* --clobber
             gh release edit "$TAG" --notes-file release-notes.md
           else
             gh release create "$TAG" release-assets/* \
-              --title "DPRecorder-android ${TAG} · Android（三 ABI）" \
+              --title "DPRecorder-Next ${TAG}" \
               --notes-file release-notes.md
           fi

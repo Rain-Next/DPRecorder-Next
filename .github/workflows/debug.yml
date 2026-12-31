@@ -1,0 +1,43 @@
+name: debug
+
+# 推送 main / 手动触发：构建四个平台的 debug 版本并上传 artifact。
+# 平台构建逻辑复用 android.yml / windows.yml / linux.yml / macos.yml（reusable workflow）。
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/**
+      - Cargo.toml
+      - Cargo.lock
+      - DPS/**
+      - DPR/**
+      - android/**
+      - command/**
+      - assets/**
+      - patches/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: debug-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    uses: ./.github/workflows/android.yml
+    with:
+      profile: debug
+  windows:
+    uses: ./.github/workflows/windows.yml
+    with:
+      profile: debug
+  linux:
+    uses: ./.github/workflows/linux.yml
+    with:
+      profile: debug
+  macos:
+    uses: ./.github/workflows/macos.yml
+    with:
+      profile: debug
