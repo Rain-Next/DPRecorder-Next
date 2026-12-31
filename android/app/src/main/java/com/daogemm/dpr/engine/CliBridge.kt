@@ -20,7 +20,7 @@ import java.io.File
 import java.util.UUID
 
 /**
- * 命令行渲染桥：`cli/dpr` 命令（adb shell / Termux / root / Magisk 模块均可）通过广播
+ * 命令行渲染桥：`command/dpr` 命令（adb shell / Termux / root / Magisk 模块均可）通过广播
  * 把一份谱面交给本应用，复用 [ExportQueue] 的完整导出链路
  * （引擎装载 → 离屏渲染 → 编码 → 混音 → 落盘），任务到达终态时把一行 JSON 写回
  * resultFile，shell 侧据此决定退出码。
@@ -131,7 +131,7 @@ object CliBridge {
     }
 
     /**
-     * 原子写当前渲染状态到 `.dpr-cli/status.json`，供 `cli/dpr` 输出
+     * 原子写当前渲染状态到 `.dpr-cli/status.json`，供 `command/dpr` 输出
      * `[Waiting|...]` / `[rendering|...]` 进度行。只由应用自己写，不接受外部路径。
      */
     fun writeStatus(json: String) {

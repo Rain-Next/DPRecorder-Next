@@ -126,7 +126,7 @@ jobs:
           unzip -l android/app/build/outputs/apk/debug/app-debug.apk | grep -E 'lib/.*/libdps_engine.so|assets/font.ttf|AndroidManifest.xml' | head -20
 
       - name: 打包 CLI（通用 zip + 可选 Magisk 模块）
-        run: bash cli/build.sh
+        run: bash command/build.sh
 
       # 以下三步是本工作流与 android.yml 的差异所在：整理并发布带 CLI 的 Release 产物。
       - name: 整理 Release 产物
@@ -135,8 +135,8 @@ jobs:
           echo "TAG=$TAG"
           mkdir -p release-assets
           cp android/app/build/outputs/apk/debug/app-debug.apk "release-assets/DPRecorder-${TAG}-android-triple-abi.apk"
-          cp cli/dist/DPRecorder-cli.zip "release-assets/DPRecorder-cli-${TAG}.zip"
-          cp cli/dist/DPRecorder-cli-magisk.zip "release-assets/DPRecorder-cli-magisk-${TAG}.zip"
+          cp command/dist/DPRecorder-cli.zip "release-assets/DPRecorder-cli-${TAG}.zip"
+          cp command/dist/DPRecorder-cli-magisk.zip "release-assets/DPRecorder-cli-magisk-${TAG}.zip"
           ls -lh release-assets
           sha256sum release-assets/*
 

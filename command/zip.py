@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """以保留 Unix 可执行位、LF 行尾的方式打包 Android shell 脚本 zip。
 
-用法: python3 cli/zip.py <输出 zip> <源路径=zip内路径> ...
+用法: python3 command/zip.py <输出 zip> <源路径=zip内路径> ...
 """
 import os
 import sys

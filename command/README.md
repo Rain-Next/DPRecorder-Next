@@ -3,7 +3,7 @@
 两套命令行入口，参数语义与退出码保持一致（`0` 成功，`1` 失败，`2` 参数错误，`3` 因 `--skip-existing` 跳过）：
 
 - **桌面端 command（命令模式）**：Windows / macOS（Apple Silicon）/ Linux 的 `DPRecorder` 可执行文件（与图形界面同一个二进制）自带 `--render` / `--batch` / `--watch` 等命令；
-- **Android CLI**：`cli/dpr`（独立的 POSIX sh 脚本，不是应用本体），通过 `am broadcast` 把谱面交给已安装的 Android 应用导出队列。
+- **Android CLI**：`command/dpr`（独立的 POSIX sh 脚本，不是应用本体），通过 `am broadcast` 把谱面交给已安装的 Android 应用导出队列。
 
 ---
 
@@ -85,8 +85,8 @@ DPRecorder --watch charts/ -o out/ --json           # 常驻监听新增/改动�
 
 2. **Magisk / KernelSU / APatch（可选）**
 
-   刷入 `DPRecorder-cli-magisk.zip`（由本目录 `cli/build.sh` 打包，元数据在 `cli/magisk/`），
-   模块会把同一个 `cli/dpr` 挂载到 `/system/bin/dpr`，全局可直接调用 `dpr`，重启后依然生效。
+   刷入 `DPRecorder-cli-magisk.zip`（由本目录 `command/build.sh` 打包，元数据在 `command/magisk/`），
+   模块会把同一个 `command/dpr` 挂载到 `/system/bin/dpr`，全局可直接调用 `dpr`，重启后依然生效。
 
 ### 用法
 
@@ -137,7 +137,7 @@ dpr --watch /sdcard/charts --json
 ### 打包
 
 ```sh
-bash cli/build.sh      # 需要 python3；产物在 cli/dist/
+bash command/build.sh      # 需要 python3；产物在 command/dist/
 #   DPRecorder-cli.zip         通用 CLI（无需 root / Magisk）
 #   DPRecorder-cli-magisk.zip  可选 Magisk / KernelSU / APatch 模块
 ```
@@ -149,7 +149,7 @@ bash cli/build.sh      # 需要 python3；产物在 cli/dist/
 ## 目录结构
 
 ```
-cli/
+command/
   README.md            # 本文件（桌面端 + Android CLI 说明）
   dpr                  # Android CLI 脚本（通用 zip 与 Magisk 模块共用）
   install.sh / uninstall.sh  # Android 安装 / 卸载脚本

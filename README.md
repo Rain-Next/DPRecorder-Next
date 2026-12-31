@@ -12,7 +12,7 @@
 
 - **渲染 / 批量 / 任务**：谱面信息、分辨率与帧率（最高 8K / 240fps）、编码器与质量、抗锯齿、皮肤与资源包、噪域、判定线 / 按键渲染、音频混音与响度、渲染起始 / 结束时间、谱面修改（扫线式 / 旋转式等）与 Riztime 合并。
 - **编辑器（Editor）**：编辑窗口、谱面修改、分数计算器、噪域播放器、Malody / Berry / Pjsk 导入、Riztime 合并、网上渲染。
-- **Android 端**：Jetpack Compose 界面，与桌面端同一套 `DPS` 引擎（JNI），三 ABI（`arm64-v8a` / `armeabi-v7a` / `x86`），支持导出到相册、命令行渲染（`cli/`）、多语言（简体中文 / English / 日本語 / 繁體中文 / 한국어）。
+- **Android 端**：Jetpack Compose 界面，与桌面端同一套 `DPS` 引擎（JNI），三 ABI（`arm64-v8a` / `armeabi-v7a` / `x86`），支持导出到相册、命令行渲染（`command/`）、多语言（简体中文 / English / 日本語 / 繁體中文 / 한국어）。
 - **网上渲染（LocalSend 协议）**：
   - 桌面端作为服务端（默认端口 `1016`，UDP 组播 `224.0.0.167:53317` 发现），接收局域网设备发来的 `.pez` / `.zip` / `.json` / `.pec`，可自动渲染并回传成片；
   - Android 端提供「网上渲染」页，作为发送端选择谱面 → 发送到电脑 → 接收回传的成片（保存到 `/sdcard/DPRecorder/out`）。
@@ -32,7 +32,7 @@
 | `DPS/` | 引擎（Rust）6 个 crate：`dps` 核心库、`dps-android`（Android 宿主 + JNI）、`dps-ui`、`dps-main`、`prpr-avc`、`prpr-pbc` |
 | `DPR/` | 桌面端（Tauri 2）：`DPR/src/` 为 Vue 3 + Vuetify 界面，`DPR/src-tauri/` 为 Rust 后端 |
 | `android/` | Android 工程：Gradle + Kotlin / Jetpack Compose 界面 |
-| `cli/` | 命令行说明（桌面端 `DPRecorder` 的 command 模式 + Android `dpr` 脚本），见 [`cli/README.md`](cli/README.md) |
+| `command/` | 命令行说明（桌面端 `DPRecorder` 的 command 模式 + Android `dpr` 脚本），见 [`command/README.md`](command/README.md) |
 | `assets/` | 运行资源真源（Android 构建时由 Gradle 任务 `syncEngineAssets` 平铺进 APK） |
 | `docs/` | [`docs/AGENT.md`](docs/AGENT.md)（贡献者指南）、[`docs/rpen-rendering.md`](docs/rpen-rendering.md)（RPEN 噪域与渲染） |
 | `NOTICE`、`LICENSES/` | 代码谱系、第三方出处、许可与致谢 |
@@ -78,7 +78,7 @@ pnpm exec tauri build --target x86_64-pc-windows-msvc --bundles nsis
 ```
 
 - **运行时 FFmpeg**：渲染成片需要 ffmpeg 可执行文件；Windows 可在设置页一键下载，macOS / Linux 请自行安装（`brew install ffmpeg` / `apt install ffmpeg`）或放到程序目录旁。
-- **命令行**：`DPRecorder --render -i <谱面> -o <输出>`，另有 `--batch <目录>` / `--watch <目录>` / `--json` / `--skip-existing` 等，详见 [`cli/README.md`](cli/README.md)。
+- **命令行**：`DPRecorder --render -i <谱面> -o <输出>`，另有 `--batch <目录>` / `--watch <目录>` / `--json` / `--skip-existing` 等，详见 [`command/README.md`](command/README.md)。
 - 完整步骤（wasm 引擎、命令行参数、平台配置拆分）见 [`docs/AGENT.md`](docs/AGENT.md#桌面端)。
 
 ## 许可与反馈

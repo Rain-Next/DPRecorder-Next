@@ -405,7 +405,7 @@ class ExportQueue(private val host: ExportHost, private val context: Context) {
 
     /**
      * 把「当前正在渲染哪张谱面 / 百分比 / 实际 FPS / 目标 FPS / CLI jobId」
-     * 原子写到 `.dpr-cli/status.json`，供 `cli/dpr` 输出 [Waiting|...] / [rendering|...]。
+     * 原子写到 `.dpr-cli/status.json`，供 `command/dpr` 输出 [Waiting|...] / [rendering|...]。
      */
     private fun publishCliStatus() {
         val t = activeTask

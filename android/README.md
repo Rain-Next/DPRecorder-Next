@@ -30,7 +30,7 @@ Android 版由「主进程导出 + `:play` 进程游玩/预览 + 编辑器分屏
 │ EditorActivity —— 由 Activity Embedding 安排在主界面右侧 3/4   │
 │  （SplitLayout，主界面留左侧 1/4）                             │
 ├──────────────────────────────────────────────────────────────┤
-│ CLI：cli/dpr → am broadcast → CliReceiver → CliRenderService  │
+│ CLI：command/dpr → am broadcast → CliReceiver → CliRenderService  │
 │  → 主进程 ExportQueue（复用同一套导出管线）                    │
 └──────────────────────────────────────────────────────────────┘
 ```
@@ -88,7 +88,7 @@ android/app/src/main/java/com/daogemm/dpr/
   settings/GameSettings.kt  设置（转 Config JSON）
   editor/                编辑器导入 / 导出 / 草稿 / 媒体导入
   ui/*.kt                Compose 页面（渲染面板、设置、任务、编辑器、各工具页…）
-cli/                     命令行渲染（dpr 脚本、安装脚本、Magisk 模块、打包脚本）
+command/                     命令行渲染（dpr 脚本、安装脚本、Magisk 模块、打包脚本）
 .github/workflows/       android.yml（三 ABI 构建）、release.yml（v* 标签发布）
 ```
 
@@ -390,7 +390,7 @@ debug 构建下必然掉帧，这是主要矛盾。
 | `DPS/dps/Cargo.toml` | `prpr-avc` 只在非 Android 依赖；补 `ndk-sys` |
 | `DPS/dps-android/**` | **新增**，宿主 crate（JNI、主循环、导出、dpe 工具） |
 | `android/**` | **新增**，Gradle 工程 + Compose 界面 + 编辑器 + 前台服务 + 统一存储 |
-| `cli/**` | **新增**，命令行渲染脚本与 Magisk 模块 |
+| `command/**` | **新增**，命令行渲染脚本与 Magisk 模块 |
 | `.github/workflows/android.yml`、`release.yml` | **新增**，三 ABI 构建与发布 |
 | `assets/blockarea/TouchHover.png` | 替换为 Phira-Pro 官方素材 |
 

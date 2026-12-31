@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 打包 CLI 的两种分发形态，共用同一份 cli/dpr 脚本：
+# 打包 CLI 的两种分发形态，共用同一份 command/dpr 脚本：
 #   1) DPRecorder-cli.zip          —— 通用 CLI（无需 root / Magisk，Termux / adb shell / root shell）
 #   2) DPRecorder-cli-magisk.zip   —— 可选 Magisk / KernelSU / APatch 模块（挂载到 /system/bin/dpr）
 set -euo pipefail
