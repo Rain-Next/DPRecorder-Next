@@ -1305,7 +1305,7 @@ object DprBridge {
             }
             "pick.files" -> JSONArray().apply {
                 uris.forEach { uri ->
-                    copyToCache(context, uri, "import")?.absolutePath?.let { put(it) }
+                    copyToCache(c, uri, "import")?.absolutePath?.let { put(it) }
                 }
             }
             "pick.respack" -> {
