@@ -92,11 +92,14 @@ data class DraftClip(
     val start: Double = 0.0,
     /** 片段长度（秒）。 */
     val length: Double = 0.0,
+    /** 桌面端特效片段自带的文字噪域参数，原样保留。 */
+    val effect: JSONObject? = null,
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("id", id)
         put("start", start)
         put("length", length)
+        if (effect != null) put("effect", effect)
     }
 
     companion object {
@@ -104,6 +107,7 @@ data class DraftClip(
             id = o.optString("id"),
             start = o.optDouble("start", 0.0),
             length = o.optDouble("length", 0.0),
+            effect = o.optJSONObject("effect"),
         )
     }
 }
@@ -123,6 +127,7 @@ data class DraftLane(
     /** [LANE_IMAGE] / [LANE_TEXT] / [LANE_AUDIO] / [LANE_EFFECT]。 */
     val kind: String = LANE_IMAGE,
     val text: String = "",
+    val effect: JSONObject? = null,
     val clips: List<DraftClip> = emptyList(),
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
@@ -133,6 +138,7 @@ data class DraftLane(
         put("length", length)
         put("kind", kind)
         put("text", text)
+        if (effect != null) put("effect", effect)
         put("clips", JSONArray().apply { clips.forEach { put(it.toJson()) } })
     }
 
@@ -145,6 +151,7 @@ data class DraftLane(
             length = o.optDouble("length", 0.0),
             kind = o.optString("kind").takeIf { it.isNotBlank() } ?: LANE_IMAGE,
             text = o.optString("text"),
+            effect = o.optJSONObject("effect"),
             clips = o.optJSONArray("clips")?.let { arr ->
                 (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.let(DraftClip::from) }
             } ?: emptyList(),
@@ -182,6 +189,8 @@ data class EditorDraft(
     val folders: List<DraftFolder> = emptyList(),
     /** 自己加上去的轨道（图片 / 文字 / 音频 / 特效）。 */
     val lanes: List<DraftLane> = emptyList(),
+    /** 桌面端整份谱面的默认噪域素材（文字噪域用），原样保留。 */
+    val noise: String? = null,
     /** 目录绝对路径，只给界面显示用，不进 draft.json。 */
     val dir: String = "",
 ) {
@@ -197,6 +206,7 @@ data class EditorDraft(
         put("media", JSONArray().apply { media.forEach { put(it.toJson()) } })
         put("folders", JSONArray().apply { folders.forEach { put(it.toJson()) } })
         put("lanes", JSONArray().apply { lanes.forEach { put(it.toJson()) } })
+        if (noise != null) put("noise", noise) else put("noise", JSONObject.NULL)
     }
 
     /** 把某一项素材放到它对应的轨道上（按 `kind` 分派），同时挂进素材库。 */
@@ -293,6 +303,7 @@ data class EditorDraft(
                 lanes = o.optJSONArray("lanes")?.let { arr ->
                     (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.let(DraftLane::from) }
                 } ?: emptyList(),
+                noise = o.optString("noise").takeIf { it.isNotBlank() && !o.isNull("noise") },
             )
         }
     }

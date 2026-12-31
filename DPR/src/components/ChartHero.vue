@@ -22,7 +22,8 @@
 // 背景那层用的是 CSS `filter: blur()`，**不是 `backdrop-filter`** —— 全项目不用毛玻璃。
 import { computed, onUnmounted, ref, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { convertFileSrc, invoke } from '@tauri-apps/api/core';
+import { invoke } from '@tauri-apps/api/core';
+import { loadFileDataUrl } from '@/mobile/asset';
 import { formatLvl, formatLvlInText } from '../lvl';
 import type { ChartInfo } from '../model';
 import HeroEmpty from './HeroEmpty.vue';
@@ -52,9 +53,8 @@ const props = defineProps<{
   pathLeft?: boolean;
   format?: string;
 }>();
-const emit = defineEmits<{
-  (e: 'clear'): void;
-}>();
+/** 没有谱面时点一下就弹系统文件选择器（手机上没有拖放）；桌面端同样可用。 */
+const emit = defineEmits<{ (e: 'pick'): void; (e: 'clear'): void }>();
 
 const { t } = useI18n();
 
@@ -102,9 +102,15 @@ async function loadCover() {
   cover.value = '';
 
   if (props.coverPath) {
-    coverUrl = convertFileSrc(props.coverPath);
-    coverIsBlob = false;
-    cover.value = coverUrl;
+    try {
+      const url = await loadFileDataUrl(props.coverPath);
+      if (key !== loadedKey) return;
+      coverUrl = '';
+      coverIsBlob = false;
+      cover.value = url;
+    } catch {
+      // 读不到就当没有曲绘
+    }
     return;
   }
 
@@ -176,6 +182,7 @@ const lvlText = computed(() => formatLvl(props.info?.lvl));
     class="chart-hero--empty"
     :format="format"
     :hint="t('choose.can-also-drop')"
+    @pick="emit('pick')"
     @clear="emit('clear')"
   />
   <div v-else class="chart-hero">
@@ -219,6 +226,9 @@ const lvlText = computed(() => formatLvl(props.info?.lvl));
           <div v-if="path && pathLeft" class="chart-hero__path chart-hero__path--meta" :title="path">{{ path }}</div>
         </template>
 
+        <div v-else class="chart-hero__empty chart-hero__empty--pick" @click="emit('pick')">
+          {{ t('choose.can-also-drop') }}
+        </div>
       </div>
 
       <!-- 曲绘缩略图放在横幅右侧，按 2048:1080 的比例裁切；下面紧跟谱面文件的磁盘路径。
@@ -229,6 +239,7 @@ const lvlText = computed(() => formatLvl(props.info?.lvl));
           <v-icon v-else size="30">mdi-image-outline</v-icon>
         </div>
         <div v-if="path && !pathLeft" class="chart-hero__path" :title="path">{{ path }}</div>
+        <v-btn v-if="info" size="small" variant="text" class="chart-hero__clear" @click="emit('clear')">{{ t('clear-select') }}</v-btn>
       </div>
     </div>
   </div>
@@ -445,5 +456,13 @@ const lvlText = computed(() => formatLvl(props.info?.lvl));
   .chart-hero__name {
     font-size: 1.25rem;
   }
+}
+.chart-hero__empty--pick {
+  cursor: pointer;
+}
+.chart-hero__clear {
+  min-width: 0;
+  height: 30px;
+  font-size: 13px;
 }
 </style>

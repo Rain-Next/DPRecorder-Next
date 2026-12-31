@@ -19,6 +19,8 @@ import { invoke } from '@tauri-apps/api/core';
 import * as dialog from '@tauri-apps/plugin-dialog';
 import { useStorage } from '@vueuse/core';
 
+import { pickLocalPaths } from '@/pick';
+
 import CfgField from '@/components/CfgField.vue';
 import CfgSlider from '@/components/CfgSlider.vue';
 import CfgSwitch from '@/components/CfgSwitch.vue';
@@ -298,6 +300,13 @@ async function pickOutputDir() {
   if (typeof picked === 'string') params.value.outputDir = picked;
 }
 
+/** 点击导入视频：弹系统文件选择器，选好后走和拖放完全一样的校验。 */
+async function pickVideo() {
+  const paths = await pickLocalPaths({ title: '选择视频' });
+  const path = paths[0];
+  if (path) await loadVideo(path);
+}
+
 /* ----------------------------- 输出列表 ----------------------------- */
 
 /** 重新列一遍输出目录里的 `.pez`。目录没建、或读失败都当空列表，不打扰用户。 */
@@ -516,9 +525,10 @@ onUnmounted(() => {
           :class="{ 'vn-hero--drop': fileHovering }"
           format="视频文件"
           :hint="t('vn-drop-video')"
+          @pick="pickVideo"
           @clear="clearVideo"
         />
-        <section v-else class="vn-hero" :class="{ 'vn-hero--drop': fileHovering }">
+        <section v-else class="vn-hero" :class="{ 'vn-hero--drop': fileHovering }" role="button" tabindex="0" @click="pickVideo">
           <button type="button" class="vn-hero__format" @click.stop="clearVideo">视频文件</button>
           <span class="vn-hero__name" :title="videoPath">{{ videoName }}</span>
           <span class="vn-hero__path" :title="videoPath">{{ videoPath }}</span>
@@ -728,6 +738,7 @@ onUnmounted(() => {
   padding: calc(var(--phi-space-3) + 8px) var(--phi-space-5) var(--phi-space-3);
   position: relative;
   overflow: hidden;
+  cursor: pointer;
 }
 
 .vn-hero__format {

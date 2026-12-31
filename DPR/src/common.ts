@@ -5,6 +5,12 @@ import { getCurrentInstance, onBeforeUnmount, onScopeDispose } from 'vue';
 
 import { i18n } from './main';
 
+/** 当前是否运行在安卓 / iOS 移动端（独立窗口类功能在移动端不可用） */
+export async function isMobilePlatform(): Promise<boolean> {
+  if (typeof __DPR_ANDROID__ !== 'undefined' && __DPR_ANDROID__) return true;
+  return /android|iphone|ipad|ipod/i.test(navigator.userAgent);
+}
+
 export function anyFilter() {
   return {
     name: i18n.global.t('any-filter'),

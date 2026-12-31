@@ -70,9 +70,15 @@ class DprBridgePlugin(private val host: Activity) : Plugin(host) {
     }
 
     private fun startPicker(invoke: Invoke, method: String, args: JSONObject) {
-        val multi = method == "pick.charts" || method == "pick.respack" || method == "pick.editorMedia"
+        if (method == "pick.files" && args.optBoolean("directory", false)) {
+            resolveError(invoke, "安卓不支持选择文件夹，请选择其中的文件")
+            return
+        }
+        val multi = method == "pick.charts" || method == "pick.respack" || method == "pick.editorMedia" ||
+            (method == "pick.files" && args.optBoolean("multiple", false))
         val mime = when (method) {
             "pick.video" -> "video/*"
+            "pick.files" -> args.optString("mime", "*/*").ifBlank { "*/*" }
             else -> "*/*"
         }
         pendingPickKind = method
@@ -112,11 +118,12 @@ class DprBridgePlugin(private val host: Activity) : Plugin(host) {
                 data?.data?.let { uris.add(it) }
             }
         }
-        val multiKind = kind == "pick.charts" || kind == "pick.respack" || kind == "pick.editorMedia"
+        val multiKind = kind == "pick.charts" || kind == "pick.respack" || kind == "pick.editorMedia" || kind == "pick.files"
         if (uris.isEmpty()) {
             val empty: Any = when (kind) {
                 "pick.charts" -> JSONObject().put("entries", org.json.JSONArray()).put("rejected", org.json.JSONArray())
                 "pick.respack" -> JSONObject().put("count", 0).put("packs", org.json.JSONArray())
+                "pick.files" -> org.json.JSONArray()
                 else -> JSONObject.NULL
             }
             main.post {

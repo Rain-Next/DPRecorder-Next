@@ -8,7 +8,8 @@ const { t } = useI18n();
 import { invoke } from '@tauri-apps/api/core';
 import { event } from '@tauri-apps/api';
 
-import { toastError, RULES, toast, anyFilter, isString, openExternal, useWindowListen } from './common';
+import { toastError, RULES, toast, anyFilter, isString, openExternal, useWindowListen, isMobilePlatform } from './common';
+import { enterFullscreen } from './fullscreen';
 import { DEFAULT_APP_CONFIG, DEFAULT_RENDER_CONFIG } from './model';
 import {
   APPENDANT_DOWNLOAD_PASSWORD,
@@ -49,6 +50,7 @@ import CfgField from './components/CfgField.vue';
 
 import moment from 'moment';
 import * as dialog from "@tauri-apps/plugin-dialog"
+import { pickChartPath } from './pick'
 
 import { StorageSerializers, useStorage } from '@vueuse/core';
 import { finishPageLoad } from './pageLoad';
@@ -228,6 +230,8 @@ async function loadChart(file: string, info?: ChartInfo, config?: RenderConfig) 
 function clearChart() {
   chartInfo.value = undefined;
   chartPath.value = '';
+  aspectRatioApplied.value = false;
+  loadingParsingChart.value = false;
   chartTip.value = '';
   chartForcedConfig.value = null;
   rizline.value = null;
@@ -410,6 +414,16 @@ onBeforeUnmount(() => {
   saveChartRow();
 });
 
+/** 手机上没有拖放：点一下当前位置就弹系统文件选择器，选完走和拖入完全一样的 loadChart。 */
+async function pickChart() {
+  try {
+    const path = await pickChartPath();
+    if (path) await loadChart(path);
+  } catch (e) {
+    if (e) toastError(e);
+  }
+}
+
 const fileHovering = ref(false);
 
 useWindowListen('tauri://drag-over', () => (fileHovering.value = true));
@@ -420,7 +434,8 @@ useWindowListen<FileDropEvent>('tauri://drag-drop', async (event) => {
 
   // 只支持拖动导入谱面: 拖入后直接解析, 并回到"渲染参数"页(谱面信息就在这一页最下面)
   fileHovering.value = false;
-  await loadChart(files[0] as string);
+  const first = files[0];
+  if (first) await loadChart(first);
 });
 
 async function onPageDown(event: KeyboardEvent) {
@@ -613,6 +628,8 @@ async function postRender() {
 
 const loadingNext = ref(false);
 const loadingPreview = ref(false);
+/** 安卓/iOS：不靠「设置里打开逐帧导出」也直接给「游玩」按钮 */
+const isMobile = ref(false);
 const loadingPlay = ref(false);
 const loadingTweakoffset = ref(false);
 const loadingFrames = ref(false);
@@ -805,6 +822,7 @@ async function openDebugger() {
     const params = await buildParams();
     if (!params) return;
     await invoke('open_debug_window', { path: params.path, config: params.config });
+    enterFullscreen('debugger');
   } catch (e) {
     toastError(e);
   } finally {
@@ -843,10 +861,16 @@ async function moveNext() {
   // 只有一步: 校验谱面信息与渲染参数, 提交成功后弹个绿色提示(进度/结果在「任务」页看)
   if (!chartInfo.value) return; // 与"渲染"按钮的禁用条件保持一致
   loadingNext.value = true;
-  if (await postRender()) {
-    toast(t('render-started'), 'success');
+  try {
+    if (await postRender()) {
+      toast(t('render-started'), 'success');
+    }
+  } catch (e) {
+    // 出错时必须把 loading 复位，否则按钮会一直停在加载态（界面上就是「按钮没字」）
+    toast(String(e), 'error');
+  } finally {
+    loadingNext.value = false;
   }
-  loadingNext.value = false;
 }
 
 const chartInQuery = router.currentRoute.value.query.chart;
@@ -921,6 +945,8 @@ watch([offsetText, scoreTotalText], ([offset, scoreTotal]) => {
 
 if (!isString(chartInQuery)) {
   onMounted(async () => {
+    // 平台判定放在这里而不是上面的「带参数跳转」分支里：那个分支只有 query 带谱面时才跑
+    isMobile.value = await isMobilePlatform();
     try {
       // 先把「谱面信息」这边的常驻值放回去（Tip 与最近一次导入的谱面本身；
       // 谱面侧渲染参数已经是配置项，由下面 `restoreWorking(saved)` 一并读回）
@@ -1063,7 +1089,7 @@ watch(() => chartInfo.value?.tags ?? [], (newVal, oldVal) => {
            横幅 = 曲绘背景 + 曲名/难度/定数/谱师; 未导入谱面时横幅自己显示拖放提示 -->
       <ConfigView ref="configView" :has-chart="!!chartInfo" :show-drop-hint="true" style="--config-scroll-max-height: none" @state="onConfigState" @chart-info="onChartInfoSlots">
           <template #chart-head>
-            <ChartHero :class="{ 'chart-hero--drop': fileHovering }" :info="chartInfo" :path="chartPath" format="Phigros | RPE | Rizline 谱面" @clear="clearChart"></ChartHero>
+            <ChartHero :class="{ 'chart-hero--drop': fileHovering }" :info="chartInfo" :path="chartPath" format="Phigros | RPE | Rizline 谱面" @pick="pickChart" @clear="clearChart"></ChartHero>
           </template>
           <template #chart-info>
             <!-- Rizline 谱面与普通谱面共用这一张谱面信息表单（曲名 / 曲师 / 难度… 都能改），
@@ -1177,7 +1203,7 @@ watch(() => chartInfo.value?.tags ?? [], (newVal, oldVal) => {
       <v-spacer />
       <!-- 「逐帧导出」与「游玩」默认关闭, 在「设置」里打开才显示 -->
       <v-btn v-if="appConfig.enablePlayButton" :loading="loadingFrames" :disabled="!chartInfo" variant="tonal" @click="exportFrames">{{ t('export-frames') }}</v-btn>
-      <v-btn v-if="appConfig.enablePlayButton" :loading="loadingPlay" :disabled="!chartInfo" variant="tonal" @click="previewPlay">{{ t('play') }}</v-btn>
+      <v-btn v-if="appConfig.enablePlayButton || isMobile" :loading="loadingPlay" :disabled="!chartInfo" variant="tonal" @click="previewPlay">{{ t('play') }}</v-btn>
       <v-btn :loading="loadingPreview" :disabled="!chartInfo" variant="tonal" @click="previewChart" class="gradient-primary">{{ t('preview') }}</v-btn>
       <v-btn :loading="loadingNext" variant="tonal" :disabled="!chartInfo" @click="moveNext" class="gradient-primary">{{ t('render') }}</v-btn>
     </div>
@@ -1346,9 +1372,46 @@ watch(() => chartInfo.value?.tags ?? [], (newVal, oldVal) => {
   display: flex;
   flex: none;
   align-items: center;
+  flex-wrap: wrap;
   gap: var(--phi-space-2);
   padding: var(--phi-space-2) var(--phi-space-6);
   border-top: 0.5px solid var(--phi-border-l3);
+}
+
+/* 按钮文字必须可见：此前缩放画布把按钮压扁后，Vuetify 的 tonal 变体在深色底上
+   文字与背景同色，看起来就是三个空方块。这里把尺寸和文字色都写死。 */
+.render-view__actions .v-btn {
+  min-width: 84px;
+  height: 40px;
+  font-size: 14px;
+  letter-spacing: 0;
+  text-transform: none;
+  opacity: 1 !important;
+}
+
+.render-view__actions .v-btn .v-btn__content,
+.render-view__actions .v-btn :deep(.v-btn__content) {
+  color: inherit !important;
+  opacity: 1 !important;
+  visibility: visible !important;
+  white-space: nowrap;
+}
+
+.render-view__actions .v-btn:disabled .v-btn__content {
+  color: var(--phi-label-secondary) !important;
+}
+
+/* 禁用态（还没导入谱面时）不能变成「空灰块」：背景与文字都写死，
+   tonal 变体在安卓 WebView 上靠主题色算出来的是同色，文字会消失。 */
+.render-view__actions .v-btn.v-btn--disabled {
+  background: var(--phi-bg-layer-3) !important;
+  color: var(--phi-label-secondary) !important;
+  opacity: 1 !important;
+}
+
+.render-view__actions .v-btn.gradient-primary.v-btn--disabled {
+  background: color-mix(in srgb, #7aaaff 34%, var(--phi-bg-layer-2)) !important;
+  color: var(--phi-label-primary) !important;
 }
 
 .v-text-field :deep(.v-field--focused) {

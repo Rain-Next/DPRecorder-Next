@@ -13,6 +13,15 @@ import { listen } from '@tauri-apps/api/event';
 // 表现为点击链接无法唤醒浏览器。
 import { clamp, useStorage } from '@vueuse/core';
 
+import {
+  devPerf,
+  devPerfDetail,
+  devSlowFrame,
+  devStats,
+  devUnlocked,
+  initDevtools,
+} from './devtools';
+
 const onLoaded = ref<() => void>();
 const component = ref();
 
@@ -47,12 +56,16 @@ import { toast, openExternal } from './common';
 import { applyPhiTheme } from './design/theme';
 import { sectionDisabled, sectionGateState } from './config/sectionGate';
 import TaskStrip from './components/TaskStrip.vue';
+import EditorWindow from './editor/EditorWindow.vue';
+import DebugWindow from './debugger/DebugWindow.vue';
+import { fullscreenKind, stage } from './fullscreen';
 import { pickActiveTask, useTasks } from './tasks';
 import { pageReady } from './pageLoad';
 import { PARTS, usePart, type PartId } from './parts';
 const appWindow = getCurrentWindow();
 /** 标题栏上显示的版本号：取自 `src-tauri/Cargo.toml` 的 `version`（`tauri.conf.json` 里没有版本号） */
 const appVersion = ref('');
+const isAndroidBuild = typeof __DPR_ANDROID__ !== 'undefined' && __DPR_ANDROID__;
 const theme = useTheme();
 
 // 批量页的谱面列表、所选预设，连同弹窗里改过的谱面信息都要作为界面记忆留下来
@@ -157,19 +170,87 @@ function navActive(name: string) {
 const settingsNav = computed(() => [{ name: 'settings', icon: 'mdi-cog', label: t('settings') }]);
 
 /**
- * 设置页里「显示隐藏选项」那一条的入口开关：默认藏着，只有 **Ctrl+Shift+点击左栏的「设置」** 才切换。
- * 键与 `SettingsView.vue` 共用。两处各自持有一份 `useStorage` 引用、互相不同步，
- * 所以这里以 localStorage 里的值为准来取反（设置页是导航后才挂载的，挂载时读到的就是新值）。
+ * 开发者选项的捷径：**Ctrl+Shift+点击左栏的「设置」**（或任意页面按 Ctrl+Shift+D）
+ * 直接切换总闸。`devUnlocked` 是 `devtools.ts` 里的模块级单例，与设置页共用一个 ref，
+ * 所以拨完再进设置页看到的就是解锁态，不用刷新。
  */
-const debugRevealed = useStorage<boolean>('phi.debug.revealed', false);
 function onSettingsClick(name: string, event: MouseEvent) {
-  if (event.ctrlKey && event.shiftKey) {
-    const next = localStorage.getItem('phi.debug.revealed') !== 'true';
-    localStorage.setItem('phi.debug.revealed', String(next));
-    debugRevealed.value = next;
-  }
+  if (event.ctrlKey && event.shiftKey) devUnlocked.value = !devUnlocked.value;
   routerPush(name);
 }
+
+/* ---------------------- 开发者选项 · 性能覆盖层 ---------------------- */
+/**
+ * 右下角常驻的小块。基础行：FPS / 堆内存 / DOM 节点；
+ * 开了「详细性能」再加「最长帧 + WebView 主版本」，开了「慢帧告警」就把超 50ms 的帧数出来并转红。
+ * 数字 500ms 刷一次 —— 逐帧改 DOM 会让覆盖层自己变成卡顿来源。
+ */
+const perfText = ref('');
+const perfSub = ref('');
+const perfWarn = ref(false);
+let perfRaf = 0;
+let perfFrames = 0;
+let perfLast = 0;
+let perfLastFrame = 0;
+
+function perfFlush(now: number) {
+  const fps = Math.round((perfFrames * 1000) / Math.max(1, now - perfLast));
+  const heap = (performance as Performance & { memory?: { usedJSHeapSize: number } }).memory;
+  const mb = heap ? (heap.usedJSHeapSize / 1048576).toFixed(1) : '—';
+  const dom = document.getElementsByTagName('*').length;
+  const parts = [`${fps} FPS`];
+  if (devPerfDetail.value) parts.push(`最长 ${devStats.worstFrame.toFixed(1)}ms`);
+  if (devSlowFrame.value) parts.push(`慢帧 ${devStats.slowFrame}`);
+  parts.push(`${mb} MB`, `${dom} DOM`);
+  if (devPerfDetail.value) {
+    const webView = /Chrome\/(\d+)/.exec(navigator.userAgent)?.[1] ?? '?';
+    parts.push(`WV ${webView}`, `DPR ${window.devicePixelRatio}x`);
+  }
+  perfText.value = parts.join(' · ');
+  perfSub.value = devPerfDetail.value
+    ? `IPC ${devStats.calls} 次 · 累计 ${Math.round(devStats.totalMs)}ms${devStats.last ? ` · 最近 ${devStats.last}` : ''}`
+    : '';
+  perfWarn.value = devSlowFrame.value && devStats.slowFrame > 0;
+  perfFrames = 0;
+  devStats.slowFrame = 0;
+  devStats.worstFrame = 0;
+  perfLast = now;
+}
+
+function perfLoop(now: number) {
+  if (perfLastFrame) {
+    const dt = now - perfLastFrame;
+    if (dt > devStats.worstFrame) devStats.worstFrame = dt;
+    if (dt > 50) devStats.slowFrame += 1;
+  }
+  perfLastFrame = now;
+  perfFrames += 1;
+  if (!perfLast) perfLast = now;
+  if (now - perfLast >= 500) perfFlush(now);
+  perfRaf = requestAnimationFrame(perfLoop);
+}
+
+watch([devPerf, devPerfDetail, devSlowFrame], () => {
+  cancelAnimationFrame(perfRaf);
+  perfRaf = 0;
+  perfText.value = '';
+  perfSub.value = '';
+  perfWarn.value = false;
+  perfFrames = 0;
+  perfLast = 0;
+  perfLastFrame = 0;
+  devStats.slowFrame = 0;
+  devStats.worstFrame = 0;
+  if (devPerf.value) perfRaf = requestAnimationFrame(perfLoop);
+}, { immediate: true });
+
+onMounted(() => {
+  initDevtools();
+});
+
+onUnmounted(() => {
+  cancelAnimationFrame(perfRaf);
+});
 
 /*
  * 渲染页左栏分两级：
@@ -235,7 +316,7 @@ const renderGroups = allRenderGroups;
 // 页面顺序：hero → 每个组 → 组里的叶子
 const renderOrder = computed<RenderLeaf[]>(() => [
   renderHero,
-  ...renderGroups.flatMap((g) => [g as RenderLeaf, ...g.children]),
+  ...renderGroups.flatMap((g: RenderGroup) => [g as RenderLeaf, ...g.children]),
 ]);
 
 const railCollapsed = useStorage<boolean>('navRailCollapsed', false);
@@ -534,7 +615,6 @@ onMounted(async () => {
     closeRenderDialog.value = true;
   });
   ensureFFmpeg();
-  // 更新检查放在后台跑，不 await：GitHub 慢或连不上时不能拖住界面
   void checkForUpdate();
   try {
     appVersion.value = await getVersion();
@@ -616,7 +696,8 @@ onUnmounted(() => {
         </button>
       </div>
       <div class="phi-titlebar__spacer" data-tauri-drag-region></div>
-      <div class="phi-titlebar__controls">
+      <!-- 安卓版不显示窗口控制按钮（最小化 / 最大化 / 关闭），系统手势与返回键负责这些操作 -->
+      <div v-if="!isAndroidBuild" class="phi-titlebar__controls">
         <button class="phi-winbtn" type="button" :title="t('minimize')" @click="appMinimize">
           <i class="mdi mdi-window-minimize"></i>
         </button>
@@ -807,6 +888,29 @@ onUnmounted(() => {
         </v-card-actions>
       </v-card>
     </v-dialog>
+
+    <!-- 移动端独占全屏：Teleport 到 body 脱离 #app 的缩放，里面按「逻辑画布 = 屏幕 / 缩放比」
+         重新铺一块与屏幕同比例的画布，编辑器/调试器按这块画布排版，不拉伸也不裁切 -->
+    <Teleport to="body">
+      <div v-if="fullscreenKind" class="dpr-fullscreen">
+        <div
+          class="dpr-stage"
+          :style="{
+            width: `${stage.width}px`,
+            height: `${stage.height}px`,
+            transform: `scale(${stage.scale})`,
+          }"
+        >
+          <EditorWindow v-if="fullscreenKind === 'editor'" />
+          <DebugWindow v-else-if="fullscreenKind === 'debugger'" />
+        </div>
+      </div>
+    </Teleport>
+    <!-- 开发者选项·性能覆盖层：只在设置里打开时出现，纯展示、不吃点击 -->
+    <div v-if="devPerf" class="dev-perf" :class="{ 'dev-perf--warn': perfWarn }">
+      <div>{{ perfText || '…' }}</div>
+      <div v-if="perfSub" class="dev-perf__sub">{{ perfSub }}</div>
+    </div>
     <!-- 更新提醒：格式与「未找到 FFmpeg」那个弹窗一致 —— 标题、正文、右下角两个按钮。
          查到新版本时自动弹出；点了「稍后」之后，标题栏上的小标签还能再打开它。 -->
     <v-dialog v-model="updateDialog" width="auto" min-width="400px" class="log-card-bg">
@@ -838,6 +942,33 @@ onUnmounted(() => {
 </template>
 
 <style>
+/* 独占全屏：Teleport 到 body，相对真实视口铺满，不参与 #app 的 transform 缩放。
+   里面再放一块「逻辑画布」（尺寸与缩放比见 fullscreen.ts 的 stage）：
+   编辑器按这块画布排版，画布比例跟着屏幕走，缩放到正好铺满，不拉伸、不裁切。 */
+.dpr-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 4000;
+  background: #01030b;
+  overflow: hidden;
+}
+
+.dpr-stage {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: top left;
+  display: flex;
+}
+
+/* 两个窗口的根都用 100vh 铺底（独立窗口里那是屏幕高）；在缩放画布里必须换成 100%，
+   否则只填到画布的一小条，底下留空。 */
+.dpr-stage > .editor-window,
+.dpr-stage > .dbg {
+  width: 100%;
+  height: 100% !important;
+  min-height: 0 !important;
+}
 /* ============================================================
    外壳：标题栏 + 侧栏 + 内容区
    取值来自 src/design/tokens.css（--phi-*），视觉规格参照 DSH Desktop：
@@ -913,6 +1044,40 @@ html {
   font-weight: 400;
   color: var(--phi-label-caption);
   letter-spacing: 0.02em;
+}
+
+/* 开发者选项·性能覆盖层：右上角一块半透明小字，z-index 高到能压住弹窗背景，
+   但 pointer-events: none —— 永远不挡点击 */
+.dev-perf {
+  position: fixed;
+  /* 贴右上角、压在标题栏下面：右下角正好是渲染页的动作条（游玩/预览/渲染），
+     覆盖层虽然不吃点击，但盖住按钮文字没法看 */
+  top: calc(var(--phi-titlebar-height) + var(--phi-space-2));
+  right: var(--phi-space-3);
+  z-index: 9999;
+  padding: 2px 8px;
+  border: 0.5px solid var(--phi-border-l3);
+  border-radius: var(--phi-radius-sm);
+  background: color-mix(in srgb, var(--phi-bg-layer-1) 82%, transparent);
+  color: var(--phi-label-secondary);
+  font-family: var(--phi-font-mono, ui-monospace, monospace);
+  font-size: 0.68rem;
+  line-height: 16px;
+  pointer-events: none;
+}
+
+/* 慢帧告警时的覆盖层：只换颜色，不闪 —— 闪烁本身就会被算成掉帧 */
+.dev-perf--warn {
+  color: #ff9d9d;
+  border-color: color-mix(in srgb, #ff6b6b 46%, transparent);
+}
+
+.dev-perf__sub {
+  margin-top: 2px;
+  padding-top: 2px;
+  border-top: 0.5px solid var(--phi-border-l2);
+  color: var(--phi-label-caption);
+  font-size: 0.62rem;
 }
 
 /* 有新版本时标题栏上的小标签：点开看更新内容。
@@ -1022,7 +1187,7 @@ html {
 .phi-frame {
   position: relative;
   display: flex;
-  height: 100vh;
+  height: 100%;
   padding-top: var(--phi-titlebar-height);
   overflow: hidden;
 }
@@ -1360,8 +1525,33 @@ html {
 }
 
 .v-btn {
-  color: var(--phi-label-primary);
+  /* 安卓 WebView 上这些 CSS 变量在某些容器里解析不出值（`var(--phi-label-*)` 拿不到颜色），
+     按钮文字就会退回继承色 → 深底深字，看起来「按钮上没有字」。这里直接写死白色，
+     保证任何变体（text / tonal / 自定义渐变）的按钮文字都看得见。 */
+  color: #fff !important;
   transition: background-color var(--phi-duration) var(--phi-ease);
+}
+
+/* 加载态也要保留文字：Vuetify 默认在 `loading` 时把 `.v-btn__content` 变成 opacity:0，
+   一旦某个 loading 标志因为异常没复位，按钮就永远是个「空白方块」——这正是安卓上
+   一堆按钮看起来没有字的原因。这里让文字和转圈同时可见。 */
+.v-btn--loading .v-btn__content,
+.v-btn--loading .v-btn__content > span {
+  opacity: 1 !important;
+  visibility: visible !important;
+}
+
+.v-btn .v-btn__content,
+.v-btn .v-btn__content > span {
+  color: inherit !important;
+  opacity: 1 !important;
+  visibility: visible !important;
+}
+
+/* 主操作按钮（渲染 / 批量渲染 等）：底色与文字都写死，不依赖主题色解析 */
+.v-btn.gradient-primary {
+  background: #7aaaff !important;
+  color: #14161c !important;
 }
 
 @keyframes Up {

@@ -11,7 +11,7 @@
  */
 import { computed, nextTick, ref, watch } from 'vue';
 
-import { convertFileSrc } from '@tauri-apps/api/core';
+import { loadFileDataUrl } from '@/mobile/asset';
 import { useI18n } from 'vue-i18n';
 import { useRouter } from 'vue-router';
 
@@ -25,11 +25,23 @@ const router = useRouter();
 /** 一轮里可能同时有好几条在跑，这里只认 `pickActiveTask` 选出的那一条 */
 const activeTask = computed(() => pickActiveTask(tasks.value));
 
-/** 曲绘：任务早就把曲绘落盘成临时文件了（`TaskView.cover`），直接转 asset URL，不用再读谱面包 */
-const activeCover = computed(() => {
-  const cover = activeTask.value?.cover;
-  return cover ? convertFileSrc(cover) : '';
-});
+/** 曲绘：任务早就把曲绘落盘成临时文件了（`TaskView.cover`），Android 下经兼容桥读成 data URL */
+const activeCover = ref('');
+let coverToken = 0;
+watch(
+  () => activeTask.value?.cover ?? '',
+  async (cover) => {
+    const token = ++coverToken;
+    if (!cover) {
+      activeCover.value = '';
+      return;
+    }
+    const url = await loadFileDataUrl(cover).catch(() => '');
+    if (token !== coverToken) return;
+    activeCover.value = url;
+  },
+  { immediate: true },
+);
 
 /** 曲绘读不出来时退回占位图标；换任务（URL 变了）时重置 */
 const stripCoverBroken = ref(false);
@@ -38,9 +50,12 @@ function onStripCoverError() {
   stripCoverBroken.value = true;
 }
 
-watch(activeCover, () => {
-  stripCoverBroken.value = false;
-});
+watch(
+  () => activeTask.value?.id ?? 0,
+  () => {
+    stripCoverBroken.value = false;
+  },
+);
 
 /** 进度（0–100）。加载 / 混音准备阶段没有百分比，走不确定态 */
 const activeProgress = computed(() => {
@@ -115,14 +130,14 @@ watch(activeTask, () => void nextTick(clamp));
             <span v-if="activeDiffTier && activeDiffLvl" class="task-strip__diff-lvl">Lv.{{ activeDiffLvl }}</span>
           </span>
         </div>
-        <v-progress-linear
-          class="task-strip__bar"
-          :class="{ 'glow-spinner': activeIndeterminate }"
-          :model-value="activeProgress"
-          :indeterminate="activeIndeterminate"
-          height="6"
-          rounded
-        ></v-progress-linear>
+        <!-- 与任务卡片同款：有百分比按真实进度填充，无百分比走白条滑动 -->
+        <div class="task-progress task-strip__bar">
+          <span
+            class="task-progress__fill"
+            :class="{ 'task-progress__fill--indeterminate': activeIndeterminate }"
+            :style="activeIndeterminate ? undefined : { width: activeProgress.toFixed(2) + '%' }"
+          ></span>
+        </div>
       </div>
     </div>
   </transition>
@@ -257,5 +272,42 @@ watch(activeTask, () => void nextTick(clamp));
 
 .task-strip__bar {
   width: 100%;
+}
+
+/* ---------- 自绘进度条（与 TasksView 保持一致） ---------- */
+.task-progress {
+  position: relative;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 9999px;
+  background: #ffffff14;
+}
+
+.task-progress__fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  border-radius: 9999px;
+  background: #ffffff;
+  filter: drop-shadow(0 0 8px #ffffff80);
+  transition: width 0.2s ease;
+  will-change: width;
+}
+
+.task-progress__fill--indeterminate {
+  width: 35%;
+  transition: none;
+  animation: task-strip-progress-slide 1.4s linear infinite;
+  will-change: transform;
+}
+
+@keyframes task-strip-progress-slide {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(286%);
+  }
 }
 </style>

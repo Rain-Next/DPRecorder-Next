@@ -26,6 +26,20 @@ import CfgSwitch from './components/CfgSwitch.vue';
 import PhiGroup from './components/PhiGroup.vue';
 import BilibiliIcon from './components/BilibiliIcon.vue';
 import { useStorage } from '@vueuse/core';
+import { getVersion } from '@tauri-apps/api/app';
+import {
+  copyText,
+  devGrid,
+  devInvokeLog,
+  devNoAnim,
+  devOutline,
+  devPerf,
+  devPerfDetail,
+  devSlowFrame,
+  deviceInfoText,
+  resetAllPrefs,
+  devUnlocked,
+} from './devtools';
 import { finishPageLoad } from './pageLoad';
 import { resetWorkingConfig } from './config/workingConfig';
 
@@ -550,8 +564,61 @@ async function testEncoderAvc() {
  *   （`App.vue` 的 `onSettingsClick`，共用这个键）。
  * - `debugEnabled`：勾上后「渲染」页才显示「谱面·调试」分区（`ConfigView.vue` 读同一个键）。
  */
-const debugRevealed = useStorage<boolean>('phi.debug.revealed', false);
 const debugEnabled = useStorage<boolean>('phi.debug.enabled', false);
+
+/* ---------------------- 开发者选项 ---------------------- */
+// 总开关与下面每一条开关都在 `devtools.ts` 里（模块级单例），这里 import 进来直接用：
+// 主界面和设置页共用同一个 ref，拨完立刻生效。
+
+/**
+ * 清空界面记忆：折叠状态、侧栏宽度、分区总开关这些「界面偏好」键。
+ * 不碰 `config.toml`、不碰谱面、不碰渲染预设 —— 只是把记忆的界面还原成初次打开的样子。
+ */
+function resetUiMemory() {
+  const keys = Object.keys(localStorage).filter(
+    (key) =>
+      key.startsWith('phi.section.') ||
+      key.startsWith('phi.gate.') ||
+      key === 'navRailCollapsed' ||
+      key === 'navGroupOpen' ||
+      key === 'listExpand',
+  );
+  for (const key of keys) localStorage.removeItem(key);
+  toast(t('dev-reset-done'), 'success');
+}
+
+/* 复制设备信息：版本号跟后端要一次（预览环境没有这个命令，就写「未知」），其余从 WebView 拿 */
+const copyingInfo = ref(false);
+async function copyDeviceInfo() {
+  copyingInfo.value = true;
+  let version = '未知';
+  try {
+    version = await getVersion();
+  } catch {
+    /* 取不到版本不影响其余字段，留着「未知」 */
+  }
+  const ok = await copyText(deviceInfoText(version));
+  copyingInfo.value = false;
+  toast(ok ? t('dev-copy-info-done') : t('dev-copy-info-fail'), ok ? 'success' : 'error');
+}
+
+/* 重置全部本地偏好：第一下只「上膛」，3 秒内再点一下才真清 —— 免得手滑把界面记忆全清了 */
+const resetArmed = ref(false);
+let resetTimer: ReturnType<typeof setTimeout> | undefined;
+function onResetAllClick() {
+  if (!resetArmed.value) {
+    resetArmed.value = true;
+    clearTimeout(resetTimer);
+    resetTimer = setTimeout(() => {
+      resetArmed.value = false;
+    }, 3000);
+    return;
+  }
+  clearTimeout(resetTimer);
+  resetArmed.value = false;
+  const count = resetAllPrefs();
+  toast(t('dev-reset-all-done', { n: count }), 'success');
+}
 
 /** 「默认展开侧边栏」的默认值（也是重置时填回去的那个值：勾上） */
 const LIST_EXPAND_DEFAULT = true;
@@ -583,14 +650,18 @@ const stripWidth = useStorage<number>('TaskStrip.width', STRIP_WIDTH_DEFAULT);
 // 技术版本仍在 `DPR/src-tauri/Cargo.toml` 的 `package.version`（cargo / npm / tauri
 // 与安装包都要求 semver），只是界面上不再露出。
 
-// 仓库地址（与 `Cargo.toml` 的 `repository` 字段一致）。三个文件链接都走默认分支 main。
-const REPO_URL = 'https://github.com/DaogeMM/DPRecorder';
+// 本仓库地址；LICENSE / LICENSES / NOTICE 三个文件链接都跟着它走，默认分支 main。
+const REPO_URL = 'https://github.com/RainSapce/DPRecorder-Next';
+const XYLOS_REPO_URL = 'https://github.com/XylosK14/DPRecorder-Android';
 const LICENSE_URL = `${REPO_URL}/blob/main/LICENSE`;
 const LICENSES_URL = `${REPO_URL}/tree/main/LICENSES`;
 const NOTICE_URL = `${REPO_URL}/blob/main/NOTICE`;
-// 作者 B 站空间（https://space.bilibili.com/521730845）
-// —— 贴在「关于」页脚那排入口的最后。
-const BILIBILI_URL = 'https://space.bilibili.com/521730845';
+/** 上游桌面版仓库（原作者 DaogeMM） */
+const UPSTREAM_REPO_URL = 'https://github.com/DaogeMM/DPRecorder';
+// 移植者 XylosK14 的 B 站主页（短链）
+const BILIBILI_URL = 'https://b23.tv/ekyqc6k';
+// 原作者 DaogeMM（咕的岛鸽）的 B 站空间
+const AUTHOR_BILIBILI_URL = 'https://space.bilibili.com/521730845';
 
 /** 「引用项目」清单，逐条对照仓库根的 `NOTICE` 第 1 节（描述文字走 locale 的 `about-proj-*`） */
 const upstreamProjects = [
@@ -714,7 +785,7 @@ const forkedDeps = [
                 </v-text-field>
               </CfgField>
               <!-- 「临时文件目录」：工具类功能（噪域播放器）先把中间产物写这里，成型了再搬进输出目录。
-                   留空 = 系统临时目录下的 `DPRecorder-Next`（框里的占位文字就是它的完整路径）。
+                   留空 = 系统临时目录下的 `DPRecorder`（框里的占位文字就是它的完整路径）。
                    改这里只影响之后的生成，已有的临时文件夹不会自动搬走。 -->
               <!-- 配置文件目录：显示与打开的**都是目录** `\config`（不是 `config/presets.toml`）。
                    文字**始终**灰色：这格只读、位置也不给改，显示的就是程序旁边那份 config 目录；
@@ -731,24 +802,6 @@ const forkedDeps = [
               <CfgField :label="t('encoder-hevc')" :tip="t('encoder-tip')" :default="DEFAULT_APP_CONFIG.encoderHevc">
                 <v-text-field clearable density="compact" hide-details="auto" v-model="config.encoderHevc" :append-inner-icon="getEncoderIcon" @click:append-inner="getEncoder(true)" @contextmenu="testEncoderHevc"></v-text-field>
               </CfgField>
-              <!-- 「显示详细日志」这条**入口隐藏**：开关本体、locale 里的两个键、以及后端读
-                   `config.showDetailedLog` 全都原样留着 —— 旧配置里存过 false 也不会被改写，
-                   想改直接编辑 `config.toml`。要恢复就把下面的 v-if="false" 去掉。 -->
-              <CfgSwitch v-if="false" :label="t('show-detailed-log')" :tip="t('show-detailed-log-tip')" :default="DEFAULT_APP_CONFIG.showDetailedLog" v-model="config.showDetailedLog"></CfgSwitch>
-              <!-- 「显示隐藏选项」：这一条本身也要先被露出来 —— Ctrl+Shift+点击左栏的「设置」才出现，
-                   之后按 localStorage 记着。勾上后「渲染」页末尾才会多出「谱面·调试」分区。 -->
-              <CfgSwitch v-if="debugRevealed" :label="t('show-debug')" :tip="t('show-debug-tip')" v-model="debugEnabled" :default="false"></CfgSwitch>
-              <CfgSwitch v-if="debugEnabled" :label="t('enable-play-button')" :tip="t('enable-play-button-tip')" :default="DEFAULT_APP_CONFIG.enablePlayButton" v-model="config.enablePlayButton"></CfgSwitch>
-              <!-- 「高性能模式」：它跟上面那个「默认展开侧边栏」是两回事：那一个是纯界面偏好（存
-                   localStorage），这个是 app 配置项（写进 `config.toml`），由后端在提交渲染 /
-                   游玩时注入那个渲染进程 —— 值落在 `config.highPerformance`。
-                   **入口隐藏起来**（同上面「开启『游玩』按钮」的做法），
-                   开关本体、`AppConfig.highPerformance` 字段、后端的注入、
-                   locale 里的 `high-performance` / `high-performance-tip` 全都原样留着 ——
-                   要恢复就把下面的 `v-if="false"` 去掉。隐藏期间想用这个模式，直接编辑
-                   应用配置 `config.toml` 里的 `highPerformance = true`（设置页不做任何改写，
-                   手动改的值也不会被存回去时抹掉）。 -->
-              <CfgSwitch v-if="false" :label="t('high-performance')" :tip="t('high-performance-tip')" v-model="config.highPerformance" field="highPerformance"></CfgSwitch>
               <CfgSlider :label="t('strip-width')" :tip="t('strip-width-tip')" :min="15" :max="100" :step="1" unit="%" range="15~100" :default="STRIP_WIDTH_DEFAULT" v-model="stripWidth"></CfgSlider>
               <!-- 「PEZ 默认打开方式」：把 .pez 关联到当前程序。图标直接用程序自己的
                    （`assets/favicon.png`），改图标时这里跟着变，不用另存一枚。
@@ -768,6 +821,39 @@ const forkedDeps = [
               <!-- DPE 的输出目录：位置固定在程序旁边，不给改，所以只读显示。 -->
               <CfgField :label="t('dpe-output-dir')" :tip="t('dpe-output-dir-tip')" :default="'程序目录/dpe'">
                 <v-text-field class="settings-path--default" readonly density="compact" hide-details="auto" v-model="dpeOutputDirShown" :title="dpeOutputDir" append-inner-icon="mdi-folder-open" @click:append-inner="openDpeOutputDir" @contextmenu="openDpeOutputDir"></v-text-field>
+              </CfgField>
+            </div>
+          </PhiGroup>
+
+          <!-- 开发者选项：默认整组锁着，只有总开关打开后下面的开关才能点。
+               这里的每一条都真会生效 —— 详细日志 / 高性能模式由后端读 `config.toml`，
+               性能覆盖层是前端自绘，其余是渲染页的调试补充。 -->
+          <PhiGroup id="grp-setting-dev" :title="t('developer')" plain>
+            <div class="cfg-grid">
+              <CfgSwitch :label="t('dev-unlock')" :tip="t('dev-unlock-tip')" v-model="devUnlocked" :default="false"></CfgSwitch>
+              <CfgSwitch :label="t('show-detailed-log')" :tip="t('show-detailed-log-tip')" :default="DEFAULT_APP_CONFIG.showDetailedLog" v-model="config.showDetailedLog" :disabled="!devUnlocked"></CfgSwitch>
+              <CfgSwitch :label="t('high-performance')" :tip="t('high-performance-tip')" v-model="config.highPerformance" field="highPerformance" :disabled="!devUnlocked"></CfgSwitch>
+              <CfgSwitch :label="t('show-debug')" :tip="t('show-debug-tip')" v-model="debugEnabled" :default="false" :disabled="!devUnlocked"></CfgSwitch>
+              <CfgSwitch :label="t('enable-play-button')" :tip="t('enable-play-button-tip')" :default="DEFAULT_APP_CONFIG.enablePlayButton" v-model="config.enablePlayButton" :disabled="!devUnlocked"></CfgSwitch>
+              <CfgSwitch :label="t('dev-perf-overlay')" :tip="t('dev-perf-overlay-tip')" v-model="devPerf" :disabled="!devUnlocked"></CfgSwitch>
+              <!-- 下面两条都是覆盖层的细化，覆盖层没开时锁着（开了也没东西可显示） -->
+              <CfgSwitch :label="t('dev-perf-detail')" :tip="t('dev-perf-detail-tip')" v-model="devPerfDetail" :disabled="!devUnlocked || !devPerf"></CfgSwitch>
+              <CfgSwitch :label="t('dev-slow-frame')" :tip="t('dev-slow-frame-tip')" v-model="devSlowFrame" :disabled="!devUnlocked || !devPerf"></CfgSwitch>
+              <CfgSwitch :label="t('dev-invoke-log')" :tip="t('dev-invoke-log-tip')" v-model="devInvokeLog" :disabled="!devUnlocked"></CfgSwitch>
+              <CfgSwitch :label="t('dev-no-anim')" :tip="t('dev-no-anim-tip')" v-model="devNoAnim" :disabled="!devUnlocked"></CfgSwitch>
+              <CfgSwitch :label="t('dev-outline')" :tip="t('dev-outline-tip')" v-model="devOutline" :disabled="!devUnlocked"></CfgSwitch>
+              <CfgSwitch :label="t('dev-grid')" :tip="t('dev-grid-tip')" v-model="devGrid" :disabled="!devUnlocked"></CfgSwitch>
+              <CfgField :label="t('dev-open-log')" :tip="t('dev-open-log-tip')" :default="null">
+                <v-btn size="small" variant="tonal" :disabled="!devUnlocked" @click="openLogDir">{{ t('dev-open-log-btn') }}</v-btn>
+              </CfgField>
+              <CfgField :label="t('dev-reset-ui')" :tip="t('dev-reset-ui-tip')" :default="null">
+                <v-btn size="small" variant="tonal" :disabled="!devUnlocked" @click="resetUiMemory">{{ t('dev-reset-ui-btn') }}</v-btn>
+              </CfgField>
+              <CfgField :label="t('dev-copy-info')" :tip="t('dev-copy-info-tip')" :default="null">
+                <v-btn size="small" variant="tonal" :disabled="!devUnlocked" :loading="copyingInfo" @click="copyDeviceInfo">{{ t('dev-copy-info-btn') }}</v-btn>
+              </CfgField>
+              <CfgField :label="t('dev-reset-all')" :tip="t('dev-reset-all-tip')" :default="null">
+                <v-btn size="small" :variant="resetArmed ? 'flat' : 'tonal'" :color="resetArmed ? 'error' : undefined" :disabled="!devUnlocked" @click="onResetAllClick">{{ resetArmed ? t('dev-reset-all-armed') : t('dev-reset-all-btn') }}</v-btn>
               </CfgField>
             </div>
           </PhiGroup>
@@ -797,6 +883,39 @@ const forkedDeps = [
 
           <PhiGroup id="grp-about" :title="t('about')" plain>
             <div class="cfg-grid">
+              <!-- 作者：移植者在上，原作者在下；各自带 GitHub / Bilibili 入口 -->
+              <CfgField :label="t('about-author-label')" full>
+                <div class="about-authors">
+                  <div class="about-author-row">
+                    <span class="about-author-name">RainSapce</span>
+                    <span class="about-author-role">{{ t('about-role-maintainer') }}</span>
+                    <button type="button" class="about-link" @click="openExternal(REPO_URL)">
+                      <v-icon size="14" class="about-link-icon">mdi-github</v-icon>{{ t('open-repo') }}
+                    </button>
+                  </div>
+                  <div class="about-author-row">
+                    <span class="about-author-name">XylosK14</span>
+                    <span class="about-author-role">{{ t('about-role-android') }}</span>
+                    <button type="button" class="about-link" @click="openExternal(XYLOS_REPO_URL)">
+                      <v-icon size="14" class="about-link-icon">mdi-github</v-icon>{{ t('open-repo') }}
+                    </button>
+                    <button type="button" class="about-link" @click="openExternal(BILIBILI_URL)">
+                      <v-icon size="14" class="about-link-icon">mdi-television-classic</v-icon>{{ t('open-bilibili') }}
+                    </button>
+                  </div>
+                  <div class="about-author-row">
+                    <span class="about-author-name">DaogeMM</span>
+                    <span class="about-author-role">{{ t('about-role-original') }}</span>
+                    <button type="button" class="about-link" @click="openExternal(UPSTREAM_REPO_URL)">
+                      <v-icon size="14" class="about-link-icon">mdi-github</v-icon>{{ t('open-upstream-repo') }}
+                    </button>
+                    <button type="button" class="about-link" @click="openExternal(AUTHOR_BILIBILI_URL)">
+                      <v-icon size="14" class="about-link-icon">mdi-television-classic</v-icon>{{ t('open-bilibili') }}
+                    </button>
+                  </div>
+                </div>
+              </CfgField>
+
               <CfgField :label="t('about-thanks-label')" full>
                 <p class="about-text">{{ t('about-thanks') }}</p>
               </CfgField>
@@ -838,6 +957,9 @@ const forkedDeps = [
             <div class="about-footer">
               <div class="about-footer__facts">
                 <span class="about-value">{{ t('about-author') }}</span>
+              </div>
+              <div class="about-footer__facts about-footer__facts--sub">
+                <span class="about-value">{{ t('about-author-upstream') }}</span>
               </div>
 
               <div class="about-buttons about-buttons--center">
@@ -1009,6 +1131,38 @@ const forkedDeps = [
    字号由 `.about-footer__facts` 统一给（1.15rem）。 */
 .about-value {
   color: var(--phi-label-secondary);
+}
+
+/* 页脚第二行（原作者）：比上面那行小一号、暗一档，形成「移植者在上、原作者在下」的层次。 */
+.about-footer__facts--sub {
+  font-size: 0.95rem;
+}
+.about-footer__facts--sub .about-value {
+  color: var(--phi-label-caption);
+}
+
+/* 作者条目：一行一个，名字 → 身份 → GitHub / Bilibili 入口 */
+.about-authors {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--phi-space-2);
+}
+.about-author-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--phi-space-2) var(--phi-space-3);
+}
+.about-author-name {
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--phi-label-primary);
+}
+.about-author-role {
+  font-size: 0.85rem;
+  color: var(--phi-label-caption);
 }
 
 /* 下面这组是「引用项目 / 上游 fork」两段清单用的。

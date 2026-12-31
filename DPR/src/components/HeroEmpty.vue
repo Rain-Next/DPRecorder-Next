@@ -10,11 +10,13 @@ defineProps<{
 
 const emit = defineEmits<{
   (e: 'clear'): void;
+  /** 点空白处：没有拖放的环境（手机）用它弹系统文件选择器 */
+  (e: 'pick'): void;
 }>();
 </script>
 
 <template>
-  <div class="hero-empty">
+  <div class="hero-empty" @click="emit('pick')">
     <button v-if="format" type="button" class="hero-empty__format" @click.stop="emit('clear')">{{ format }}</button>
     <span class="hero-empty__hint">{{ hint }}</span>
   </div>

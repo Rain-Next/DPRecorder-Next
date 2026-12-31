@@ -101,15 +101,13 @@ const vuetify = createVuetify({
 let mounted = false;
 
 /**
- * Android：只挂移动端外壳（Tauri 2 WebView 里由 `DprBridgePlugin` 提供后端能力），
- * 不走桌面那套窗口标记 / 路由，也不调用桌面后端的 `syncChartAnimationDefaults`。
+ * Android：安装桌面命令兼容桥，然后走与桌面同源的前端入口。
+ * 编辑器 / 调试器由 App.vue 的独占全屏层挂载，不再使用 `?editor=1` / `?debug=1` 独立窗口。
  */
 async function bootstrapAndroid() {
-  const { default: AndroidApp } = await import('./android/AndroidApp.vue');
-  const app = createApp(AndroidApp);
-  app.use(i18n).use(vuetify);
-  app.mount('#app');
-  mounted = true;
+  const { installAndroidBridge } = await import('./mobile/bridge');
+  installAndroidBridge();
+  await bootstrapDesktop();
 }
 
 /**
@@ -135,8 +133,8 @@ async function bootstrapDesktop() {
   await syncChartAnimationDefaults();
 
   const windowFlags = new URLSearchParams(window.location.search);
-  const isEditorWindow = windowFlags.has('editor');
-  const isDebugWindow = windowFlags.has('debug');
+  const isEditorWindow = !__DPR_ANDROID__ && windowFlags.has('editor');
+  const isDebugWindow = !__DPR_ANDROID__ && windowFlags.has('debug');
   const rootComponent = isEditorWindow ? EditorWindow : isDebugWindow ? DebugWindow : App;
 
   const app = createApp(rootComponent);

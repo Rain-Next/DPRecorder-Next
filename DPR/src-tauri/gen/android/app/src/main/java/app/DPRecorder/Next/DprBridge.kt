@@ -46,6 +46,7 @@ import org.json.JSONObject
 import java.io.File
 import java.util.Locale
 import java.util.UUID
+import java.util.zip.ZipFile
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -90,9 +91,19 @@ object DprBridge {
         val c = ctx(activity)
         return when (method) {
             "bootstrap" -> bootstrap(activity, c)
+            "app.exit" -> {
+                activity.finish()
+                true
+            }
             "config.meta" -> configMeta()
+            "config.engine" -> {
+                if (args.has("config")) configReplace(c, args)
+                RenderConfigData.engineJsonFor(args.optString("chartPath"), args.optBoolean("forExport", false))
+            }
             "config.state" -> configState(c)
             "config.set" -> configSet(activity, c, args)
+            "config.replace" -> configReplace(c, args)
+            "config.presets" -> configPresets(c)
             "config.applyChart" -> configApplyChart(c, args.optJSONObject("chart") ?: fail("缺少谱面信息"))
             "config.reset" -> {
                 RenderConfigData.reset()
@@ -131,6 +142,14 @@ object DprBridge {
                 val entry = ChartRepository(c).probe(File(path))
                 chartJson(entry)
             }
+            "chart.takePath" -> {
+                val path = args.optString("path")
+                val file = File(path)
+                if (!file.isFile) fail("文件不存在：$path")
+                val entry = ChartRepository(c).take(Uri.fromFile(file))
+                chartJson(entry)
+            }
+            "chart.asset" -> chartAsset(args)
             "play.start" -> playStart(activity, c, args)
             "export.enqueue" -> exportEnqueue(c, args)
             "export.batch" -> exportBatch(c, args)
@@ -211,6 +230,13 @@ object DprBridge {
             "editor.delete" -> JSONObject().put("ok", DraftRepository(baseDir(c)).delete(args.optString("id")))
             "editor.export" -> editorExport(c, args.optString("id"))
             "editor.duration" -> JSONObject().put("duration", MediaImport.audioDuration(args.optString("path")))
+            "editor.importPaths" -> editorImportPaths(c, args)
+            "file.bytes" -> fileBytes(c, args)
+            "file.text" -> fileText(c, args)
+            "files.tree" -> filesTree(c, args)
+            "files.list" -> filesList(c, args, dirs = false)
+            "files.dirs" -> filesList(c, args, dirs = true)
+            "files.missing" -> filesMissing(args)
             "net.state" -> netState(c)
             "net.configure" -> netConfigure(c, args)
             "net.startServer" -> netStartServer(c)
@@ -543,6 +569,62 @@ object DprBridge {
         return configState(c)
     }
 
+    /** 把桌面前端 buildConfig() 生成的整份 RenderConfig 一次性写进来。 */
+    private fun configReplace(c: Context, args: JSONObject): JSONObject {
+        val source = args.optJSONObject("config") ?: args.optJSONObject("values") ?: fail("缺少配置")
+        val values = RenderConfigData.values
+        val keys = source.keys()
+        val synced = listOf("volumeMusic", "volumeSfx", "offsetMs", "speed", "renderJudgeRange")
+        var touchedSettings = false
+        while (keys.hasNext()) {
+            val key = keys.next()
+            if (!values.containsKey(key)) continue
+            values[key] = coerceValue(key, source.opt(key))
+            if (key in synced) touchedSettings = true
+        }
+        RenderConfigData.touch()
+        RenderConfigData.save(c)
+        if (touchedSettings) GameSettings.applyFromRender(c)
+        return configState(c)
+    }
+
+    /** 所有预设（含「默认」）的配置快照：桌面端 get_presets 直接拿去塞进下拉框。 */
+    private fun configPresets(c: Context): JSONObject {
+        val out = JSONObject()
+        val current = LinkedHashMap(RenderConfigData.values)
+        RenderConfigData.reset()
+        val defaults = JSONObject()
+        RenderConfigData.values.forEach { (k, v) -> defaults.put(k, v) }
+        RenderConfigData.values.clear()
+        RenderConfigData.values.putAll(current)
+        RenderConfigData.touch()
+        out.put(RenderPresets.DEFAULT, defaults)
+        val custom = RenderPresets.exportAll(c)
+        val keys = custom.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            out.put(key, custom.optJSONObject(key) ?: JSONObject())
+        }
+        return out
+    }
+
+    /** 谱面包内资源（曲绘/谱面/音乐）读成 base64；根路径是拆开的目录，单文件谱面则读它所在目录。 */
+    private fun chartAsset(args: JSONObject): JSONObject {
+        val rawRoot = File(args.optString("path"))
+        val base = (if (rawRoot.isFile) rawRoot.parentFile else rawRoot) ?: rawRoot
+        val name = args.optString("name")
+        if (name.isBlank()) fail("缺少资源名")
+        val baseCanon = base.canonicalFile
+        val target = File(baseCanon, name).canonicalFile
+        if (target != baseCanon && !target.path.startsWith(baseCanon.path + File.separator)) {
+            fail("非法资源路径：$name")
+        }
+        if (!target.isFile) fail("找不到谱面资源：$name")
+        val bytes = target.readBytes()
+        val b64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+        return JSONObject().put("base64", b64).put("size", bytes.size)
+    }
+
     // ───────────────────────────── 播放 / 导出 / 任务 ─────────────────────────────
 
     private fun playStart(activity: Activity, c: Context, args: JSONObject): Boolean {
@@ -680,6 +762,122 @@ object DprBridge {
         return target.deleteRecursively()
     }
 
+    private fun allowedRoots(c: Context): List<File> = listOfNotNull(
+        runCatching { baseDir(c).canonicalFile }.getOrNull(),
+        runCatching { c.cacheDir.canonicalFile }.getOrNull(),
+        runCatching { DprPaths.rootDir.canonicalFile }.getOrNull(),
+    )
+
+    private fun withinAllowed(c: Context, file: File): Boolean {
+        val target = runCatching { file.canonicalFile }.getOrNull() ?: return false
+        return allowedRoots(c).any { root ->
+            target == root || target.path.startsWith(root.path + File.separator)
+        }
+    }
+
+    private fun requireAllowed(c: Context, path: String): File {
+        if (path.isBlank()) fail("缺少文件路径")
+        val file = File(path)
+        if (!withinAllowed(c, file)) fail("路径不在应用目录内：$path")
+        return file
+    }
+
+    private fun fileBytes(c: Context, args: JSONObject): JSONObject {
+        val file = requireAllowed(c, args.optString("path"))
+        if (!file.isFile) fail("文件不存在：${file.name}")
+        if (file.length() > 256L * 1024 * 1024) fail("文件太大：${file.name}")
+        val bytes = file.readBytes()
+        val b64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
+        return JSONObject().put("base64", b64).put("size", bytes.size)
+    }
+
+    private fun fileText(c: Context, args: JSONObject): String {
+        val file = requireAllowed(c, args.optString("path"))
+        if (!file.isFile) fail("文件不存在：${file.name}")
+        if (file.length() > 4L * 1024 * 1024) fail("文本文件太大：${file.name}")
+        return file.readText(Charsets.UTF_8)
+    }
+
+    private fun filesTree(c: Context, args: JSONObject): JSONArray {
+        val root = requireAllowed(c, args.optString("path"))
+        val out = JSONArray()
+        if (root.isDirectory) {
+            val base = root
+            root.walkTopDown().maxDepth(6).filter { it.isFile }.take(800).forEach { f ->
+                out.put(f.relativeTo(base).invariantSeparatorsPath)
+            }
+        } else if (root.isFile && root.extension.lowercase(Locale.US) in setOf("zip", "pez", "pezp")) {
+            runCatching {
+                ZipFile(root).use { zip ->
+                    val entries = zip.entries()
+                    var count = 0
+                    while (entries.hasMoreElements() && count < 800) {
+                        val e = entries.nextElement()
+                        if (!e.isDirectory) {
+                            out.put(e.name)
+                            count++
+                        }
+                    }
+                }
+            }.onFailure { fail(it.message ?: "无法读取压缩包") }
+        }
+        return out
+    }
+
+    private fun filesList(c: Context, args: JSONObject, dirs: Boolean): JSONArray {
+        val dir = requireAllowed(c, args.optString("dir"))
+        if (!dir.isDirectory) return JSONArray()
+        val ext = args.optString("ext").lowercase(Locale.US).trimStart('.')
+        val out = JSONArray()
+        val list = dir.listFiles()?.filter { if (dirs) it.isDirectory else it.isFile } ?: emptyList()
+        list.sortedByDescending { it.lastModified() }.forEach { f ->
+            if (!dirs && ext.isNotBlank() && f.extension.lowercase(Locale.US) != ext) return@forEach
+            out.put(JSONObject()
+                .put("name", f.name)
+                .put("path", f.absolutePath)
+                .put("size", if (f.isFile) f.length() else 0L)
+                .put("modified", f.lastModified()))
+        }
+        return out
+    }
+
+    private fun filesMissing(args: JSONObject): JSONArray {
+        val out = JSONArray()
+        val arr = args.optJSONArray("paths") ?: return out
+        for (i in 0 until arr.length()) {
+            val p = arr.optString(i)
+            if (p.isNotBlank() && !File(p).exists()) out.put(p)
+        }
+        return out
+    }
+
+    private fun editorImportPaths(c: Context, args: JSONObject): JSONArray {
+        val draftId = args.optString("draftId").ifBlank { fail("缺少草稿 id") }
+        val mediaDir = MediaImport.mediaDir(baseDir(c), draftId)
+        if (!mediaDir.exists()) mediaDir.mkdirs()
+        val out = JSONArray()
+        val arr = args.optJSONArray("paths") ?: return out
+        for (i in 0 until arr.length()) {
+            val path = arr.optString(i)
+            if (path.isBlank()) continue
+            val file = File(path)
+            if (!file.isFile) continue
+            val uri = Uri.fromFile(file)
+            val chart = runCatching { EditorImport.fromUri(c, uri, mediaDir) }
+            if (chart.isSuccess) {
+                val ch = chart.getOrThrow()
+                listOfNotNull(ch.chart, ch.music, ch.cover).forEach { media ->
+                    out.put(JSONObject().put("dir", "").put("media", media.toJson()))
+                }
+            } else {
+                runCatching { MediaImport.import(c, uri, mediaDir) }.getOrNull()?.let { media ->
+                    out.put(JSONObject().put("dir", "").put("media", media.toJson()))
+                }
+            }
+        }
+        return out
+    }
+
     private fun fileImage(path: String): JSONObject {
         if (path.isBlank()) fail("缺少图片路径")
         val f = File(path)
@@ -690,6 +888,14 @@ object DprBridge {
             "jpg", "jpeg" -> "image/jpeg"
             "webp" -> "image/webp"
             "gif" -> "image/gif"
+            "bmp" -> "image/bmp"
+            "mp4", "m4v" -> "video/mp4"
+            "webm" -> "video/webm"
+            "mov" -> "video/quicktime"
+            "mkv" -> "video/x-matroska"
+            "ogg" -> "audio/ogg"
+            "mp3" -> "audio/mpeg"
+            "wav" -> "audio/wav"
             else -> "image/jpeg"
         }
         val bytes = f.readBytes()
@@ -1096,6 +1302,11 @@ object DprBridge {
                 val uri = uris.firstOrNull() ?: return JSONObject.NULL
                 val f = copyToCache(c, uri, "netrender_in") ?: fail("读不到选中的文件")
                 JSONObject().put("path", f.absolutePath).put("name", f.name)
+            }
+            "pick.files" -> JSONArray().apply {
+                uris.forEach { uri ->
+                    copyToCache(context, uri, "import")?.absolutePath?.let { put(it) }
+                }
             }
             "pick.respack" -> {
                 val count = AppendantStore.import(c, uris)

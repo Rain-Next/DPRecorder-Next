@@ -80,12 +80,15 @@ object RenderPresets {
         return true
     }
 
-    /** 导出全部自定义预设为 JSON 文本（剪贴板分享用）。 */
-    fun exportJson(context: Context): String {
+    /** 所有自定义预设的快照表（名字 → 配置对象）。 */
+    fun exportAll(context: Context): JSONObject {
         val root = JSONObject()
         read(context).forEach { (k, v) -> root.put(k, v) }
-        return root.toString()
+        return root
     }
+
+    /** 导出全部自定义预设为 JSON 文本（剪贴板分享用）。 */
+    fun exportJson(context: Context): String = exportAll(context).toString()
 
     /** 从 JSON 文本导入预设；支持「只导出的一份（名字→配置）」或整包。返回导入/覆盖的数量。 */
     fun importJson(context: Context, text: String): Int {

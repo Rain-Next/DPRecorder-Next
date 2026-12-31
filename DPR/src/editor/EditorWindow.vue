@@ -9,7 +9,7 @@ import { useStorage } from '@vueuse/core';
 
 import { invoke } from '@tauri-apps/api/core';
 import { listen, type UnlistenFn } from '@tauri-apps/api/event';
-import { open as openDialog } from '@tauri-apps/plugin-dialog';
+import { pickLocalPaths } from '@/pick';
 import { revealItemInDir } from '@tauri-apps/plugin-opener';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 
@@ -28,7 +28,8 @@ import type {
   TextNoiseEffect,
 } from '@/model';
 import { MAX_FOLDER_DEPTH, DEFAULT_NOISE_MATERIAL } from '@/model';
-import { toast, toastError } from '@/common';
+import { toast, toastError, isMobilePlatform } from '@/common';
+import { closeFullscreen } from '@/fullscreen';
 import EditorPreview from './EditorPreview.vue';
 import EditorInspector from './EditorInspector.vue';
 import EditorEditBar from './EditorEditBar.vue';
@@ -970,13 +971,14 @@ const IMPORT_FILTERS = [
 /** 导入素材（选文件）：只记路径、不复制文件；混进认不出的文件时后端会跳过它们。 */
 async function importMedia() {
   try {
-    const picked = await openDialog({
+    // 走通用点击选择：安卓 content:// 会先转成本地路径，后端才能打开
+    const paths = await pickLocalPaths({
       multiple: true,
       title: t('editor-import-file'),
       filters: IMPORT_FILTERS,
     });
-    if (!picked) return;
-    await addMedia(Array.isArray(picked) ? picked : [picked]);
+    if (paths.length === 0) return;
+    await addMedia(paths);
   } catch (e) {
     toastError(e);
   }
@@ -992,18 +994,18 @@ async function importMedia() {
  */
 async function importFolder() {
   try {
-    const picked = await openDialog({
+    const picked = await pickLocalPaths({
       directory: true,
-      multiple: false,
       title: t('editor-import-folder'),
     });
-    if (!picked || Array.isArray(picked)) return;
-    const found = (await invoke('import_editor_media_dir', { dir: picked })) as MediaInDir[];
+    const dir = picked[0];
+    if (!dir) return;
+    const found = (await invoke('import_editor_media_dir', { dir })) as MediaInDir[];
     if (found.length === 0) {
       toastError(t('editor-add-folder-empty'));
       return;
     }
-    const root = newFolder(folderNameOf(picked), null);
+    const root = newFolder(folderNameOf(dir), null);
     const { folders, items } = importTree(found, root);
     // 整个文件夹都已经在库里了：什么都没变，不用多建一层同名文件夹
     if (items.length === 0) return;
@@ -1279,6 +1281,7 @@ function syncFromPlayer() {
 }
 
 onMounted(async () => {
+  isMobile.value = await isMobilePlatform();
   await boot();
   unlisteners.push(
     (await listen('editor-draft-changed', (event) => void loadDraft(event.payload as string))) as UnlistenFn,
@@ -1319,6 +1322,9 @@ function seek(seconds: number) {
 
 /** 这个窗口没有系统标题栏（见后端建窗时的 `decorations(false)`），
  *  最小化 / 最大化 / 关闭由标题栏右边那三个按钮走这里。 */
+/** 移动端把这个组件挂在独占全屏里：关闭要换成退出全屏，且没有最小化/最大化。 */
+const isMobile = ref(false);
+
 const editorWindow = getCurrentWindow();
 
 // 窗口标题跟着草稿走：任务栏 / Alt+Tab 里能看出正在编哪一份。
@@ -1342,6 +1348,11 @@ function toggleMaximizeWindow() {
 async function closeWindow() {
   // 关之前把攒着的那次改动写掉，别让它随窗口一起丢
   await flushSave();
+  // 移动端没有独立窗口可关：退出全屏覆盖层回到主界面，不能 window.close()（会退出整个 App）
+  if (isMobile.value) {
+    closeFullscreen();
+    return;
+  }
   void editorWindow.close();
 }
 
@@ -1607,10 +1618,10 @@ function onKeydown(event: KeyboardEvent) {
         </v-btn>
       </div>
       <div class="editor-titlebar__controls">
-        <button class="editor-winbtn" type="button" :title="t('minimize')" @click="minimizeWindow">
+        <button v-if="!isMobile" class="editor-winbtn" type="button" :title="t('minimize')" @click="minimizeWindow">
           <i class="mdi mdi-window-minimize"></i>
         </button>
-        <button class="editor-winbtn" type="button" :title="t('maximize')" @click="toggleMaximizeWindow">
+        <button v-if="!isMobile" class="editor-winbtn" type="button" :title="t('maximize')" @click="toggleMaximizeWindow">
           <i class="mdi mdi-window-maximize"></i>
         </button>
         <button class="editor-winbtn editor-winbtn--close" type="button" :title="t('close')" @click="closeWindow">
