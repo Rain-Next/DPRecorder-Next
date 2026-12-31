@@ -32,7 +32,7 @@
 | `DPS/` | 引擎（Rust）6 个 crate：`dps` 核心库、`dps-android`（Android 宿主 + JNI）、`dps-ui`、`dps-main`、`prpr-avc`、`prpr-pbc` |
 | `DPR/` | 桌面端（Tauri 2）：`DPR/src/` 为 Vue 3 + Vuetify 界面，`DPR/src-tauri/` 为 Rust 后端 |
 | `android/` | Android 工程：Gradle + Kotlin / Jetpack Compose 界面 |
-| `cli/` | Android 命令行渲染脚本（`dpr` 广播给 App 的前台服务） |
+| `cli/` | 命令行说明（桌面端内置 CLI + Android `dpr` 脚本），见 [`cli/README.md`](cli/README.md) |
 | `assets/` | 运行资源真源（Android 构建时由 Gradle 任务 `syncEngineAssets` 平铺进 APK） |
 | `docs/` | [`docs/AGENT.md`](docs/AGENT.md)（贡献者指南）、[`docs/rpen-rendering.md`](docs/rpen-rendering.md)（RPEN 噪域与渲染） |
 | `NOTICE`、`LICENSES/` | 代码谱系、第三方出处、许可与致谢 |
@@ -78,6 +78,7 @@ pnpm exec tauri build --target x86_64-pc-windows-msvc --bundles nsis
 ```
 
 - **运行时 FFmpeg**：渲染成片需要 ffmpeg 可执行文件；Windows 可在设置页一键下载，macOS / Linux 请自行安装（`brew install ffmpeg` / `apt install ffmpeg`）或放到程序目录旁。
+- **命令行**：`DPRecorder --render -i <谱面> -o <输出>`，另有 `--batch <目录>` / `--watch <目录>` / `--json` / `--skip-existing` 等，详见 [`cli/README.md`](cli/README.md)。
 - 完整步骤（wasm 引擎、命令行参数、平台配置拆分）见 [`docs/AGENT.md`](docs/AGENT.md#桌面端)。
 
 ## 许可与反馈

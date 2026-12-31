@@ -81,7 +81,7 @@ cd <仓库根>
 cd DPR && cargo tauri build     # 出安装包 → <仓库根>\target\release\bundle\
 ```
 
-- 只编 Rust 后端：`cargo build -p dpr` → `target\debug\DPRecorder.exe`；无界面渲染 `DPRecorder.exe --render -i <谱面.pez|.json> -o <输出目录>`（另有 `--batch` / `--watch` / `--preview` / `--play` / `--tweakoffset`）。
+- 只编 Rust 后端：`cargo build -p dpr` → `target\debug\DPRecorder.exe`；无界面渲染 `DPRecorder --render -i <谱面.pez|.json> -o <输出目录>`（另有 `--batch` / `--watch` / `--preview` / `--play` / `--tweakoffset`）。macOS / Linux 为同名可执行文件（`.app/Contents/MacOS/DPRecorder` 或 `/usr/bin/DPRecorder`），CLI 参数一致，详见 `cli/README.md`。
 - 改过前端要先 `pnpm build` 才会进 exe；`cargo build -p dpr` 默认是 dev 形态（加载 `devUrl`，配 `pnpm dev`），正式带前端需 `--features custom-protocol`（`cargo tauri build` 即如此）。
 - 运行时目录跟随 exe（`assets/`、`config.toml`、`appendant/`、`output/`、`logs/` 都在 exe 旁），`target/` 位置不要随便挪。
 - 改到 `DPS/dps` 共享代码时应至少保证桌面侧可编译（例如 `cargo check -p dps` / `cargo build -p dpr`，按本机环境）。
