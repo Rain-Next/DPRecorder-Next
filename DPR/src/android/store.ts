@@ -165,9 +165,43 @@ export function setExtendFeature(key: ExtendFeatureKey, value: boolean) {
   }
 }
 
-export function navigate(name: RouteName, draftId = '') {
+let historyBound = false;
+
+/**
+ * 安卓返回键 / 手势返回走 WebView 历史：每次进页面压一条 state，
+ * 返回时按 state 恢复路由（编辑器还会恢复草稿 id）。
+ */
+function installBackHistory() {
+  if (historyBound || typeof window === 'undefined' || !window.history) return;
+  historyBound = true;
+  try {
+    const initial = { __dpr: true, route: store.route, editorDraftId: store.editorDraftId };
+    if (!(window.history.state as { __dpr?: boolean } | null)?.__dpr) {
+      window.history.replaceState(initial, '');
+    }
+    window.addEventListener('popstate', (event) => {
+      const state = event.state as { __dpr?: boolean; route?: string; editorDraftId?: string } | null;
+      const next = state?.route && state.route in ROUTE_TITLES ? (state.route as RouteName) : 'render';
+      store.route = next;
+      store.editorDraftId = next === 'editor' && typeof state?.editorDraftId === 'string' ? state.editorDraftId : '';
+    });
+  } catch {
+    /* 历史 API 不可用时退回无返回栈的行为 */
+  }
+}
+
+export function navigate(name: RouteName, draftId = '', replace = false) {
+  const same = store.route === name && (name !== 'editor' || store.editorDraftId === draftId);
   store.route = name;
   if (name === 'editor') store.editorDraftId = draftId;
+  if (typeof window === 'undefined' || !window.history) return;
+  try {
+    const state = { __dpr: true, route: store.route, editorDraftId: store.editorDraftId };
+    if (replace) window.history.replaceState(state, '');
+    else if (!same) window.history.pushState(state, '');
+  } catch {
+    /* ignore */
+  }
 }
 
 // ───────────────────────────── bootstrap / 轮询 ─────────────────────────────
@@ -179,6 +213,7 @@ let bootstrapped = false;
 export async function bootstrapStore() {
   if (bootstrapped) return;
   bootstrapped = true;
+  installBackHistory();
   try {
     const data = await call<BootstrapData>('bootstrap');
     store.settings = data.settings;

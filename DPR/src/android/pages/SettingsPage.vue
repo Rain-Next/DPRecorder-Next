@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref, watch } from 'vue';
+import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 import { call } from '../bridge';
 import type { GameSettings, Pack } from '../types';
+import { getDevPrefs, openDevPanel, resetDevPrefs, setDevPref, type DevKey } from '../devtools';
 import {
   errText,
   openUrl,
@@ -17,6 +18,54 @@ const busy = ref(false);
 const confirmReset = ref(false);
 const pendingDelete = ref<Pack | null>(null);
 let saveTimer: number | undefined;
+
+/* ---------------------- 开发者选项 ---------------------- */
+type DevOptionKey = Exclude<DevKey, 'enabled'>;
+const dev = reactive<Record<DevKey, boolean>>({ ...getDevPrefs() });
+const devOptions: { key: DevOptionKey; label: string; tip: string }[] = [
+  { key: 'perf', label: '性能覆盖层', tip: '右上角显示 FPS / 最长帧 / JS 堆 / DOM 与桥接耗时' },
+  { key: 'perfDetail', label: '详细性能', tip: '覆盖层多显示 WebView 版本、像素比与桥接统计' },
+  { key: 'slowFrame', label: '慢帧告警', tip: '单帧超过 50ms 记一次，覆盖层变红' },
+  { key: 'invokeLog', label: '命令耗时日志', tip: '每次桥接调用在控制台打一行方法名与耗时' },
+  { key: 'noAnim', label: '禁用界面动画', tip: '关闭过渡与关键帧动画，排查卡顿是否来自动画' },
+  { key: 'outline', label: '显示布局边界', tip: '给每个元素描一圈虚线，量间距、找溢出' },
+  { key: 'grid', label: '布局栅格', tip: '12 列竖条 + 8px 横线，对版心与行高' },
+];
+
+function refreshDevPrefs() {
+  Object.assign(dev, getDevPrefs());
+}
+
+function onDevPrefsChanged() {
+  refreshDevPrefs();
+}
+
+function toggleDevMaster() {
+  setDevPref('enabled', !dev.enabled);
+  refreshDevPrefs();
+}
+
+function toggleDevOption(key: DevOptionKey) {
+  if (!dev.enabled) return;
+  setDevPref(key, !dev[key]);
+  refreshDevPrefs();
+}
+
+function resetUiMemory() {
+  resetDevPrefs();
+  try {
+    const keys = Object.keys(window.localStorage).filter(
+      (key) => key.startsWith('DPRecorder.dev.') || key.startsWith('DPRecorder.extend.'),
+    );
+    for (const key of keys) window.localStorage.removeItem(key);
+  } catch {
+    /* ignore */
+  }
+  refreshDevPrefs();
+  store.extend.netRender = true;
+  store.extend.cluster = true;
+  toast('已清空界面记忆（开发者偏好与扩展开关）', 'success');
+}
 
 const s = computed(() => store.settings);
 
@@ -147,8 +196,14 @@ async function resetSettings() {
 }
 
 onMounted(() => {
+  refreshDevPrefs();
+  window.addEventListener('dpr-dev-prefs', onDevPrefsChanged);
   void refreshPacks();
   void refreshConfigState();
+});
+
+onUnmounted(() => {
+  window.removeEventListener('dpr-dev-prefs', onDevPrefsChanged);
 });
 </script>
 
@@ -369,25 +424,128 @@ onMounted(() => {
         </div>
       </div>
 
+      <!-- 开发者选项 -->
+      <div class="m-section">
+        <div class="m-section__head">
+          <div class="m-section__title">开发者选项</div>
+          <v-btn size="x-small" variant="text" color="primary" @click="openDevPanel">打开覆盖层面板</v-btn>
+        </div>
+        <div class="m-section__body">
+          <div class="m-field">
+            <div class="m-field__label">启用开发者选项</div>
+            <div class="m-field__control">
+              <button type="button" class="m-toggle" :class="{ 'm-toggle--on': dev.enabled }" @click="toggleDevMaster">
+                {{ dev.enabled ? '✓' : '×' }}
+              </button>
+            </div>
+          </div>
+          <div class="m-grid">
+            <div class="m-field">
+              <div class="m-field__label">输出详细日志</div>
+              <div class="m-field__control">
+                <button type="button" class="m-toggle" :class="{ 'm-toggle--on': s.printStderr }" :disabled="!dev.enabled" @click="patch({ printStderr: !s.printStderr }, 0)">
+                  {{ s.printStderr ? '✓' : '×' }}
+                </button>
+              </div>
+            </div>
+            <div class="m-field">
+              <div class="m-field__label">显示调试项</div>
+              <div class="m-field__control">
+                <button type="button" class="m-toggle" :class="{ 'm-toggle--on': s.debugEnabled }" :disabled="!dev.enabled" @click="patch({ debugEnabled: !s.debugEnabled }, 0)">
+                  {{ s.debugEnabled ? '✓' : '×' }}
+                </button>
+              </div>
+            </div>
+            <div class="m-field">
+              <div class="m-field__label">启用游玩按钮</div>
+              <div class="m-field__control">
+                <button type="button" class="m-toggle" :class="{ 'm-toggle--on': s.enablePlayButton }" :disabled="!dev.enabled" @click="patch({ enablePlayButton: !s.enablePlayButton }, 0)">
+                  {{ s.enablePlayButton ? '✓' : '×' }}
+                </button>
+              </div>
+            </div>
+            <div v-for="item in devOptions" :key="item.key" class="m-field" :title="item.tip">
+              <div class="m-field__label">{{ item.label }}</div>
+              <div class="m-field__control">
+                <button
+                  type="button"
+                  class="m-toggle"
+                  :class="{ 'm-toggle--on': dev[item.key] }"
+                  :disabled="!dev.enabled"
+                  @click="toggleDevOption(item.key)"
+                >
+                  {{ dev[item.key] ? '✓' : '×' }}
+                </button>
+              </div>
+            </div>
+          </div>
+          <div class="m-btn-row" style="padding-top: 8px">
+            <v-btn size="small" variant="tonal" color="primary" @click="openDevPanel">打开完整面板</v-btn>
+            <v-btn size="small" variant="tonal" :disabled="!dev.enabled" @click="resetUiMemory">清空界面记忆</v-btn>
+          </div>
+          <div class="m-hint">
+            总闸关闭时本组开关锁定。也可在任意页面 1.2 秒内连续点击左上角 5 次打开性能覆盖层面板；这里只改本机界面偏好，不动渲染参数与谱面。
+          </div>
+        </div>
+      </div>
+
       <!-- 关于 -->
       <div class="m-section">
         <div class="m-section__head"><div class="m-section__title">关于</div></div>
         <div class="m-section__body">
           <div class="m-grid">
             <div class="m-field"><div class="m-field__label">项目</div><div class="m-field__control"><span class="m-muted">DPRecorder-Next Android 移植 (v{{ store.version }})</span></div></div>
-            <div class="m-field"><div class="m-field__label">作者</div><div class="m-field__control"><span class="m-muted">DaogeMM</span></div></div>
-            <div class="m-field"><div class="m-field__label">上游</div><div class="m-field__control"><span class="m-muted">github.com/DaogeMM/DPRecorder</span></div></div>
             <div class="m-field">
-              <div class="m-field__label">仓库</div>
-              <div class="m-field__control"><v-btn size="x-small" variant="text" color="primary" @click="openUrl('https://github.com/DaogeMM/DPRecorder')">查看仓库 ›</v-btn></div>
+              <div class="m-field__label">本仓库</div>
+              <div class="m-field__control"><v-btn size="x-small" variant="text" color="primary" @click="openUrl('https://github.com/RainSapce/DPRecorder-Next')">查看仓库 ›</v-btn></div>
+            </div>
+            <div class="m-field m-field--wide m-field--stack">
+              <div class="m-field__label">作者</div>
+              <div class="m-about-authors">
+                <div class="m-about-author">
+                  <div class="m-about-author__text">
+                    <span class="m-about-author__name">XylosK14</span>
+                    <span class="m-about-author__role">Android 版 移植 / 维护</span>
+                  </div>
+                  <div class="m-about-author__links">
+                    <v-btn size="x-small" variant="text" color="primary" @click="openUrl('https://github.com/XylosK14/DPRecorder-Android')">GitHub ›</v-btn>
+                    <v-btn size="x-small" variant="text" color="primary" @click="openUrl('https://b23.tv/ekyqc6k')">Bilibili ›</v-btn>
+                  </div>
+                </div>
+                <div class="m-about-author">
+                  <div class="m-about-author__text">
+                    <span class="m-about-author__name">DaogeMM（咕的岛鸽）</span>
+                    <span class="m-about-author__role">桌面版 原作者 / 上游 DPRecorder</span>
+                  </div>
+                  <div class="m-about-author__links">
+                    <v-btn size="x-small" variant="text" color="primary" @click="openUrl('https://github.com/DaogeMM/DPRecorder')">GitHub ›</v-btn>
+                    <v-btn size="x-small" variant="text" color="primary" @click="openUrl('https://space.bilibili.com/521730845')">Bilibili ›</v-btn>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="m-field">
+              <div class="m-field__label">维护者</div>
+              <div class="m-field__control"><v-btn size="x-small" variant="text" color="primary" @click="openUrl('https://github.com/RainSapce')">RainSpace ›</v-btn></div>
             </div>
             <div class="m-field">
               <div class="m-field__label">上游项目</div>
-              <div class="m-field__control"><v-btn size="x-small" variant="text" color="primary" @click="openUrl('https://github.com/Phira-Pro/Phira-Pro')">Phira-Pro ›</v-btn></div>
+              <div class="m-field__control"><v-btn size="x-small" variant="text" color="primary" @click="openUrl('https://github.com/DaogeMM/DPRecorder')">DPRecorder ›</v-btn></div>
+            </div>
+            <div class="m-field">
+              <div class="m-field__label">Phira-Pro</div>
+              <div class="m-field__control"><v-btn size="x-small" variant="text" color="primary" @click="openUrl('https://github.com/Phira-Pro/Phira-Pro')">查看 ›</v-btn></div>
             </div>
             <div class="m-field">
               <div class="m-field__label">许可证</div>
-              <div class="m-field__control"><v-btn size="x-small" variant="text" color="primary" @click="openUrl('https://github.com/DaogeMM/DPRecorder/blob/master/LICENSE')">GPL-3.0 ›</v-btn></div>
+              <div class="m-field__control"><v-btn size="x-small" variant="text" color="primary" @click="openUrl('https://github.com/RainSapce/DPRecorder-Next/blob/main/LICENSE')">GPL-3.0 ›</v-btn></div>
+            </div>
+            <div class="m-field m-field--wide m-field--stack">
+              <div class="m-field__label">致谢</div>
+              <div class="m-muted m-about-thanks">
+                Android 界面手势、点击导入、全屏与返回键处理、开发者选项与性能覆盖层参考 XylosK14/DPRecorder-Android（GPL-3.0）。
+                感谢 DaogeMM/DPRecorder、Mivik（prpr 引擎生态）、TeamFlos（Phira / phira-render）、2278535805（Phi-Recorder / phire）、HLMC 等上游作者。
+              </div>
             </div>
             <div class="m-field m-field--wide"><div class="m-field__label">声明</div><div class="m-field__control"><span class="m-muted">本项目为非官方移植，资源与谱面版权归各自作者所有。</span></div></div>
           </div>
@@ -437,5 +595,62 @@ onMounted(() => {
   background: #6d28d9;
   border-color: #a78bfa;
   color: #fff;
+}
+.m-toggle:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+.m-field--stack {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+}
+.m-field--stack > .m-field__label {
+  flex: none;
+  white-space: normal;
+}
+.m-about-authors {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  margin-top: 2px;
+}
+.m-about-author {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 6px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.02);
+}
+.m-about-author__text {
+  flex: 1 1 160px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.m-about-author__name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #e4e4ea;
+}
+.m-about-author__role {
+  font-size: 11px;
+  color: #8a8a93;
+}
+.m-about-author__links {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex-wrap: wrap;
+}
+.m-about-thanks {
+  font-size: 11.5px;
+  line-height: 1.55;
+  white-space: normal;
 }
 </style>

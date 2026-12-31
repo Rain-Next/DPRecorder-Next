@@ -9,7 +9,7 @@
  * 所有开关只写 `localStorage` 的 `DPRecorder.dev.*`，不碰后端 `config.toml`。
  */
 
-type DevKey = 'enabled' | 'perf' | 'perfDetail' | 'slowFrame' | 'invokeLog' | 'noAnim' | 'outline' | 'grid';
+export type DevKey = 'enabled' | 'perf' | 'perfDetail' | 'slowFrame' | 'invokeLog' | 'noAnim' | 'outline' | 'grid';
 const PREFIX = 'DPRecorder.dev.';
 const KEYS: DevKey[] = ['enabled', 'perf', 'perfDetail', 'slowFrame', 'invokeLog', 'noAnim', 'outline', 'grid'];
 
@@ -167,10 +167,30 @@ function applyPrefs() {
   else stopPerf();
 }
 
+function notifyPrefsChanged() {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('dpr-dev-prefs'));
+  }
+}
+
 function savePref(key: DevKey, value: boolean) {
   prefs[key] = value;
   writePref(key, value);
   applyPrefs();
+  notifyPrefsChanged();
+}
+
+/** 给设置页的「开发者选项」分区用：读写同一份 localStorage 偏好。 */
+export function getDevPrefs(): Record<DevKey, boolean> {
+  return { ...prefs };
+}
+
+export function setDevPref(key: DevKey, value: boolean) {
+  savePref(key, value);
+}
+
+export function openDevPanel() {
+  openPanel();
 }
 
 /** 由 `bridge.ts` 的 `call()` 在成功/失败后都调一次 */
@@ -259,13 +279,18 @@ function closePanel() {
   mask?.classList.remove('m-dev-show');
 }
 
-function resetPrefs() {
+function resetPrefs(showToastMessage = true) {
   for (const key of KEYS) {
     prefs[key] = false;
     writePref(key, false);
   }
   applyPrefs();
-  showToast('已重置开发者偏好');
+  notifyPrefsChanged();
+  if (showToastMessage) showToast('已重置开发者偏好');
+}
+
+export function resetDevPrefs() {
+  resetPrefs(false);
 }
 
 function buildPanel() {
@@ -314,7 +339,7 @@ function buildPanel() {
   });
   const resetBtn = el('button', 'm-dev-btn m-dev-btn--danger', '重置界面偏好');
   resetBtn.type = 'button';
-  resetBtn.addEventListener('click', resetPrefs);
+  resetBtn.addEventListener('click', () => resetPrefs());
   actions.append(copyBtn, resetBtn);
   panel.appendChild(actions);
   panel.appendChild(

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import './android.css';
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { bootstrapStore, navigate, store, type RouteName } from './store';
 import RenderPage from './pages/RenderPage.vue';
 import BatchPage from './pages/BatchPage.vue';
@@ -85,16 +85,49 @@ function toastColor(color: string): string {
 }
 
 function go(name: RouteName) {
+  // 工具面板打开时压了一条历史；选中工具后用目标路由替换这一条，避免返回时还要多点一次。
+  const fromTools = toolsOpen.value;
   toolsOpen.value = false;
-  navigate(name);
+  navigate(name, '', fromTools);
+}
+
+function onPopState() {
+  // 返回键先收起工具面板；路由本身由 store.ts 的 popstate 处理恢复。
+  if (toolsOpen.value) toolsOpen.value = false;
 }
 
 function openTools() {
-  toolsOpen.value = !toolsOpen.value;
+  if (toolsOpen.value) {
+    toolsOpen.value = false;
+    return;
+  }
+  toolsOpen.value = true;
+  try {
+    const state = (window.history.state ?? {}) as Record<string, unknown>;
+    window.history.pushState({ ...state, __dprOverlay: 'tools' }, '');
+  } catch {
+    /* 忽略 */
+  }
+}
+
+function closeTools() {
+  if (!toolsOpen.value) return;
+  toolsOpen.value = false;
+  try {
+    const state = window.history.state as { __dprOverlay?: string } | null;
+    if (state?.__dprOverlay === 'tools') window.history.back();
+  } catch {
+    /* 忽略 */
+  }
 }
 
 onMounted(() => {
+  window.addEventListener('popstate', onPopState);
   void bootstrapStore();
+});
+
+onUnmounted(() => {
+  window.removeEventListener('popstate', onPopState);
 });
 </script>
 
@@ -158,7 +191,7 @@ onMounted(() => {
 
     <!-- 工具面板 -->
     <transition name="m-sheet-fade">
-      <div v-if="toolsOpen" class="m-sheet-mask" @click.self="toolsOpen = false">
+      <div v-if="toolsOpen" class="m-sheet-mask" @click.self="closeTools">
         <div class="m-sheet">
           <div class="m-sheet__handle" />
           <div class="m-sheet__title">工具</div>
