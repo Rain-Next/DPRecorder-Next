@@ -28,7 +28,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest
+          # 本仓库的 macos-latest 排队一直分不到 runner（arm64 配置不受支持），
+          # 用 Intel 的 macos-13 交叉编译到 aarch64-apple-darwin（产物仍是 Apple Silicon）。
+          - os: macos-13
             target: aarch64-apple-darwin
             bundles: app,dmg
             artifact: DPRecorder-macos-arm64
