@@ -50,7 +50,7 @@ jobs:
           # prpr-avc 只在 Windows 带了静态 FFmpeg，且 Linux 宿主下 VideoSource 的 Send 约束
           # 与 prpr-avc::Video 的裸指针字段冲突；宿主单测并不调用视频解码，临时放宽这两处
           # （动态链接 + 去掉 Send 约束），测完立即还原，不影响后续 Android 交叉编译。
-          sed -i 's/kind = \"static\"/kind = \"dylib\"/g' DPS/prpr-avc/src/ffi.rs
+          sed -i 's/kind = .static./kind = .dylib./g' DPS/prpr-avc/src/ffi.rs
           sed -i 's/pub trait VideoSource: Send/pub trait VideoSource/' DPS/dps/src/core/video.rs
           trap 'git checkout -- DPS/prpr-avc/src/ffi.rs DPS/dps/src/core/video.rs' EXIT
           export GIT_CONFIG_COUNT=3
