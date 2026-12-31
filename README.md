@@ -1,60 +1,90 @@
-# DPRecorder-android
+# DPRecorder-Next
 
-**DPRecorder 的 Android 移植分支** · Phigros / RPE 谱面渲染器（桌面端 + Android）
+**Phigros / RPE 谱面渲染器**（桌面端 + Android）· [DaogeMM/DPRecorder](https://github.com/DaogeMM/DPRecorder) 的移植与扩展分支
 
-> **Android 移植分支（DPRecorder-android）**：由 **RainSpace**（[@RainSapce](https://github.com/RainSapce)）维护，fork 自 [DaogeMM/DPRecorder](https://github.com/DaogeMM/DPRecorder)，桌面端与上游同步。Android 移植说明见 [`android/README.md`](android/README.md)，AI 编码代理 / 贡献者指南见 [`docs/AGENT.md`](docs/AGENT.md)，完整出处与致谢见 [`NOTICE`](NOTICE)。
+> 由 **RainSpace**（[@RainSapce](https://github.com/RainSapce)）维护。桌面端跟随上游同步，并新增 Android 端、网上渲染与多平台打包。
+> 贡献者 / AI 代理指南见 [`docs/AGENT.md`](docs/AGENT.md)，Android 细节见 [`android/README.md`](android/README.md)，代码谱系与致谢见 [`NOTICE`](NOTICE)。
 
 > [!WARNING]
-> **本项目是 vibe coding 的产物。** 代码、文档、重构与整合大量由 AI 生成 —— 用的是 **DeepSeek V4.1 Flash**（DeepSeek 官方 API，模型 id `deepseek-flash`），人类作者负责提需求、做决定与验收。AI 输出**可能包含错误、过时或不安全的内容**，一切以仓库里的代码和你在本机的实测结果为准；构建、提交、再分发之前请自行审查与测试。完整声明见 [`NOTICE`](NOTICE) 第 1 节。
+> **本项目是 vibe coding 的产物。** 代码、文档与重构大量由 AI 生成 —— 使用 **DeepSeek V4.1 Flash**（DeepSeek 官方 API，模型 id `deepseek-flash`），人类作者负责需求、决策与验收。AI 输出**可能包含错误、过时或不安全的内容**，一切以仓库代码和本机实测为准；构建、提交、再分发前请自行审查与测试。完整声明见 [`NOTICE`](NOTICE) 第 1 节。
+
+## 主要功能
+
+- **渲染 / 批量 / 任务**：谱面信息、分辨率与帧率（最高 8K / 240fps）、编码器与质量、抗锯齿、皮肤与资源包、噪域、判定线 / 按键渲染、音频混音与响度、渲染起始 / 结束时间、谱面修改（扫线式 / 旋转式等）与 Riztime 合并。
+- **编辑器（Editor）**：编辑窗口、谱面修改、分数计算器、噪域播放器、Malody / Berry / Pjsk 导入、Riztime 合并、网上渲染。
+- **Android 端**：Jetpack Compose 界面，与桌面端同一套 `DPS` 引擎（JNI），三 ABI（`arm64-v8a` / `armeabi-v7a` / `x86`），支持导出到相册、命令行渲染（`cli/`）、多语言（简体中文 / English / 日本語 / 繁體中文 / 한국어）。
+- **网上渲染（LocalSend 协议）**：
+  - 桌面端作为服务端（默认端口 `1016`，UDP 组播 `224.0.0.167:53317` 发现），接收局域网设备发来的 `.pez` / `.zip` / `.json` / `.pec`，可自动渲染并回传成片；
+  - Android 端提供「网上渲染」页，作为发送端选择谱面 → 发送到电脑 → 接收回传的成片（保存到 `/sdcard/DPRecorder/out`）。
 
 ## 下载安装
 
-- **Android**：到 [Releases](https://github.com/RainSapce/DPRecorder-android/releases) 下载最新的 `DPRecorder-vX.Y.Z-android-triple-abi.apk`（arm64-v8a + armeabi-v7a + x86 三 ABI，debug 签名，侧载测试用）。
-- **桌面端**：见下方「桌面端」或上游 [DaogeMM/DPRecorder](https://github.com/DaogeMM/DPRecorder)。
+- **Android**：在 [Releases](https://github.com/RainSapce/DPRecorder-Next/releases) 下载最新的 `DPRecorder-vX.Y.Z-android-triple-abi.apk`（三 ABI，debug 签名，侧载测试用）。
+- **桌面端**：在 Actions 的 `linux` / `macos` / `windows` 工作流 artifact 下载：
+  - Linux x64：`DPRecorder-linux-x64`（deb / AppImage）
+  - macOS（仅 Apple Silicon）：`DPRecorder-macos-arm64`（dmg）
+  - Windows x64：`DPRecorder-windows-x64`（NSIS 安装包）
 
 ## 目录
 
 | 路径 | 作用 |
 | --- | --- |
-| `DPS/` | 引擎（Rust）6 个 crate：`dps` 核心库、`dps-android`（Android 宿主 + JNI，编出 `libdps_engine.so`）、`dps-ui`、`dps-main`、`prpr-avc`、`prpr-pbc` |
-| `DPR/` | 桌面端（Tauri 2）：`DPR/src/` 为 Vue 3 + Vuetify 界面（`Render` / `Editor`），`DPR/src-tauri/` 为 Rust 后端 |
-| `android/` | Android 工程：Gradle + Kotlin / Jetpack Compose 界面（对应桌面 `Render` / `Editor`） |
-| `assets/` | 运行资源真源；Android 构建时由 Gradle 任务 `syncEngineAssets` 平铺进 APK |
-| `docs/` | [`docs/rpen-rendering.md`](docs/rpen-rendering.md)（RPEN 噪域与渲染改动）、[`docs/AGENT.md`](docs/AGENT.md)（贡献者指南） |
+| `DPS/` | 引擎（Rust）6 个 crate：`dps` 核心库、`dps-android`（Android 宿主 + JNI）、`dps-ui`、`dps-main`、`prpr-avc`、`prpr-pbc` |
+| `DPR/` | 桌面端（Tauri 2）：`DPR/src/` 为 Vue 3 + Vuetify 界面，`DPR/src-tauri/` 为 Rust 后端 |
+| `android/` | Android 工程：Gradle + Kotlin / Jetpack Compose 界面 |
+| `cli/` | Android 命令行渲染脚本（`dpr` 广播给 App 的前台服务） |
+| `assets/` | 运行资源真源（Android 构建时由 Gradle 任务 `syncEngineAssets` 平铺进 APK） |
+| `docs/` | [`docs/AGENT.md`](docs/AGENT.md)（贡献者指南）、[`docs/rpen-rendering.md`](docs/rpen-rendering.md)（RPEN 噪域与渲染） |
 | `NOTICE`、`LICENSES/` | 代码谱系、第三方出处、许可与致谢 |
 
 ## 从源码构建
 
 ### Android
 
-需要 JDK 21、Android SDK（`platforms;android-36`、build-tools 36.x）、NDK r29、`cargo-ndk`，以及 Rust 目标 `aarch64-linux-android` / `armv7-linux-androideabi`。
+需要 JDK 21、Android SDK（`platforms;android-36`、build-tools 36.x）、NDK r29、`cargo-ndk`，以及 Rust 目标 `aarch64-linux-android` / `armv7-linux-androideabi` / `i686-linux-android`。
 
-- **CI（推荐）**：推送到 `main` 自动触发 `.github/workflows/android.yml`，产物在 Actions 的 artifact `DPRecorder-<run_number>-triple-abi`（内含 `app-debug.apk`）；也可手动 `Run workflow`。
-- **发布**：推送 `v*` 标签（如 `git push origin v1.4.0`），或手动运行 `release` 工作流并填 tag；`.github/workflows/release.yml` 会构建并发布 `DPRecorder-<tag>-android-triple-abi.apk`。发版前同步根 `Cargo.toml` 的 `[workspace.package] version` 与 `android/app/build.gradle.kts` 的 `versionName` / `versionCode`。
+- **CI（推荐）**：推送到 `main` 自动触发 `.github/workflows/android.yml`，产物为 artifact `DPRecorder-<run_number>-triple-abi`（内含 `app-debug.apk`）。
+- **发布**：推送 `v*` 标签，或手动运行 `release` 工作流并填 tag，生成 Release 并上传 APK 与 CLI 包。发版前同步根 `Cargo.toml` 的 `[workspace.package] version` 与 `android/app/build.gradle.kts` 的 `versionName` / `versionCode`。
 - **本地构建**：
 
 ```bash
-cargo ndk -t arm64-v8a   -o android/app/src/main/jniLibs build -p dps-android --release
-cargo ndk -t armeabi-v7a -o android/app/src/main/jniLibs build -p dps-android --release
+for abi in arm64-v8a armeabi-v7a x86; do
+  cargo ndk -t "$abi" -o android/app/src/main/jniLibs build -p dps-android --release
+done
 # 从同一 NDK sysroot 拷 libc++_shared.so 到各 ABI 目录（缺了会一打开就闪退）
 cd android && ./gradlew assembleDebug   # 产物: app/build/outputs/apk/debug/app-debug.apk
 ```
 
-首次构建的依赖地址重写、已知限制与排查见 [`android/README.md`](android/README.md)。
+也可用 `android/build-native.sh`（Windows 为 `build-native.ps1`）一键编译原生库。首次构建的依赖重写、已知限制与排查见 [`android/README.md`](android/README.md)。
 
 ### 桌面端
 
-支持 Windows 10/11 x64、macOS（仅 Apple Silicon / arm64）与 Linux x86_64。需要 Rust、Node.js 20.19+ / 22.12+、pnpm，以及 `prpr-avc` 的 FFmpeg 静态库；Windows 另需 MSVC 工具链与 WebView2 Runtime，Linux 需 WebKitGTK 4.1 / GTK3 / ALSA 开发包。
+支持 **Windows 10/11 x64**、**macOS（仅 Apple Silicon / arm64）**、**Linux x86_64**。需要 Rust、Node.js 20.19+ / 22.12+、pnpm，以及 `prpr-avc` 的 FFmpeg 静态库；Windows 另需 MSVC 工具链与 WebView2 Runtime，Linux 需 WebKitGTK 4.1 / GTK3 / ALSA 等开发包。
 
-- **CI**：`.github/workflows/linux.yml`、`macos.yml`、`windows.yml` 分别构建 Linux（`x86_64-unknown-linux-gnu`，deb / AppImage）、macOS（`aarch64-apple-darwin`，dmg）、Windows（`x86_64-pc-windows-msvc`，NSIS 安装包），产物在 Actions artifact `DPRecorder-linux-x64` / `DPRecorder-macos-arm64` / `DPRecorder-windows-x64`。
+- **CI**：
+  - `.github/workflows/linux.yml` → `DPRecorder-linux-x64`（deb / AppImage）
+  - `.github/workflows/macos.yml` → `DPRecorder-macos-arm64`（`macos-13` 交叉编译 `aarch64-apple-darwin`，dmg）
+  - `.github/workflows/windows.yml` → `DPRecorder-windows-x64`（NSIS）
+- **FFmpeg 静态库**：从 [prpr-avc-ffmpeg](https://github.com/TeamFlos/prpr-avc-ffmpeg/releases/latest) 下载对应 `<target>.tar.gz`，解压 `libav*.a` / `libsw*.a` 到 `DPS/prpr-avc/static-lib/<target>/`。
+- **本地构建**：
+
+```bash
+pnpm --dir DPR install
+cd DPR
+pnpm exec tauri build                                   # 本机平台
+pnpm exec tauri build --target aarch64-apple-darwin --bundles app,dmg    # macOS arm64
+pnpm exec tauri build --target x86_64-unknown-linux-gnu --bundles deb,appimage
+pnpm exec tauri build --target x86_64-pc-windows-msvc --bundles nsis
+```
+
 - **运行时 FFmpeg**：渲染成片需要 ffmpeg 可执行文件；Windows 可在设置页一键下载，macOS / Linux 请自行安装（`brew install ffmpeg` / `apt install ffmpeg`）或放到程序目录旁。
-- 完整步骤（FFmpeg 静态库、wasm 引擎、`cargo tauri build`、命令行参数）见 [`docs/AGENT.md`](docs/AGENT.md#桌面端)。
+- 完整步骤（wasm 引擎、命令行参数、平台配置拆分）见 [`docs/AGENT.md`](docs/AGENT.md#桌面端)。
 
 ## 许可与反馈
 
 - 以 [GNU GPL-3.0](LICENSE) 发布；逐项出处、版权与致谢见 [`NOTICE`](NOTICE)，第三方许可证见 [`LICENSES/`](LICENSES/)。
-- 「网上渲染」的 LocalSend 协议实现（`DPR/src-tauri/src/netrender.rs`）按 **Apache-2.0** 授权（协议来自 [localsend/localsend](https://github.com/localsend/localsend)，原文见 [`LICENSES/Apache-2.0.txt`](LICENSES/Apache-2.0.txt)），并入本仓库后整体按 GPL-3.0 分发。
-- **非官方**：与 Pigeon Games（Phigros）、TeamFlos（Phira）均无任何隶属、授权或赞助关系；相关游戏名与商标归各自权利人。请勿用它伪造游玩成绩或官方内容。
-- 本仓库（维护者 **RainSpace** / [@RainSapce](https://github.com/RainSapce)）的问题与建议请在本仓库开 [Issue](https://github.com/RainSapce/DPRecorder-android/issues)；桌面端上游问题请找 [DaogeMM/DPRecorder](https://github.com/DaogeMM/DPRecorder)。
+- 「网上渲染」的 LocalSend 协议实现（`DPR/src-tauri/src/netrender.rs`、Android `net/NetRenderClient.kt`）按 **Apache-2.0** 授权（协议来自 [localsend/localsend](https://github.com/localsend/localsend)，原文见 [`LICENSES/Apache-2.0.txt`](LICENSES/Apache-2.0.txt)），并入本仓库后整体按 GPL-3.0 分发。
+- **非官方**：与 Pigeon Games（Phigros）、TeamFlos（Phira）、Mojang AB / Microsoft 均无任何隶属、授权或赞助关系；相关游戏名与商标归各自权利人。请勿用它伪造游玩成绩或官方内容。
+- 问题与建议请在本仓库开 [Issue](https://github.com/RainSapce/DPRecorder-Next/issues)；桌面端上游问题请找 [DaogeMM/DPRecorder](https://github.com/DaogeMM/DPRecorder)。
 
 界面与配置项仍在变动，细节一律以代码与实测为准。
