@@ -51,6 +51,8 @@ DPRecorder --watch charts/ -o out/ --json           # 常驻监听新增/改动�
 - **运行时 FFmpeg**：渲染成片需要系统里有 `ffmpeg`（`brew install ffmpeg` / `apt install ffmpeg`），或放到程序目录旁；设置页的「自动下载 FFmpeg」目前仅 Windows 可用。
 - **macOS**：只发布 Apple Silicon（arm64）版本；在 `.app` 内直接执行时，配置文件读取会回退到 `Contents/Resources/config.toml`，用户配置目录为 `~/Library/Application Support/com.daogemm.dpr`。
 - **Linux**：deb / AppImage 安装后资源位于 `/usr/lib/DPRecorder/`，配置文件同样兼容程序目录旁与 `/usr/lib/DPRecorder/config.toml`。
+- **Linux 纯命令行不需要 X11 / 桌面**：`--render` / `--batch` / `--watch` / `--frames` / `--time` / `--snapshot`（以及界面派生的渲染子进程）走 EGL 无窗口上下文（`EGL_PLATFORM_SURFACELESS_MESA` + 1×1 pbuffer + GLES2），不读 `DISPLAY`、不加载 libX11，无头服务器 / 容器里可直接运行；只需系统装有 `libEGL.so.1` 与 GLES2 驱动（Ubuntu 上 `apt install libegl1 libgles2`，Mesa 的 llvmpipe 软件渲染也可用）。没有 libEGL 或驱动不支持 surfaceless 时会自动回退到原来的 X11 / Wayland 路径（那时才需要 `DISPLAY` / `WAYLAND_DISPLAY`）。
+- **`--preview` / `--play` / `--tweakoffset`** 是交互式预览，需要开窗口，仍要求桌面会话（Linux 需 X11/Wayland，macOS 需登录的图形会话）。
 - `--batch` / `--watch` 起的子进程就是当前可执行文件本身，无需额外设置 PATH。
 
 ---

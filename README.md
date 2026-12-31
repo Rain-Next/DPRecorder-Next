@@ -6,7 +6,7 @@
 > 贡献者 / AI 代理指南见 [`docs/AGENT.md`](docs/AGENT.md)，Android 细节见 [`android/README.md`](android/README.md)，代码谱系与致谢见 [`NOTICE`](NOTICE)。
 
 > [!WARNING]
-> **本项目是 vibe coding 的产物。** 代码、文档与重构大量由 AI 生成 ，人类作者负责需求、决策与验收。AI 输出**可能包含错误、过时或不安全的内容**，一切以仓库代码和本机实测为准；构建、提交、再分发前请自行审查与测试。完整声明见 [`NOTICE`](NOTICE) 第 1 节。
+> **本项目是 vibe coding 的产物。** 代码、文档与重构大量由 AI 生成 —— 使用 **DeepSeek V4.1 Flash**（DeepSeek 官方 API，模型 id `deepseek-flash`），人类作者负责需求、决策与验收。AI 输出**可能包含错误、过时或不安全的内容**，一切以仓库代码和本机实测为准；构建、提交、再分发前请自行审查与测试。完整声明见 [`NOTICE`](NOTICE) 第 1 节。
 
 ## 主要功能
 

@@ -29,7 +29,7 @@ pub(crate) async fn parse_chart(path: &Path) -> Result<ChartInfo, InvokeError> {
         })
     })
     .await
-    .map_err(|e| anyhow::anyhow!("谱面解析线程异常退出：{e}"))?;
+    .map_err(|e| InvokeError::from_anyhow(anyhow::anyhow!("谱面解析线程异常退出：{e}")))?;
     result.map_err(|e| {
         error!("[命令] 执行失败：{}", common::error_chain(&e));
         InvokeError::from_anyhow(e)
