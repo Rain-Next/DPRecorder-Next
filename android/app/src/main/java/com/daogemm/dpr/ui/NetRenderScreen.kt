@@ -40,9 +40,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.daogemm.dpr.net.NetDevice
 import com.daogemm.dpr.net.NetRenderClient
+import com.daogemm.dpr.net.ClusterWorker
 import com.daogemm.dpr.storage.DprPaths
 import com.daogemm.dpr.storage.rememberStorageGate
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -79,6 +81,9 @@ fun NetRenderScreen(onTab: (String) -> Unit) {
     var chartName by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
+    var clusterUrl by remember { mutableStateOf(prefs.getString("cluster_url", "") ?: "") }
+    var clusterRunning by remember { mutableStateOf(false) }
+    var clusterStatus by remember { mutableStateOf("") }
 
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     storage.onDenied = { message = it }
@@ -93,6 +98,13 @@ fun NetRenderScreen(onTab: (String) -> Unit) {
     LaunchedEffect(Unit) {
         refreshReceived()
         if (!storage.hasAccess()) storage.run { }
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            clusterRunning = ClusterWorker.running
+            clusterStatus = ClusterWorker.status
+            delay(500)
+        }
     }
 
     fun saveOptions() {
@@ -345,6 +357,48 @@ fun NetRenderScreen(onTab: (String) -> Unit) {
                             }
                         }
                     }
+                }
+            }
+
+            DprGroup(tr("集群渲染（作为工作节点）")) {
+                DprConfigGrid(
+                    cells = listOf(
+                        CfgCell(tr("主节点地址")) {
+                            DprTextField(
+                                value = clusterUrl,
+                                onValueChange = { clusterUrl = it; prefs.edit().putString("cluster_url", it).apply() },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        },
+                    ),
+                    preferColumns = 1,
+                )
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    DprButton(
+                        if (clusterRunning) tr("停止工作节点") else tr("作为工作节点连接"),
+                        {
+                            if (clusterRunning) {
+                                ClusterWorker.stop()
+                            } else {
+                                ClusterWorker.start(context, clusterUrl, alias)
+                            }
+                        },
+                        accent = !clusterRunning,
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        clusterStatus.ifBlank {
+                            tr("填写桌面端「集群渲染」主节点地址（如 http://192.168.1.10:1017），连接后本机接收任务并渲染回传")
+                        },
+                        color = Phi.TextCaption,
+                        fontSize = 12.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
                 }
             }
 

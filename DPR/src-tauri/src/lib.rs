@@ -17,6 +17,7 @@ mod icon;
 mod ipc;
 mod lyrics;
 mod malody_convert;
+mod cluster;
 mod netrender;
 mod merge;
 mod noise_player;
@@ -147,6 +148,7 @@ pub fn run() -> Result<()> {
             )
             .manage(TaskQueue::new())
             .manage(netrender::NetRenderState::new())
+            .manage(cluster::ClusterState::new())
             .setup(|_app| {
                 // 安装包只写 ProgID 与文件类型；装完第一次启动把曲绘图标处理器补上，
                 // 用户不用再去设置页点「关联到本程序」。
@@ -181,6 +183,14 @@ pub fn run() -> Result<()> {
                 netrender::netrender_remove_task,
                 netrender::netrender_render_task,
                 netrender::netrender_send_back_task,
+                cluster::cluster_state,
+                cluster::cluster_start_master,
+                cluster::cluster_stop_master,
+                cluster::cluster_add_task,
+                cluster::cluster_remove_task,
+                cluster::cluster_clear_tasks,
+                cluster::cluster_start_worker,
+                cluster::cluster_stop_worker,
                 get_tasks,
                 cancel_task,
                 pause_task,

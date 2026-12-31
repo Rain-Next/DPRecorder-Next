@@ -47,8 +47,10 @@ export const PARTS: Part[] = [
       { name: 'tasks', icon: 'mdi-server' },
       // 网上渲染：局域网 LocalSend 接收谱面 → 自动渲染 → 回传
       { name: 'net-render', icon: 'mdi-lan-connect' },
+      // 集群渲染：主节点把谱面任务分发给局域网多台机器并行渲染
+      { name: 'cluster', icon: 'mdi-server-network' },
     ],
-    routes: ['render', 'bind', 'batch', 'tasks', 'net-render', 'settings'],
+    routes: ['render', 'bind', 'batch', 'tasks', 'net-render', 'cluster', 'settings'],
   },
   {
     id: 'dpe',

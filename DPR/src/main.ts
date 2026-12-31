@@ -43,6 +43,7 @@ import pjskzhCN from './locales/zh-CN/pjsk.json';
 import debuggerzhCN from './locales/zh-CN/debugger.json';
 import scorezhCN from './locales/zh-CN/score.json';
 import netrenderzhCN from './locales/zh-CN/netrender.json';
+import clusterzhCN from './locales/zh-CN/cluster.json';
 
 // 界面只有简体中文：没有语言切换，也不再读 localStorage 里的 `locale`
 // （旧版本存过 en / zh-TW，留着也不生效）。`t('key')` 的写法保留，键都在
@@ -68,6 +69,7 @@ const i18n = createI18n({
       ...debuggerzhCN,
       ...scorezhCN,
       ...netrenderzhCN,
+      ...clusterzhCN,
     },
   },
   legacy: false,

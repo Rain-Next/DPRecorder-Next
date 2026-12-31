@@ -24,6 +24,8 @@ const router = createRouter({
     { path: '/tasks', name: 'tasks', component: () => import('../TasksView.vue') },
     // 网上渲染：LocalSend 协议接收谱面 → 自动渲染 → 回传
     { path: '/net-render', name: 'net-render', component: () => import('../NetRenderView.vue') },
+    // 集群渲染：主节点分发谱面任务到局域网多台机器，各自渲染后回传成片
+    { path: '/cluster', name: 'cluster', component: () => import('../ClusterView.vue') },
     { path: '/noise', name: 'noise-player', component: () => import('../VideoNoiseView.vue') },
     { path: '/malody', name: 'malody-import', component: () => import('../MalodyImportView.vue') },
     { path: '/berry', name: 'berry-import', component: () => import('../BerryImportView.vue') },
