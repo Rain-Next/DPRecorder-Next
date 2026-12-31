@@ -16,7 +16,7 @@ use std::{
     collections::HashMap,
     fs::{self, File},
     io::{BufRead, BufReader, Read, Write},
-    net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream, UdpSocket},
+    net::{Ipv4Addr, TcpListener, TcpStream, UdpSocket},
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::{
@@ -1197,7 +1197,7 @@ fn worker_loop(
                 &host,
                 port,
                 "/api/cluster/register",
-                &json!({"id": worker_id, "name": name, "platform": std::env::consts::OS}),
+                &json!({"id": &worker_id, "name": &name, "platform": std::env::consts::OS}),
             ) {
                 Ok(v) => {
                     registered = true;
@@ -1299,7 +1299,7 @@ fn worker_loop(
                 &host,
                 port,
                 "/api/cluster/heartbeat",
-                &json!({"id": worker_id, "taskId": "", "progress": 0.0}),
+                &json!({"id": &worker_id, "taskId": "", "progress": 0.0}),
             );
             last_beat = Instant::now();
         }
