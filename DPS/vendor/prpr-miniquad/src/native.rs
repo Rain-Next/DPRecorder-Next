@@ -105,6 +105,14 @@ pub mod gl;
 pub use wasm::webgl as gl;
 
 #[cfg(any(target_os = "macos", target_os = "ios"))]
-pub use apple::gl;
+pub mod gl {
+    pub use super::apple::gl::*;
+
+    /// apple/gl.rs（bindgen 生成）里 glMapBuffer 返回 *mut GLvoid，其它平台的 gl 模块则返回
+    /// *const GLubyte；统一成 *const GLubyte，调用方（如 render.rs 的 PBO 读回）无需各自强转。
+    pub unsafe fn glMapBuffer(target: super::apple::gl::GLenum, access: super::apple::gl::GLenum) -> *const super::apple::gl::GLubyte {
+        super::apple::gl::glMapBuffer(target, access) as *const super::apple::gl::GLubyte
+    }
+}
 
 pub mod query_stab;
