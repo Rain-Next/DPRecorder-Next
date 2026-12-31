@@ -29,7 +29,7 @@
 | `assets/` | 运行资源的**唯一真源**（桌面直接读；Android 由 Gradle 同步进 APK） |
 | `docs/` | `docs/rpen-rendering.md`（RPEN 噪域/渲染改动表）、本文件 |
 | `LICENSES/` | 第三方许可证原文（Apache-2.0 / MIT-ch-rzl-rust / MPL-2.0） |
-| `.github/workflows/` | `android.yml`（main 推送 / 手动 → 三 ABI 构建 + artifact）、`release.yml`（`v*` 标签 / 手动填 tag → 构建并发布 Release） |
+| `.github/workflows/` | `android.yml`（Android 三 ABI）、`linux.yml` / `macos.yml` / `windows.yml`（桌面端各平台打包）、`release.yml`（`v*` 标签 / 手动填 tag → 构建并发布 Release） |
 
 ## 3. 必须守住的约束
 
@@ -97,7 +97,7 @@ cd DPR && cargo tauri build     # 出安装包 → <仓库根>\target\release\bu
   pnpm exec tauri build --target aarch64-apple-darwin --bundles app,dmg      # macOS
   pnpm exec tauri build --target x86_64-unknown-linux-gnu --bundles deb,appimage  # Linux
   ```
-  CI 见 `.github/workflows/desktop-build.yml`。`pez-icon` 的 COM 图标处理器只在 Windows 构建，资源清单按平台拆在 `tauri.windows.conf.json` / `tauri.macos.conf.json` / `tauri.linux.conf.json`。
+  CI 见 `.github/workflows/linux.yml` / `macos.yml` / `windows.yml`。`pez-icon` 的 COM 图标处理器只在 Windows 构建，资源清单按平台拆在 `tauri.windows.conf.json` / `tauri.macos.conf.json` / `tauri.linux.conf.json`。
 - **运行时**：渲染成片需系统 `ffmpeg` 在 PATH 中或放在程序目录旁（设置页的自动下载仅 Windows 可用）。macOS 应用使用标准用户目录（`~/Library/Application Support/com.daogemm.dpr`），不往 `.app` 内写配置；资源目录兼容 `Contents/Resources` 与 Linux `/usr/lib/DPRecorder`。
 
 ### 检查清单
@@ -155,5 +155,5 @@ cd DPR && cargo tauri build     # 出安装包 → <仓库根>\target\release\bu
 | Android 移植架构与踩坑 | `android/README.md` |
 | 噪域 / 渲染改动清单 | `docs/rpen-rendering.md` |
 | 三个 vendor fork 的来源 | `DPS/vendor/README.md` |
-| CI / 发布 | `.github/workflows/android.yml`、`.github/workflows/release.yml` |
+| CI / 发布 | `.github/workflows/android.yml`、`linux.yml`、`macos.yml`、`windows.yml`、`release.yml` |
 | 版本与 SDK 配置 | 根 `Cargo.toml`、`android/app/build.gradle.kts`、`android/build.gradle.kts` |

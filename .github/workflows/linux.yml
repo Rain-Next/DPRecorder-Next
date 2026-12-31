@@ -1,0 +1,92 @@
+name: linux
+
+# 桌面端 Linux（x86_64）打包：Tauri 2 + DPS 渲染引擎 → deb / AppImage。
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/linux.yml
+      - Cargo.toml
+      - Cargo.lock
+      - DPS/**
+      - DPR/**
+      - assets/**
+      - patches/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    env:
+      CI: 'true'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: 系统依赖
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev build-essential curl wget file patchelf \
+            libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev \
+            libgtk-3-dev libasound2-dev zlib1g-dev libfuse2
+
+      - name: Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-unknown-linux-gnu
+
+      - name: Rust 缓存
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: linux-x86_64
+          workspaces: '. -> target'
+
+      - name: Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - name: FFmpeg 静态库（prpr-avc）
+        shell: bash
+        run: |
+          set -euo pipefail
+          TARGET=x86_64-unknown-linux-gnu
+          DEST="DPS/prpr-avc/static-lib/$TARGET"
+          mkdir -p "$DEST" /tmp/fflibs
+          curl -fsSL --retry 3 -o /tmp/fflibs/ff.tar.gz \
+            "https://github.com/TeamFlos/prpr-avc-ffmpeg/releases/latest/download/${TARGET}.tar.gz"
+          tar -xzf /tmp/fflibs/ff.tar.gz -C /tmp/fflibs
+          find /tmp/fflibs -type f \( -name '*.a' -o -name '*.lib' \) -exec cp {} "$DEST"/ \;
+          ls -la "$DEST"
+
+      - name: 安装前端依赖
+        working-directory: DPR
+        run: pnpm install --frozen-lockfile
+
+      - name: 打包（tauri build）
+        working-directory: DPR
+        run: pnpm exec tauri build --target x86_64-unknown-linux-gnu --bundles deb,appimage
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: DPRecorder-linux-x64
+          path: |
+            target/x86_64-unknown-linux-gnu/release/bundle/deb/*.deb
+            target/x86_64-unknown-linux-gnu/release/bundle/appimage/*.AppImage
+            target/x86_64-unknown-linux-gnu/release/DPRecorder
+          if-no-files-found: error

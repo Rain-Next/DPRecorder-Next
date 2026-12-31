@@ -1,0 +1,83 @@
+name: windows
+
+# 桌面端 Windows（x64 / MSVC）打包：Tauri 2 + DPS 渲染引擎 → NSIS 安装包。
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/windows.yml
+      - Cargo.toml
+      - Cargo.lock
+      - DPS/**
+      - DPR/**
+      - assets/**
+      - patches/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      CI: 'true'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Rust 缓存
+        uses: Swatinem/rust-cache@v2
+        with:
+          key: windows-x64
+          workspaces: '. -> target'
+
+      - name: Node 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 9
+
+      - name: FFmpeg 静态库（prpr-avc）
+        shell: bash
+        run: |
+          set -euo pipefail
+          TARGET=x86_64-pc-windows-msvc
+          DEST="DPS/prpr-avc/static-lib/$TARGET"
+          mkdir -p "$DEST" /tmp/fflibs
+          curl -fsSL --retry 3 -o /tmp/fflibs/ff.tar.gz \
+            "https://github.com/TeamFlos/prpr-avc-ffmpeg/releases/latest/download/${TARGET}.tar.gz"
+          tar -xzf /tmp/fflibs/ff.tar.gz -C /tmp/fflibs
+          find /tmp/fflibs -type f \( -name '*.a' -o -name '*.lib' \) -exec cp {} "$DEST"/ \;
+          ls -la "$DEST"
+
+      - name: 安装前端依赖
+        working-directory: DPR
+        run: pnpm install --frozen-lockfile
+
+      - name: 打包（tauri build）
+        working-directory: DPR
+        run: pnpm exec tauri build --target x86_64-pc-windows-msvc --bundles nsis
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: DPRecorder-windows-x64
+          path: |
+            target/x86_64-pc-windows-msvc/release/bundle/nsis/*.exe
+            target/x86_64-pc-windows-msvc/release/DPRecorder.exe
+          if-no-files-found: error
