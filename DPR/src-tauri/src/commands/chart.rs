@@ -4,23 +4,36 @@ use crate::*;
 
 #[tauri::command]
 pub(crate) async fn parse_chart(path: &Path) -> Result<ChartInfo, InvokeError> {
-    wrap_async(async move {
-        let mut fs: Box<dyn FileSystem + Send + Sync + 'static> = fs::fs_from_file(path)
-            .with_context(|| mtl!("read-chart-failed", "path" => path.display().to_string()))?;
-        // 严格校验：空文件、损坏文件、非谱面文件、信息字段缺失、版本不兼容一律拒绝，
-        // 并直接把具体中文原因抛给前端；通过时返回与引擎一致的元信息。
-        let validated = dps::chart_probe::validate_chart(fs.deref_mut())
-            .await
-            .map_err(|e| {
-                anyhow::anyhow!(
-                    "{}：{}",
-                    mtl!("read-chart-failed", "path" => path.display().to_string()),
-                    common::error_chain(&e)
-                )
-            })?;
-        Ok(validated.info)
+    // `validate_chart` 里的 RPE 解析会持有 `Rc<dyn TweenFunction>`、`dyn Uniform` 等非 Send 类型，
+    // 这个 future 不满足 tauri 命令要求的 `Send`。放到阻塞线程里用当前线程 runtime 跑。
+    let path = path.to_path_buf();
+    let result = tokio::task::spawn_blocking(move || -> anyhow::Result<ChartInfo> {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?;
+        runtime.block_on(async move {
+            let mut fs: Box<dyn FileSystem + Send + Sync + 'static> = fs::fs_from_file(&path)
+                .with_context(|| mtl!("read-chart-failed", "path" => path.display().to_string()))?;
+            // 严格校验：空文件、损坏文件、非谱面文件、信息字段缺失、版本不兼容一律拒绝，
+            // 并直接把具体中文原因抛给前端；通过时返回与引擎一致的元信息。
+            let validated = dps::chart_probe::validate_chart(fs.deref_mut())
+                .await
+                .map_err(|e| {
+                    anyhow::anyhow!(
+                        "{}：{}",
+                        mtl!("read-chart-failed", "path" => path.display().to_string()),
+                        common::error_chain(&e)
+                    )
+                })?;
+            Ok(validated.info)
+        })
     })
     .await
+    .map_err(|e| anyhow::anyhow!("谱面解析线程异常退出：{e}"))?;
+    result.map_err(|e| {
+        error!("[命令] 执行失败：{}", common::error_chain(&e));
+        InvokeError::from_anyhow(e)
+    })
 }
 
 /// 读谱面根上的 `config.toml`（只有 DPR 认它，引擎不读）：谱面自带的强制渲染配置。

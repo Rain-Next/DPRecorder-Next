@@ -999,16 +999,18 @@ fn handle_upload(
 
     let found = {
         let i = lock_inner(inner);
-        i.sessions.get(&sid).and_then(|s| s.files.get(&file_id)).map(|f| {
-            (
-                f.token.clone(),
-                f.path.clone(),
-                f.name.clone(),
-                f.size,
-                f.task_id.clone(),
-                s.peer_ip.clone(),
-                s.sender_info.clone(),
-            )
+        i.sessions.get(&sid).and_then(|s| {
+            s.files.get(&file_id).map(|f| {
+                (
+                    f.token.clone(),
+                    f.path.clone(),
+                    f.name.clone(),
+                    f.size,
+                    f.task_id.clone(),
+                    s.peer_ip.clone(),
+                    s.sender_info.clone(),
+                )
+            })
         })
     };
     let Some((expect_token, path, name, size, task_id, sender_ip, sender_info)) = found else {
