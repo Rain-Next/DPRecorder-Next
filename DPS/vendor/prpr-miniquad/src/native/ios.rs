@@ -282,7 +282,7 @@ pub fn define_app_delegate() -> *const Class {
         _: ObjcId,
     ) -> BOOL {
         unsafe {
-            let (f, conf) = RUN_ARGS.take().unwrap();
+            let (f, _conf) = RUN_ARGS.take().unwrap();
 
             let main_screen: ObjcId = msg_send![class!(UIScreen), mainScreen];
             let screen_rect: NSRect = msg_send![main_screen, bounds];
@@ -301,7 +301,11 @@ pub fn define_app_delegate() -> *const Class {
                     data: NativeDisplayData {
                         screen_width,
                         screen_height,
-                        high_dpi: conf.high_dpi,
+                        // iOS 始终按原生像素渲染：屏幕尺寸与触摸坐标都已经是物理像素，
+                        // 所以坐标缩放必须是 1.0（与 Android 后端一致），不能再乘一次
+                        // UIScreen.scale，否则会出现二次放大。
+                        dpi_scale: 1.0,
+                        high_dpi: true,
                         ..Default::default()
                     },
                     scale: screen_scale,
@@ -361,14 +365,16 @@ pub fn define_app_delegate() -> *const Class {
     }
 
     extern "C" fn applicationWillResignActive(this: &Object, _: Sel, _: ObjcId) {
+        // 先让引擎同步暂停音频/时间轴，再停 CADisplayLink；否则后台没有帧循环，
+        // 暂停消息要拖到回前台才消费，期间 BGM 还会继续响。
+        if let Some(func) = *PAUSE_RESUME_LISTENER.lock().unwrap() {
+            func(true);
+        }
         unsafe {
             let link = *DISPLAY_LINK_OBJ.lock().unwrap() as ObjcId;
             if !link.is_null() {
                 let _: () = msg_send![link, setPaused: YES];
             }
-        }
-        if let Some(func) = *PAUSE_RESUME_LISTENER.lock().unwrap() {
-            func(true);
         }
     }
 
@@ -380,6 +386,7 @@ pub fn define_app_delegate() -> *const Class {
                 let _: () = msg_send![link, setPaused: NO];
             }
         }
+        // 恢复显示链路之后再恢复引擎，第一帧就能在正确的时间基上继续。
         if let Some(func) = *PAUSE_RESUME_LISTENER.lock().unwrap() {
             func(false);
         }
@@ -405,29 +412,38 @@ pub fn define_app_delegate() -> *const Class {
 }
 
 pub fn load_file<F: Fn(crate::fs::Response) + 'static>(path: &str, on_loaded: F) {
-    let path = std::path::Path::new(&path);
-    let path_without_extension = path.with_extension("");
-    let path_without_extension = path_without_extension.to_str().unwrap();
-    let extension = path.extension().unwrap_or_default().to_str().unwrap();
+    // macroquad 的 `set_pc_assets_folder("assets")` 会把资源路径拼成
+    // `assets/font.ttf` 这样的相对路径；NSBundle.pathForResource 不认识带 `/`
+    // 的路径，导致中文/字体等所有资源在 iOS 上全部加载失败。这里改为相对
+    // main bundle 的 resourcePath 拼接，能覆盖任意层级的子目录。
+    let relative = path.trim_start_matches("./");
+    let path_obj = std::path::Path::new(relative);
+    let safe = !relative.is_empty()
+        && !path_obj.is_absolute()
+        && path_obj
+            .components()
+            .all(|c| matches!(c, std::path::Component::Normal(_)));
+    if !safe {
+        on_loaded(Err(fs::Error::IOSAssetNoSuchFile));
+        return;
+    }
 
     unsafe {
-        let nsstring = apple_util::str_to_nsstring(&format!(
-            "loading: {} {}",
-            path_without_extension, extension
-        ));
-        let _: () = frameworks::NSLog(nsstring);
-
         let main_bundle: ObjcId = msg_send![class!(NSBundle), mainBundle];
-        let resource = apple_util::str_to_nsstring(path_without_extension);
-        let type_ = apple_util::str_to_nsstring(extension);
-        let file_path: ObjcId = msg_send![main_bundle, pathForResource:resource ofType:type_];
+        let resource_path: ObjcId = msg_send![main_bundle, resourcePath];
+        if resource_path.is_null() {
+            on_loaded(Err(fs::Error::IOSAssetNoSuchFile));
+            return;
+        }
+        let relative = apple_util::str_to_nsstring(relative);
+        let file_path: ObjcId = msg_send![resource_path, stringByAppendingPathComponent: relative];
         if file_path.is_null() {
             on_loaded(Err(fs::Error::IOSAssetNoSuchFile));
             return;
         }
         let file_data: ObjcId = msg_send![class!(NSData), dataWithContentsOfFile: file_path];
         if file_data.is_null() {
-            on_loaded(Err(fs::Error::IOSAssetNoData));
+            on_loaded(Err(fs::Error::IOSAssetNoSuchFile));
             return;
         }
         let bytes: *mut u8 = msg_send![file_data, bytes];

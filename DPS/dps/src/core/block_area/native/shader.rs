@@ -494,6 +494,35 @@ fn load_block_material(disabled: bool, hover: bool, colored: bool) -> Result<Mat
     Ok(material)
 }
 
+/// 把噪域/判定范围着色器编译失败同时写进 tracing 日志与磁盘诊断文件。
+/// 桌面端沿用程序目录旁的 `block_shader_error.txt`；移动端程序目录只读，
+/// 回退到已登记的 Documents / external-files 数据根目录。
+fn report_block_shader_failure(message: String) {
+    tracing::error!("{message}");
+    let mut written = false;
+    if let Ok(exe) = std::env::current_exe() {
+        let path = exe.with_file_name("block_shader_error.txt");
+        if std::fs::write(&path, &message).is_ok() {
+            written = true;
+        }
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        if !written {
+            if let Some(root) = crate::core::appendant::data_root() {
+                if std::fs::write(root.join("block_shader_error.txt"), &message).is_ok() {
+                    written = true;
+                }
+            }
+        }
+    }
+    if !written {
+        tracing::warn!(
+            "block_shader_error.txt could not be written (read-only app bundle); see log above"
+        );
+    }
+}
+
 static MATERIAL: Lazy<Option<[Material; 6]>> = Lazy::new(|| {
     // 六张一起编：`MATERIAL` 本来就是在第一次真正要画噪域时才 Lazy 一次的事（离线录制
     // 卡一帧无所谓），而按需再编彩色那三张会把「哪一帧第一次出现彩色噪域」变成一次额外的
@@ -515,10 +544,7 @@ static MATERIAL: Lazy<Option<[Material; 6]>> = Lazy::new(|| {
     })();
     loaded
         .map_err(|e: miniquad::ShaderError| {
-            tracing::warn!("block-area shader failed: {e}");
-            if let Ok(exe) = std::env::current_exe() {
-                let _ = std::fs::write(exe.with_file_name("block_shader_error.txt"), format!("{e}"));
-            }
+            report_block_shader_failure(format!("block-area shader failed: {e}"));
         })
         .ok()
 });
@@ -548,7 +574,9 @@ static JUDGE_MATERIAL: Lazy<Option<Material>> = Lazy::new(|| {
             textures: vec!["u_paint".to_owned()],
         },
     )
-    .map_err(|e: miniquad::ShaderError| tracing::warn!("judge-range shader failed: {e}"))
+    .map_err(|e: miniquad::ShaderError| {
+        report_block_shader_failure(format!("judge-range shader failed: {e}"));
+    })
     .ok()
 });
 

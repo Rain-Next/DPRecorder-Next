@@ -65,7 +65,7 @@ LocalSend（Tien Nam Do，Apache-2.0，局域网文件传输）
     - *LocalSend 协议*：桌面端作服务端（UDP 组播 `224.0.0.167:53317` 发现），接收 `.pez` / `.zip` / `.json` / `.pec`，可自动渲染并回传成片；Android 端也可作发送端，选谱面 → 发到电脑 → 收成片（存到 `files/video`）。
   - **集群渲染**：桌面端（Windows / macOS / Linux）可作主节点（HTTP 默认端口 `1017`），添加谱面任务后自动分发给局域网内工作节点；节点失联 30 秒任务重排（最多 3 次），成片回传后汇总到输出目录。桌面端与 Android 端都可作工作节点（Android 在「网上渲染」页底部「集群渲染（作为工作节点）」区块连接）。
 - **Android 端**：界面为 Tauri 2 + Vue 3 + Vuetify（WebView），复用桌面页面并做触控适配；后端沿用 `android/` 的 Kotlin 与同一套 `DPS` 引擎（JNI，`libdps_engine.so`），三 ABI（`arm64-v8a` / `armeabi-v7a` / `x86`），输出目录统一在 `/sdcard/Android/data/app.DPRecorder.Next/files/{token,video,chart}`，支持导出与 `command/` 命令行渲染（无需 root / Magisk）。设置页「开发者选项」含详细日志 / 调试项 / 游玩按钮 / 性能覆盖层 / 详细性能 / 慢帧告警 / 命令耗时日志 / 禁用动画 / 布局边界 / 栅格 / 清空界面记忆，并可复制设备信息；「关于」页致谢 Android 移植作者 XylosK14 与原作者 DaogeMM。
-- **iOS / iPadOS**：`ios.yml` 走 Tauri 2 iOS 生成未签名 IPA（渲染与设置界面）；另有独立 `DPRecorder.xcodeproj` 构建 `dps-main` 的 DPS 游玩 / 预览（渲染后端已迁移到 wgpu + Metal：`CAMetalLayer` 承载画面，`CADisplayLink` 驱动主线程帧循环）；iOS 生命周期按 Phira-Pro 修复（`UIPasteboard` 剪贴板、进入后台暂停、回前台恢复并重新请求 120Hz，配合 Info.plist 的 `CADisableMinimumFrameDurationOnPhone`）。
+- **iOS / iPadOS**：`ios.yml` 用 `xcodebuild` 构建独立 `DPRecorder.xcodeproj` 的 DPS 原生工程并导出未签名 IPA（`dps-main` + wgpu/Metal：`CAMetalLayer` 承载画面，`CADisplayLink` 驱动主线程帧循环；`load_file` 从 app bundle 的 resourcePath 读取 `assets/...` 子目录；进入后台先同步暂停引擎再停显示链路，回前台先恢复显示链路再恢复引擎）。旧 Tauri 2 WebView 壳不再由 CI 构建：它复用桌面 `desktop.rs`，依赖 `current_exe()` 子进程做预览/导出，在 iOS 沙盒中不可用。
 - **平台化版本号**：Android 显示 `1.4.7-android`（`versionName`），Windows 显示 `1.4.7-windows`，macOS 显示 `1.4.7-macos`，Linux 按实际包形态显示 `1.4.7-linux-deb` / `-rpm` / `-appimage` / `-pacman` / `-tar.gz`。
 
 ## 下载安装
@@ -75,7 +75,7 @@ LocalSend（Tien Nam Do，Apache-2.0，局域网文件传输）
   - Windows x64：`DPRecorder-Next-windows-x64`（NSIS 安装包 `*setup.exe`）
   - Linux x64：`DPRecorder-Next-linux-x64`（deb / rpm / AppImage / tar.gz / Arch pacman `.pkg.tar.zst`）
   - macOS（仅 Apple Silicon）：`DPRecorder-Next-macos-arm64`（dmg）
-- **iOS / iPadOS**：`ios.yml`（可手动或由 `release.yml` 调用）产出 `DPRecorder-Next-<版本>-ios-arm64-unsigned.ipa`（未签名，自行用 AltStore / Sideloadly 等重签安装）。
+- **iOS / iPadOS**：`ios.yml`（可手动或由 `release.yml` 调用）构建 `DPRecorder.xcodeproj` 的 Metal 工程，产出 `DPRecorder-Next-<版本>-ios-arm64-unsigned.ipa`（未签名，自行用 AltStore / Sideloadly 等重签安装）。
 
 ## 构建方式
 
@@ -107,7 +107,7 @@ cargo tauri build --target aarch64-apple-darwin --bundles app,dmg               
 - `target/` 默认在仓库根、已被 `.gitignore` 排除；DPR 的运行时工作目录跟着 exe 走（`assets/`、`config.toml`、`appendant/`、`output/`、`logs/` 等都在 exe 旁边）。
 - 完整细节（wasm 引擎、命令行参数、检查清单）见 [`docs/AGENT.md`](docs/AGENT.md#桌面端)。
 
-**CI / 发布**：`.github/workflows/debug.yml`（推送 `main` / 手动）调用 `android.yml`、`linux.yml`、`macos.yml`、`windows.yml`、`ios.yml`（reusable workflow）构建 debug 版本；`release.yml`（`v*` 标签 / 手动填 tag）构建五平台 release 并发布 GitHub Release（APK + CLI zip、Windows NSIS、Linux deb / rpm / AppImage / tar.gz / Arch pacman、macOS dmg、iOS 未签名 IPA）。各平台工作流也可单独手动运行。
+**CI / 发布**：`.github/workflows/debug.yml`（推送 `main` / 手动）调用 `android.yml`、`linux.yml`、`macos.yml`、`windows.yml` 构建 debug 版本；`ios.yml` 可手动运行或由 `release.yml` 调用，构建的是独立的 `DPRecorder.xcodeproj` Metal 工程；`release.yml`（`v*` 标签 / 手动填 tag）构建五平台 release 并发布 GitHub Release（APK + CLI zip、Windows NSIS、Linux deb / rpm / AppImage / tar.gz / Arch pacman、macOS dmg、iOS 未签名 IPA）。各平台工作流也可单独手动运行。
 
 ### Android
 
@@ -132,8 +132,8 @@ pnpm exec tauri android build --debug --apk --target aarch64 armv7 i686
 
 ### iOS / iPadOS
 
-- **Tauri iOS 壳**（`ios.yml`，macOS runner）：`pnpm tauri ios init --ci` → `pnpm exec tauri ios build --target aarch64 --no-sign --ci`（需 Xcode + xcodegen / cocoapods），IPA 输出在 `DPR/src-tauri/gen/apple/build`。
-- **独立 Xcode 工程**（DPS 游玩 / 预览）：scheme `DPRecorder`，Bundle ID `app.DPRecorder.Next`，`TARGETED_DEVICE_FAMILY = 1,2`（iPhone + iPad），`DPRecorder.app/Info.plist`（横屏 / 后台音频 / 文件共享 / `CADisableMinimumFrameDurationOnPhone`），`xcode/` 放 xcconfig 与 LaunchScreen；构建阶段调用 `cargo build -p dps-main --bin DPRecorder-Next --target aarch64-apple-ios`，并把根 `assets/` 以 folder reference 打进 `.app`。
+- **独立 Xcode 工程**（DPS 游玩 / 预览，`ios.yml` 与发布用）：scheme `DPRecorder`，Bundle ID `app.DPRecorder.Next`，`TARGETED_DEVICE_FAMILY = 1,2`（iPhone + iPad），`DPRecorder.app/Info.plist`（横屏 / 后台音频 / 文件共享 / `CADisableMinimumFrameDurationOnPhone`），`xcode/` 放 xcconfig 与 LaunchScreen；构建阶段调用 `cargo build -p dps-main --bin DPRecorder-Next --target aarch64-apple-ios`，并把根 `assets/` 以 folder reference 打进 `.app`。
+- **旧 Tauri iOS 壳**：`DPR/src-tauri` 仍保留桌面/Android 代码，但 iOS 端不再由 CI 构建；`dpr` 在 `target_os = "ios"` 下会直接 `compile_error!` 防止误出不可用 IPA。Tauri iOS 复用 `desktop.rs`，预览/渲染/导出依赖 `std::env::current_exe()` 启动子进程，在 iOS app 沙盒内不可用；如需 iOS 端请走上面的 Metal 工程。
 
 ```bash
 # 1) FFmpeg 静态库（iOS arm64）
@@ -142,11 +142,13 @@ curl -fsSL -o /tmp/fflibs/ff.tar.gz "https://github.com/TeamFlos/prpr-avc-ffmpeg
 tar -xzf /tmp/fflibs/ff.tar.gz -C /tmp/fflibs
 find /tmp/fflibs -type f \( -name '*.a' -o -name '*.lib' \) -exec cp {} "$DEST"/ \;
 rustup target add aarch64-apple-ios
-# 2) Tauri iOS 未签名构建（与 ios.yml 相同）
-cd DPR && pnpm install --frozen-lockfile && node scripts/build-before-tauri.mjs
-pnpm exec tauri ios init --ci && pnpm exec tauri ios build --target aarch64 --no-sign --ci
-# 3) 独立工程真机：复制 xcode/LocalSigning.xcconfig.example → xcode/LocalSigning.xcconfig 填 Team，
-#    用 Xcode 打开 DPRecorder.xcodeproj 直接 Run（或自行重签 CI 的未签名 IPA）
+# 2) xcodebuild 构建未签名 Metal IPA（与 ios.yml 相同；也可直接打开 Xcode Run）
+xcodebuild -project DPRecorder.xcodeproj -scheme DPRecorder -configuration Release \
+  -sdk iphoneos -destination 'generic/platform=iOS' \
+  -derivedDataPath target/ios-xcodebuild \
+  CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+# 从 target/ios-xcodebuild/Build/Products/Release-iphoneos/DPRecorder-Next.app 打包 Payload/*.app 即可
+# 3) 真机安装需复制 xcode/LocalSigning.xcconfig.example → xcode/LocalSigning.xcconfig 填 Team 后重签
 ```
 
 ## 许可与出处
