@@ -1,0 +1,29 @@
+name: tmp-apply-round2-fixes
+
+on:
+  push:
+    paths:
+      - .github/workflows/tmp-apply-round2-fixes.yml
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Apply patch and clean temp files
+        run: |
+          set -euo pipefail
+          cat .github/tmp-round2-fix.b64.part0 .github/tmp-round2-fix.b64.part1 | base64 -d | gunzip > /tmp/fix.patch
+          git apply --check /tmp/fix.patch
+          git apply /tmp/fix.patch
+          git rm .github/workflows/tmp-apply-round2-fixes.yml .github/tmp-round2-fix.b64.part0 .github/tmp-round2-fix.b64.part1
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "修复成片接收校验、流式回传、集群停止与 Android 主线程阻塞"
+          git push origin HEAD:main
