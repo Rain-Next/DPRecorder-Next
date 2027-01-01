@@ -497,7 +497,7 @@ onUnmounted(() => {
             <div class="m-field"><div class="m-field__label">项目</div><div class="m-field__control"><span class="m-muted">DPRecorder-Next Android 移植 (v{{ store.version }})</span></div></div>
             <div class="m-field">
               <div class="m-field__label">本仓库</div>
-              <div class="m-field__control"><v-btn size="x-small" variant="text" color="primary" @click="openUrl('https://github.com/RainSapce/DPRecorder-Next')">查看仓库 ›</v-btn></div>
+              <div class="m-field__control"><v-btn size="x-small" variant="text" color="primary" @click="openUrl('https://github.com/Rain-Next/DPRecorder-Next')">查看仓库 ›</v-btn></div>
             </div>
             <div class="m-field m-field--wide m-field--stack">
               <div class="m-field__label">作者</div>
@@ -526,7 +526,7 @@ onUnmounted(() => {
             </div>
             <div class="m-field">
               <div class="m-field__label">维护者</div>
-              <div class="m-field__control"><v-btn size="x-small" variant="text" color="primary" @click="openUrl('https://github.com/RainSapce')">RainSpace ›</v-btn></div>
+              <div class="m-field__control"><v-btn size="x-small" variant="text" color="primary" @click="openUrl('https://github.com/Rain-Next')">Rain-Next ›</v-btn></div>
             </div>
             <div class="m-field">
               <div class="m-field__label">上游项目</div>
@@ -538,7 +538,7 @@ onUnmounted(() => {
             </div>
             <div class="m-field">
               <div class="m-field__label">许可证</div>
-              <div class="m-field__control"><v-btn size="x-small" variant="text" color="primary" @click="openUrl('https://github.com/RainSapce/DPRecorder-Next/blob/main/LICENSE')">GPL-3.0 ›</v-btn></div>
+              <div class="m-field__control"><v-btn size="x-small" variant="text" color="primary" @click="openUrl('https://github.com/Rain-Next/DPRecorder-Next/blob/main/LICENSE')">GPL-3.0 ›</v-btn></div>
             </div>
             <div class="m-field m-field--wide m-field--stack">
               <div class="m-field__label">致谢</div>

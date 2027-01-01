@@ -660,7 +660,7 @@ const stripWidth = useStorage<number>('TaskStrip.width', STRIP_WIDTH_DEFAULT);
 // 与安装包都要求 semver），只是界面上不再露出。
 
 // 本仓库地址；LICENSE / LICENSES / NOTICE 三个文件链接都跟着它走，默认分支 main。
-const REPO_URL = 'https://github.com/RainSapce/DPRecorder-Next';
+const REPO_URL = 'https://github.com/Rain-Next/DPRecorder-Next';
 const XYLOS_REPO_URL = 'https://github.com/XylosK14/DPRecorder-Android';
 const LICENSE_URL = `${REPO_URL}/blob/main/LICENSE`;
 const LICENSES_URL = `${REPO_URL}/tree/main/LICENSES`;
@@ -896,7 +896,7 @@ const forkedDeps = [
               <CfgField :label="t('about-author-label')" full>
                 <div class="about-authors">
                   <div class="about-author-row">
-                    <span class="about-author-name">RainSapce</span>
+                    <span class="about-author-name">Rain-Next</span>
                     <span class="about-author-role">{{ t('about-role-maintainer') }}</span>
                     <button type="button" class="about-link" @click="openExternal(REPO_URL)">
                       <v-icon size="14" class="about-link-icon">mdi-github</v-icon>{{ t('open-repo') }}

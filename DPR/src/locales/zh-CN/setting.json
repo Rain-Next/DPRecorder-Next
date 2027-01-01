@@ -56,7 +56,7 @@
   "about-intro": "把 Phigros 谱面离线渲染成视频的跨平台程序（Windows 桌面 / Android）：Tauri 2 外壳 + Vue 3 前端 + 内嵌的 Rust 节奏游戏引擎 DPS（解析谱面、跑判定、把每一帧画出来）；Android 端采用与桌面同源的移动适配界面，底层由 Kotlin 桥接引擎承担导出与预览",
   "about-version-label": "版本",
   "about-author-label": "作者",
-  "about-author": "RainSapce（维护）· XylosK14（Android 移植）· DaogeMM（桌面版原作者）",
+  "about-author": "Rain-Next（维护）· XylosK14（Android 移植）· DaogeMM（桌面版原作者）",
   "about-thanks-label": "致谢",
   "about-thanks": "HLMC、Mivik（Phi-Recorder 的作者）；TeamFlos 及其贡献者（Phira、phira-render）；Phira-Pro 的维护者；Maturing-Etern（Mil-Recorder，Milthm UI 的参考实现）；PhiZone/player 的作者与贡献者（内置着色器）；XylosK14（DPRecorder-Android，Android 端移动界面与触控适配的参考实现）；以及所有被本仓库直接或间接引用的开源项目作者",
   "about-projects-label": "引用项目",
