@@ -4,6 +4,8 @@ import app.DPRecorder.Next.i18n.tr
 
 import android.content.Context
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import app.DPRecorder.Next.RenderService
@@ -112,6 +114,9 @@ class ExportQueue(private val host: ExportHost, private val context: Context) {
     var pendingId: String? = null
         private set
 
+    /** 装载看门狗记号：与 pendingId 一起比对，避免旧回调误杀新任务。 */
+    private var loadingToken: String? = null
+
     /** 正在渲染编码的任务。 */
     var activeId: String? = null
         private set
@@ -158,6 +163,7 @@ class ExportQueue(private val host: ExportHost, private val context: Context) {
             } else if (pendingId != null) {
                 cancelById(pendingId!!)
                 pendingId = null
+                loadingToken = null
                 NativeEngine.unload()
             }
             tasks.removeAll { it.status == ExportStatus.QUEUED || it.status == ExportStatus.LOADING }
@@ -230,6 +236,7 @@ class ExportQueue(private val host: ExportHost, private val context: Context) {
             pendingId != null -> {
                 val id = pendingId!!
                 pendingId = null
+                loadingToken = null
                 cancelById(id)
                 NativeEngine.unload()
                 save()
@@ -308,9 +315,11 @@ class ExportQueue(private val host: ExportHost, private val context: Context) {
         val i = tasks.indexOfFirst { it.id == id }
         if (i < 0) {
             pendingId = null
+            loadingToken = null
             return
         }
         pendingId = null
+        loadingToken = null
         val task = tasks[i]
         // 先写临时文件，不直接写相册：画面编完之后还要把声音混进去，
         // 最终成品才落到 /sdcard/Android/data/app.DPRecorder.Next/files/video（失败/取消也不会留半截垃圾）。
@@ -436,6 +445,7 @@ class ExportQueue(private val host: ExportHost, private val context: Context) {
             // 装载阶段失败（未进入 RUNNING）
             pendingId?.let { fail(it, reason.ifBlank { tr("导出失败") }) }
             pendingId = null
+            loadingToken = null
             return
         }
         val i = tasks.indexOfFirst { it.id == id }
@@ -718,6 +728,7 @@ class ExportQueue(private val host: ExportHost, private val context: Context) {
     fun onLoadFailed(message: String) {
         pendingId?.let { fail(it, message) }
         pendingId = null
+        loadingToken = null
         save()
         startNext()
     }
@@ -732,6 +743,18 @@ class ExportQueue(private val host: ExportHost, private val context: Context) {
         if (i < 0) return
         val task = tasks[i]
         pendingId = task.id
+        loadingToken = task.id
+        // 引擎若因桥接/生命周期问题迟迟不发 started，任务会永远停在 LOADING 并堵住队列。
+        // 到时主动失败并 NativeEngine.unload()，让下一条任务能继续，也把故障暴露在 UI 上。
+        Handler(Looper.getMainLooper()).postDelayed({
+            if (pendingId == task.id && loadingToken == task.id) {
+                loadingToken = null
+                pendingId = null
+                fail(task.id, tr("引擎加载超时（>{0} 秒），请查看 E/DPS 日志后重试", LOADING_TIMEOUT_SEC))
+                NativeEngine.unload()
+                startNext()
+            }
+        }, LOADING_TIMEOUT_SEC * 1000L)
         tasks[i] = task.copy(status = ExportStatus.LOADING, frame = 0, total = 0, error = "")
         val baseJson = app.DPRecorder.Next.settings.RenderConfigData.engineJsonFor(task.chart.path, forExport = true)
         // CLI `--config` / `--preset` 只覆盖这一条任务的引擎配置，不污染用户界面配置；
@@ -760,6 +783,7 @@ class ExportQueue(private val host: ExportHost, private val context: Context) {
         }
         if (reject != null) {
             pendingId = null
+            loadingToken = null
             fail(task.id, reject)
             startNext()
             return
@@ -967,5 +991,8 @@ class ExportQueue(private val host: ExportHost, private val context: Context) {
 
         /** 通知进度更新间隔（帧）。逐帧刷会把通知栏刷爆。 */
         private const val NOTIFY_STEP = 15
+
+        /** 引擎装载超时（秒）：超过后把任务标失败并卸载，防止队列永久停在「加载中…」。 */
+        private const val LOADING_TIMEOUT_SEC = 120L
     }
 }

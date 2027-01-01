@@ -101,7 +101,12 @@ object EngineHost : ExportHost {
             initialized = true
             Log.i(TAG, "引擎宿主就绪：${context.javaClass.simpleName}")
         }
-        host = context
+        // 桥接层（DprBridge.handle）传入的是 applicationContext；不能用它覆盖已登记的
+        // Activity，否则 Activity.onDestroy 的 detach(host !== context) 会直接 return，
+        // 引擎与 ndk_context 绑在已销毁的 Activity 上，重开 App 后事件/装载都可能卡住。
+        if (host == null || context is android.app.Activity) {
+            host = context
+        }
         appContext = app
         if (_queue == null) _queue = ExportQueue(this, app)
         if (!collectorStarted) {
