@@ -59,7 +59,11 @@
 
 **DaogeMM**（[DaogeMM/DPRecorder](https://github.com/DaogeMM/DPRecorder)，本仓库的 fork 来源与桌面端基础）；
 
-Phi-Recorder 的作者 **HLMC**、**Mivik**；Phira 与 phira-render 的 **TeamFlos** 及其贡献者；Phira-Pro 的维护者（噪域移植与 iOS 工程 / 生命周期参考）；
+Phi-Recorder 的作者 **HLMC**、**Mivik**；
+
+Phira 与 phira-render 的 **TeamFlos** 及其贡献者；
+
+Phira-Pro 的维护者（噪域移植与 iOS 工程 / 生命周期参考）；
 
 RE:CH-RZL-RUST 的作者 **CHCAT1320**（Rizline 谱面渲染器，`DPS/dps/src/rizline/` 由它移植而来）；
 
