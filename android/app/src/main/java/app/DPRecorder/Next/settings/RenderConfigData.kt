@@ -554,6 +554,10 @@ object RenderConfigData {
         if (isDefaultResPackPath(values["resPackPath"]?.toString().orEmpty())) {
             values["resPackPath"] = "[默认]"
         }
+        // 同上：老配置里 `null` 会以字符串 "null" 落盘，可选颜色统一清成空（界面显示为空、下发为 null）。
+        optionalColorKeys.forEach { key ->
+            if (values[key]?.toString()?.trim().equals("null", ignoreCase = true)) values[key] = ""
+        }
         // v3 迁移：早期调试时把「渲染结束时间」写成了 6 秒并持久化了，导致导出只有 6 秒。
         //
         // v2 那次只把内存里的值清了、却顺手把 schema 标成了 2，JSON 里的 6 还留在盘上；
@@ -690,10 +694,12 @@ object RenderConfigData {
                 key in stringColorKeys -> value?.toString()?.trim().orEmpty()
                 // 键型：UI 显示 TAP/DRAG/HOLD/FLICK，引擎认小写 tap/drag/hold/flick。
                 key in noteTypeKeys -> value?.toString()?.trim()?.lowercase().orEmpty()
-                // Option<[f32;3]> 的可空颜色：为空必须传 null，不能回退成白色。
+                // Option<[f32;3]> 的可空颜色：为空 / "null" / 非法值都必须传 null，不能回退成白色。
+                // 旧版把桌面配置里的 `null` 原样存成字符串 "null"，hexToRgb 解析失败回退 [1,1,1]
+                // 会让 solidBg 变成纯白背景（预览与导出背景发白）。
                 key in optionalColorKeys -> {
                     val s = value?.toString()?.trim().orEmpty()
-                    if (s.isEmpty()) JSONObject.NULL else hexToRgb(s)
+                    if (isHexColor(s)) hexToRgb(s) else JSONObject.NULL
                 }
                 // 其余颜色都是必填 [f32;3]，空串回退白色，绝不能传 null（否则整份解析失败）。
                 key in colorKeys -> hexToRgb(value as? String)
@@ -912,6 +918,10 @@ object RenderConfigData {
         "info.difficulty", "enableHitSound",
         // customDifficulty 是引擎 Config 的真字段，必须下发（之前误列成 UI-only 导致开关无效）。
     )
+
+    /** `#RRGGBB` 形式才算合法颜色；其余（空串、"null"、乱码）返回 false。 */
+    private fun isHexColor(s: String): Boolean =
+        s.startsWith("#") && s.length >= 7 && runCatching { s.substring(1, 7).toInt(16) }.isSuccess
 
     private fun hexToRgb(s: String?): JSONArray {
         val arr = JSONArray()
