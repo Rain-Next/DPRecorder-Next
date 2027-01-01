@@ -46,6 +46,7 @@
     },
     "resources": {
       "../../assets": "assets",
+      "../dist-share": "share",
       "config.toml": "config.toml"
     },
     "shortDescription": "",

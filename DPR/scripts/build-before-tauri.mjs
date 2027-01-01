@@ -49,3 +49,5 @@ if (windows) {
 }
 
 run('pnpm', ['build'], dpr);
+// 浏览器链接分享页（独立 Vite 产物，供网上渲染服务端静态托管）
+run('pnpm', ['build:share'], dpr);

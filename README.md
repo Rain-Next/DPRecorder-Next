@@ -3,10 +3,10 @@
 **Phigros / RPE 谱面渲染器**[DaogeMM/DPRecorder](https://github.com/DaogeMM/DPRecorder) 的移植与扩展分支
 
 > 由 **RainSpace**（[@RainSapce](https://github.com/RainSapce)）维护。桌面端跟随上游同步，并新增 Android 端、网上渲染与多平台打包。
-> 贡献者 / AI 代理指南见 [`docs/AGENT.md`](docs/AGENT.md)，Android 细节见 [`android/README.md`](android/README.md)，代码谱系与致谢见 [`NOTICE`](NOTICE)。
+> 贡献者 / AI 代理指南见 [`docs/AGENT.md`](docs/AGENT.md)，Android 细节见 [`android/README.md`](android/README.md)，代码谱系与致谢见 [`NOTICE`](NOTICE.md)。
 
 > [!WARNING]
-> **本项目是 vibe coding 的产物。** 代码、文档与重构大量由 AI 生成 ，人类作者负责需求、决策与验收。AI 输出**可能包含错误、过时或不安全的内容**，一切以仓库代码和本机实测为准；构建、提交、再分发前请自行审查与测试。完整声明见 [`NOTICE`](NOTICE) 第 1 节。
+> **本项目是 vibe coding 的产物。** 代码、文档与重构大量由 AI 生成 ，人类作者负责需求、决策与验收。AI 输出**可能包含错误、过时或不安全的内容**，一切以仓库代码和本机实测为准；构建、提交、再分发前请自行审查与测试。完整声明见 [`NOTICE`](NOTICE.md) 第 1 节。
 
 
 ## 主要功能
@@ -17,9 +17,9 @@
   - 设置页内置「开发者选项」分组（总开关 + 详细日志 / 调试项 / 游玩按钮 / 性能覆盖层 / 详细性能 / 慢帧告警 / 命令耗时日志 / 禁用动画 / 布局边界 / 栅格 / 清空界面记忆），也可在任意页面 1.2 秒内连续点击屏幕左上角 5 次打开完整覆盖层面板（含复制设备信息）。
   - 安卓返回键 / 手势返回走 WebView 历史栈（工具面板、编辑器、工具页可逐级返回）；「关于」页展示 Android 移植作者 XylosK14 与原作者 DaogeMM 及致谢。
 - **Extender（顶栏第三部分）**：集中放置「网上渲染」「集群渲染」，侧栏固定显示这两个入口；服务启停仍在各自功能页内。
-- **网上渲染（LocalSend 协议）**：
-  - 桌面端作为服务端（默认端口 `1016`，UDP 组播 `224.0.0.167:53317` 发现），接收局域网设备发来的 `.pez` / `.zip` / `.json` / `.pec`，可自动渲染并回传成片；
-  - Android 端提供「网上渲染」页，作为发送端选择谱面 → 发送到电脑 → 接收回传的成片（保存到 `/sdcard/Android/data/app.DPRecorder.Next/files/video`）；「扩展功能」页可开关特色功能入口。
+- **网上渲染（链接分享 + LocalSend 并存）**：
+  - **链接分享**：桌面端与 Android 端都可作为服务端（默认端口 `1016`），生成带随机令牌的局域网链接 `http://<主机IP>:1016/s/<token>`；同一 WiFi 下任意浏览器打开链接（Vue 3 + Vuetify 分享页）上传谱面 → 自动渲染 → 直接下载成片，无需安装客户端；刷新链接使旧链接立即失效。
+  - **LocalSend 协议**：桌面端作为服务端（UDP 组播 `224.0.0.167:53317` 发现），接收局域网设备发来的 `.pez` / `.zip` / `.json` / `.pec`，可自动渲染并回传成片；Android 端也可作为发送端选择谱面 → 发送到电脑 → 接收回传的成片（保存到 `/sdcard/Android/data/app.DPRecorder.Next/files/video`）。
 - **集群渲染**：
   - 桌面端（Windows / macOS / Linux）「集群渲染」页可作主节点（HTTP 默认端口 `1017`）：添加谱面任务后自动分发给局域网内多个工作节点，节点失联 30 秒任务重新排队（最多 3 次），成片回传后汇总到输出目录；
   - 桌面端与 Android 端都可作为工作节点：连接主节点 → 拉取任务 → 下载谱面 → 本机引擎渲染 → 上传成片（Android 在「网上渲染」页底部的「集群渲染（作为工作节点）」区块连接）。
@@ -97,7 +97,7 @@ pnpm exec tauri build --target x86_64-pc-windows-msvc --bundles nsis
 
 ## 许可与反馈
 
-- 以 [GNU GPL-3.0](LICENSE) 发布；逐项出处、版权与致谢见 [`NOTICE`](NOTICE)，第三方许可证见 [`LICENSES/`](LICENSES/)。
+- 以 [GNU GPL-3.0](LICENSE) 发布；逐项出处、版权与致谢见 [`NOTICE`](NOTICE.md)，第三方许可证见 [`LICENSES/`](LICENSES/)。
 - Android 端的移动界面与触控适配参考了 **[XylosK14/DPRecorder-Android](https://github.com/XylosK14/DPRecorder-Android)** 的移植实现，感谢其工作。
 - 「网上渲染」的 LocalSend 协议实现（`DPR/src-tauri/src/netrender.rs`、Android `net/NetRenderClient.kt`）按 **Apache-2.0** 授权（协议来自 [localsend/localsend](https://github.com/localsend/localsend)，原文见 [`LICENSES/Apache-2.0.txt`](LICENSES/Apache-2.0.txt)），并入本仓库后整体按 GPL-3.0 分发。
 - **非官方**：与 Pigeon Games（Phigros）、TeamFlos（Phira）、Mojang AB / Microsoft 均无任何隶属、授权或赞助关系；相关游戏名与商标归各自权利人。请勿用它伪造游玩成绩或官方内容。

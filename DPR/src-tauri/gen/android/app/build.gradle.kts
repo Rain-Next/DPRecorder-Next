@@ -146,8 +146,19 @@ val syncEngineAssets by tasks.registering(Sync::class) {
     duplicatesStrategy = DuplicatesStrategy.INCLUDE
 }
 
+/**
+ * 浏览器链接分享页（DPR/dist-share）平铺到 APK 的 assets/share/，
+ * 供 ShareServer 静态托管；未构建 dist-share 时跳过，不影响主流程。
+ */
+val syncShareAssets by tasks.registering(Sync::class) {
+    val shareDist = rootProject.projectDir.resolve("../../../dist-share").canonicalFile
+    onlyIf { shareDist.isDirectory }
+    from(shareDist)
+    into(layout.projectDirectory.dir("src/main/assets/share"))
+}
+
 tasks.named("preBuild") {
-    dependsOn(syncEngineAssets)
+    dependsOn(syncEngineAssets, syncShareAssets)
 }
 
 apply(from = file("tauri.build.gradle.kts"))

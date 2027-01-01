@@ -19,6 +19,10 @@ const alias = ref('');
 const clusterRunning = ref(false);
 const clusterStatus = ref('');
 const clusterBusy = ref(false);
+const shareRunning = ref(false);
+const shareUrls = ref<string[]>([]);
+const sharePort = ref(0);
+const shareBusy = ref(false);
 let timer: number | undefined;
 
 const canSend = computed(() => !!chartPath.value && !!host.value.trim() && callbackPort.value > 0 && !busy.value);
@@ -36,6 +40,9 @@ function applyState(s: NetState, fillInputs = false) {
   alias.value = s.alias;
   clusterRunning.value = s.clusterRunning;
   clusterStatus.value = s.clusterStatus;
+  shareRunning.value = !!s.shareRunning;
+  shareUrls.value = s.shareUrls ?? [];
+  sharePort.value = s.sharePort ?? 0;
   if (s.message) message.value = s.message;
 }
 
@@ -67,6 +74,35 @@ async function startServer() {
     applyState(await call<NetState>('net.startServer'));
   } catch (e) {
     message.value = `本地回调服务启动失败：${errText(e)}`;
+  }
+}
+
+async function toggleShare() {
+  shareBusy.value = true;
+  try {
+    applyState(await call<NetState>(shareRunning.value ? 'net.shareStop' : 'net.shareStart', { port: 1016 }));
+  } catch (e) {
+    message.value = `链接分享服务失败：${errText(e)}`;
+  } finally {
+    shareBusy.value = false;
+  }
+}
+
+async function regenShare() {
+  try {
+    applyState(await call<NetState>('net.shareRegen'));
+    toast('已生成新链接，旧链接已失效', 'success');
+  } catch (e) {
+    toast(errText(e), 'error');
+  }
+}
+
+async function copyShare(url: string) {
+  try {
+    await navigator.clipboard.writeText(url);
+    toast('链接已复制', 'success');
+  } catch {
+    message.value = `请长按复制：${url}`;
   }
 }
 
@@ -190,6 +226,29 @@ onUnmounted(() => {
     <div class="m-scroll">
       <div class="m-hint">
         手机通过 LocalSend 协议把谱面发到局域网里的电脑（桌面端 DPR「网上渲染」服务），电脑渲染完成后自动回传成片到本机 {{ store.outDir }}。
+      </div>
+
+      <!-- 链接分享（本机作为服务端） -->
+      <div class="m-section">
+        <div class="m-section__head"><div class="m-section__title">链接分享（本机渲染）</div></div>
+        <div class="m-section__body">
+          <div class="m-hint">
+            同一 WiFi 下的设备用浏览器打开下面的链接上传谱面，手机直接用本机引擎渲染，完成后在页面下载成片。与 LocalSend 发送模式并存。
+          </div>
+          <div class="m-btn-row mt-2">
+            <v-btn size="small" variant="tonal" :loading="shareBusy" @click="toggleShare">
+              {{ shareRunning ? '停止链接分享' : '启动链接分享' }}
+            </v-btn>
+            <v-btn v-if="shareRunning" size="small" variant="text" @click="regenShare">刷新链接</v-btn>
+          </div>
+          <div v-if="shareRunning" class="mt-2">
+            <div v-for="url in shareUrls" :key="url" class="m-list-row" style="gap: 8px">
+              <a :href="url" target="_blank" rel="noopener" style="flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 12px">{{ url }}</a>
+              <v-btn size="x-small" variant="text" @click="copyShare(url)">复制</v-btn>
+            </div>
+          </div>
+          <div v-else class="m-hint mt-2">启动后生成带令牌的分享链接（默认端口 1016）。</div>
+        </div>
       </div>
 
       <!-- 电脑地址 -->

@@ -62,5 +62,17 @@
     "nr-status-sending": "回传中",
     "nr-status-done": "已完成",
     "nr-status-failed": "失败",
-    "nr-status-ignored": "已忽略"
+    "nr-status-ignored": "已忽略",
+    "nr-share-title": "链接分享",
+    "nr-share-links": "分享链接",
+    "nr-share-mode": "使用方式",
+    "nr-share-mode-tip": "与 LocalSend 设备发现并存，任意浏览器都能打开链接",
+    "nr-share-note": "同一局域网内的设备用浏览器打开下面的链接，上传谱面后自动渲染，完成后直接在页面下载成片。LocalSend 设备发现仍可照常使用。",
+    "nr-share-urls": "可访问链接",
+    "nr-share-urls-tip": "选择同一 WiFi 下的地址发给对方；链接带随机令牌，刷新后旧链接立即失效",
+    "nr-share-copy": "复制",
+    "nr-share-copied": "链接已复制",
+    "nr-share-regen": "刷新分享链接",
+    "nr-share-regen-toast": "已生成新链接，旧链接已失效",
+    "nr-share-need-start": "先启动网上渲染服务，即可生成分享链接"
 }

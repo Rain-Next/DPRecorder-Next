@@ -245,6 +245,10 @@ export interface NetState {
   message: string;
   clusterRunning: boolean;
   clusterStatus: string;
+  shareRunning?: boolean;
+  sharePort?: number;
+  shareToken?: string;
+  shareUrls?: string[];
 }
 
 export interface PickedPath {

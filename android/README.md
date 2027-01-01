@@ -1,42 +1,38 @@
 # DPRecorder-Next —— Android 移植说明
 
-## 1. 架构：Tauri WebView 界面 + 新包 Kotlin 后端 + 同一套 Rust 引擎
+## 1. 架构：引擎归引擎，界面归界面
 
-Android 端把**界面层**从 Kotlin + Jetpack Compose 迁移到 **Tauri 2 + Vue 3 + Vuetify（WebView）**：
-`DPR/src/main.ts` 在 `__DPR_ANDROID__` 下挂载 `DPR/src/android/AndroidApp.vue`，复用桌面 DPR 的渲染 / 批量 / 任务 /
-网上渲染 / 扩展功能 / 设置 / 编辑工具栏页面并做移动端适配；**Kotlin 后端与 Rust 引擎保持原样**（包名统一为 `app.DPRecorder.Next`）：
+桌面版 DPRecorder-Next 分两半，其中只有引擎那一半能上安卓：
 
 | 部分 | 内容 | 处理方式 |
 | --- | --- | --- |
-| `DPS/`（引擎） | Rust + macroquad：谱面解析、判定、GL 渲染 | 保持原样，编成 `libdps_engine.so`；JNI 符号在 `Java_app_DPRecorder_Next_*` |
-| `DPS/dps-ui/` | 引擎自带 UI（macroquad 页面） | 不参与构建；谱面内 HUD 仍由引擎画 |
-| `DPR/src/android/` | Vue 3 + Vuetify 移动界面（`AndroidApp.vue`、`pages/*`、`bridge.ts`、`store.ts`、`android.css`） | **新增** |
-| `DPR/src-tauri/src/android.rs` | Tauri Android 入口：只注册 `dprbridge` 移动插件（`desktop.rs` 为非 Android 桌面实现） | **新增** |
-| `DPR/src-tauri/gen/android/` | Tauri Android 工程（Gradle、`MainActivity`/`PlayActivity`、`DprBridge.kt`/`DprBridgePlugin.kt`、`DprBridgePlugin` 权限 `dprbridge:default`） | **新增**，打包 APK |
-| `android/app/src/main/java/app/DPRecorder/Next/` | Kotlin 后端（`engine/`、`storage/`、`chart/`、`editor/`、`net/`、`settings/`）；已删除 `ui/`、Compose `MainActivity`/`PlayActivity`/`EditorActivity`/`SplitLayout` | **保留后端**，由 gen Gradle sourceSets 引入编译 |
+| `DPS/`（引擎） | Rust + macroquad：谱面解析、判定、GL 渲染 | **移植**。裁到只剩引擎内核，编成 `libdps_engine.so` |
+| `DPS/dps-ui`（引擎自带 UI） | macroquad 画的页面：主页 / 谱面库 / 设置 / 结算 | **丢弃**。界面改由 Kotlin + Compose 重写 |
+| `DPR/`（桌面壳） | Tauri 2 + Vue 3，`winapi` / 托盘 / 注册表 / 外部 `ffmpeg.exe` | **不移植**，架构在安卓上不成立 |
 
-运行时结构：
+Android 版由「主进程导出 + `:play` 进程游玩/预览 + 编辑器分屏嵌入 + CLI」组成：
 
 ```
-┌──────────────────────────── 主进程 .MainActivity (TauriActivity) ───────────────────────────┐
-│  Tauri 2 WebView（Vue 3 + Vuetify，DPR/src/android/）                                        │
-│    │  invoke('plugin:dprbridge|call', { method, args })                                     │
-│    ▼                                                                                         │
-│  DprBridgePlugin.kt → DprBridge.kt（方法表：config / export / tasks / tools / editor / net …） │
-│    │                                                                                         │
-│    ├─ Kotlin 后端：EngineHost / ExportQueue / MediaCodec / SAF / 编辑器 / 网络 / 集群         │
-│    │       ↑ EngineEvents（JSON）             ↓ NativeEngine（JNI 指令队列）                 │
-│    │  ┌──────────────────────────────────────────────────────────────────────────┐          │
-│    │  │ Rust：libdps_engine.so（dps 内核 + dps-android 宿主 / 离线导出）            │          │
-│    │  └──────────────────────────────────────────────────────────────────────────┘          │
-│    └─ RenderService / CliRenderService / CliReceiver（action: app.DPRecorder.Next.CLI_*）    │
-├─────────────────────────────────────────────────────────────────────────────────────────────┤
-│ :play 独立进程 PlayActivity —— 只保留 QuadSurface + 极简加载遮罩 TextView（不再用 Compose）   │
-├─────────────────────────────────────────────────────────────────────────────────────────────┤
-│ 编辑器：Vue 页面（DPR/src/android/pages/EditorPage.vue）嵌在主 WebView 里，不再有 EditorActivity│
-├─────────────────────────────────────────────────────────────────────────────────────────────┤
-│ CLI：command/dpr → am broadcast → CliReceiver → CliRenderService → ExportQueue                │
-└─────────────────────────────────────────────────────────────────────────────────────────────┘
+┌──────────────────────────────────────────────────────────────┐
+│ 主进程 .MainActivity                                          │
+│  Kotlin + Compose：首页 / 渲染面板 / 设置 / 任务 / 编辑工具     │
+│  导出队列 ExportQueue + 前台服务 RenderService                 │
+│         ↑ EngineEvents（JSON）   ↓ NativeEngine（指令队列）     │
+│  ┌────────────────────────────────────────────────────────┐  │
+│  │ Rust：libdps_engine.so（引擎只做离线导出）               │  │
+│  │ dps 内核（解析 + 判定 + GL）+ dps-android（主循环 + JNI） │  │
+│  └────────────────────────────────────────────────────────┘  │
+│  QuadSurface (SurfaceView) ← 导出时的 GL 画面                 │
+├──────────────────────────────────────────────────────────────┤
+│ :play 进程 PlayActivity —— 独立一份 libdps_engine.so          │
+│  交互游玩 / 预览（与主进程导出并行，互不抢引擎实例）           │
+├──────────────────────────────────────────────────────────────┤
+│ EditorActivity —— 由 Activity Embedding 安排在主界面右侧 3/4   │
+│  （SplitLayout，主界面留左侧 1/4）                             │
+├──────────────────────────────────────────────────────────────┤
+│ CLI：command/dpr → am broadcast → CliReceiver → CliRenderService  │
+│  → 主进程 ExportQueue（复用同一套导出管线）                    │
+└──────────────────────────────────────────────────────────────┘
 ```
 
 关键约束：
@@ -49,13 +45,6 @@ Android 端把**界面层**从 Kotlin + Jetpack Compose 迁移到 **Tauri 2 + Vu
   通过 `ANativeWindow_fromSurface` 取窗口（见 `prpr-miniquad/src/native/android.rs`）。
   `QuadSurface` 必须常驻最底层，**不要**放进条件渲染里：View 一旦被移除就会收到
   `surfaceDestroyed`，渲染线程跟着停。
-- **UI 只改 `DPR/src/android/`**：桥接协议在 `bridge.ts` / `types.ts` 与 `DprBridge.kt` 两侧对应；
-  新增桥接方法同时补 Kotlin `DprBridge.handle`（重活放后台线程走 `DprBridgePlugin` 的 heavy 前缀）与前端 `call()`。
-- **新输出目录**：`/sdcard/Android/data/app.DPRecorder.Next/files/{token,video,chart}`（应用专属外部目录，卸载即清）；
-  `video/` 放成片与网渲回传，`chart/` 放转谱 / 分数计算器 / 噪域 / 谱面修改 / 编辑器导出；`DprBridge` 的 `outputs.list` 聚合两处，
-  `storage.status` 探测目录可写，不再要求「所有文件访问权限」。
-- **Tauri ACL**：`dprbridge` 是 app crate 内联插件，`DPR/src-tauri/build.rs` 用 `InlinedPlugin::new().commands(&["call"]).default_permission(AllowAllCommands)` 生成权限，
-  `capabilities/mobile.json` 必须包含 `dprbridge:default`；三个桌面 capability 必须带 `"platforms": ["linux", "macOS", "windows"]`，否则 Android 构建解析不到桌面插件权限。
 
 ## 2. 代码位置
 
@@ -73,10 +62,11 @@ DPS/dps/src/core/video_android.rs 新增：MediaCodec 后端
 DPS/dps/src/core/sched.rs         新增：大小核调度（按 CPU 拓扑绑核，失败自动降级）
 DPS/dps/src/chart_probe.rs        新增：桌面 parse_chart 与安卓 probeChart 共用的严格谱面校验
 DPS/dps/Cargo.toml                prpr-avc 限定到非 Android
-android/app/src/main/java/app/DPRecorder/Next/
-  （gen/android）MainActivity.kt  TauriActivity 子类：挂 WebView 与 DprBridge、EngineHost、导出回调、全屏/传感器
-  （gen/android）PlayActivity.kt 游玩 / 预览（:play 独立进程，QuadSurface + TextView 遮罩）
-  （已删除）EditorActivity.kt / SplitLayout.kt / ui/*.kt  旧 Compose 界面；RenderConfigData/RenderPresets 在 settings/
+android/app/src/main/java/com/daogemm/dpr/
+  MainActivity.kt        主进程宿主：Compose、导出队列、分享/打开谱面、Activity Embedding
+  PlayActivity.kt        游玩 / 预览（:play 独立进程）
+  EditorActivity.kt      编辑器（嵌入分屏）
+  SplitLayout.kt         Activity Embedding 规则（主界面 1/4 + 编辑器 3/4）
   RenderService.kt       导出前台服务（保活 + 通知栏进度）
   CliRenderService.kt    CLI 冷启动的引擎宿主前台服务
   QuadSurface.java       引擎 GL 画面承载 View
@@ -97,6 +87,7 @@ android/app/src/main/java/app/DPRecorder/Next/
   chart/                 谱面扫描 / 导入 / 严格校验（ChartRepository、IncomingFile、ChartConfig）
   settings/GameSettings.kt  设置（转 Config JSON）
   editor/                编辑器导入 / 导出 / 草稿 / 媒体导入
+  ui/*.kt                Compose 页面（渲染面板、设置、任务、编辑器、各工具页…）
 command/                     命令行渲染（dpr 脚本、安装脚本、Magisk 模块、打包脚本）
 .github/workflows/       android.yml（三 ABI 构建）、release.yml（v* 标签发布）
 ```
@@ -161,50 +152,39 @@ semi-planar / tiled，`Image` 会把 rowStride / pixelStride 规整好），按�
 原生线程上 `FindClass` 用的是 bootstrap classloader，找不到应用自己的类，所以
 `NativeEngine.warmUp()` 启动时把 `VideoDecoder::class.java` 交给 native 存成全局引用。
 
-### 3.5 界面：Tauri WebView（Vue 3 + Vuetify），谱面内交给引擎
+### 3.5 界面：外围用 Compose，谱面内交给引擎
 
-`dps-ui` 的界面代码不参与构建。Android 的外围界面现在是 Tauri 2 WebView：
-`DPR/src/main.ts` 在 `__DPR_ANDROID__` 下动态挂载 `android/AndroidApp.vue`（不加载桌面 App/路由），
-页面在 `DPR/src/android/pages/`（渲染、批量、任务、网上渲染、编辑窗口、编辑器、谱面修改、分数计算器、
-噪域播放器、Malody / Berry / Pjsk 导入、Riztime 合并、扩展功能、设置），全部能力经 `bridge.ts` →
-`plugin:dprbridge|call` → `DprBridge.kt` 调用 Kotlin 后端。
-
+`dps-ui` 的界面代码不再参与构建，换成 Compose 的首页 / 渲染面板 / 设置 / 任务 / 编辑器 / 结算 / 加载遮罩。
 但**谱面里那一套 HUD 不重写**：分数、连击、曲名、难度、进度条、暂停小按钮全部打开
-`render_ui_*`，还是引擎自己画 —— 位置和字号都与判定动画绑在一起。
+`render_ui_*`，还是引擎自己画 —— 那是原版界面，位置和字号都与判定动画绑在一起，
+在 Compose 里复刻只会「差一点」。
 
 `EngineScene` 只做两件事：
 
-- 把引擎自弹的结算页（`NextScene::Overlay`）吞掉，改推 `{"type":"finished",...}` 让界面绘制结果；
+- 把引擎自弹的结算页（`NextScene::Overlay`）吞掉，改推 `{"type":"finished",...}` 让 Compose 画结算；
 - 把暂停界面里「返回」产生的 `NextScene::Pop` 拦下来改推 `{"type":"exited"}`。
   我们的场景栈只有一层，`Main` 会把 Pop 解释成「弹不出去 → 重新 enter」，
-  也就是**悄悄重开一局** —— 不拦就会变成「点了返回却在重打」。
+  也就是**悄悄重开一局** —— 不拦就会变成"点了返回却在重打"。
 
-**触摸穿透**：`:play` 的 `PlayActivity` 不再用 Compose：根布局只有常驻的 `QuadSurface` 和加载遮罩
-`TextView`，遮罩加载完成后隐藏且不拦截触摸；判定、左上角暂停按钮都由引擎自己命中
-（暂停按钮用的是「点两下」判定，见 `config.double_click_to_pause`）。
+**触摸穿透**：Compose 根 View 只在命中带指针输入的组件时才消费事件。所以游玩页除了
+装载遮罩之外**一个组件都不放**，中间与四角全部留给底下的 `QuadSurface` —— 判定、
+左上角的暂停按钮都在引擎里命中。给整屏套一个 `clickable` 会让游戏按键全部失效
+（暂停按钮用的是"点两下"判定，见 `config.double_click_to_pause`）。
 
 **`:play` 的加载遮罩**：交互游玩走原版场景栈（`LoadingScene → GameScene → EndingScene`），
 引擎只回报 `loading` / `loaded` / `loading_page`，**不会**回报离线导出专用的 `started`。
-`PlayActivity` 必须先订阅事件再 `loadChart`；遮罩以收到 `LoadingPage`（`shell`）或首条 `Tick`
-（`started`）为隐藏条件，否则会永远停在「正在加载谱面…」。
+`PlayActivity` 必须先订阅事件再 `loadChart`；遮罩以 `session.shell`（收到 `LoadingPage`）或
+`session.started`（收到首条 `Tick`）为撤除条件，否则会永远停在「正在加载谱面…」。
 
-**编辑器**：不再有 `EditorActivity` / Activity Embedding / `SplitLayout`；编辑器是主 WebView 里的
-Vue 页面（从「工具 → 编辑窗口」进入），草稿读写 / 素材导入 / 导出仍走 `editor/` 下的 Kotlin 后端。
-
-**主题与文案**：界面颜色 / 字号在 `android.css` 与 Vuetify 深色主题里；不要再引用 Compose 的
-`Phi.*` 颜色对象或 `rememberStorageGate()`。
-
-### 3.7 多语言（i18n）
-
-移动界面当前固定简体中文（与桌面 DPR 一致）；Kotlin 侧 `i18n/I18n.kt` 的 `tr()` 仍被后端
-（服务通知、CLI 状态等）使用，但 `I18n.lang` 已不再依赖 Compose 状态。
+**编辑器**：`EditorActivity` 通过 `androidx.window` 的 Activity Embedding 与 `MainActivity`
+并排（`SplitLayout`），`resizeableActivity="true"` 必须保留，否则嵌入后端直接拒绝。
 
 ### 3.7 多语言（i18n）
 
 界面文案支持简体中文（默认）、English、日本語、繁體中文（zh-TW / zh-HK / zh-MO）、한국어，跟随系统语言切换
 （其他语言回落到 English）。实现是轻量的「中文原文即 key」方案：
 
-- `i18n/I18n.kt`：`tr(zh, vararg args)` 按当前语言查表并填充 `{0}` 占位符；`I18n.lang` 已改为普通 `@Volatile` 变量（不再依赖 Compose 状态）。
+- `i18n/I18n.kt`：`tr(zh, vararg args)` 按当前语言查表并填充 `{0}` 占位符；`I18n.lang` 是 Compose 状态。
   三个 Activity 在 `onCreate` / `onConfigurationChanged` 调 `I18n.init(this)`，`EngineHost.attach` 也会初始化（服务进程用）。
 - `i18n/StringsEn.kt` / `StringsJa.kt` / `StringsTw.kt` / `StringsKo.kt`：`HashMap<中文原文, 译文>`，按块填充避免单方法过大。
 - 界面代码里用户可见文案统一写 `tr("中文")`，带插值写成 `tr("已保存到 {0}", path)`；日志（`Log.*`）不翻译。
@@ -227,33 +207,39 @@ Vue 页面（从「工具 → 编辑窗口」进入），草稿读写 / 素材�
 | --- | --- |
 | Rust | stable + `rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android` |
 | cargo-ndk | `cargo install cargo-ndk` |
-| JDK | **21**（Tauri Android 工程用 Gradle 9.6.1 / AGP 9.3.1 / Kotlin 2.2.10；wrapper 已配腾讯云镜像） |
-| Android SDK | `platforms;android-36`、`build-tools;36.x`、`platform-tools` |
-| NDK | r29（`NDK_HOME` / `ANDROID_NDK_HOME`） |
-| Node / pnpm | Node.js 22 + pnpm 11（`DPR/package.json`、`DPR/pnpm-lock.yaml`） |
-| Tauri / Rust | `DPR/src-tauri` 需要 stable Rust 与 `aarch64-linux-android` / `armv7-linux-androideabi` / `i686-linux-android` 目标；Tauri CLI 在 `DPR` devDependencies |
+| JDK | **21**。JDK 27 上 Gradle 8.13 会报一句 `27.0.1.1` 就退出 |
+| Android SDK | `platforms;android-36`、`build-tools;36.x` |
+| NDK | r29（`ANDROID_NDK_HOME`） |
+| Gradle | 8.13（wrapper 已配腾讯云镜像） |
 
 ### 4.2 构建命令
 
 出三个 ABI：`arm64-v8a`（64 位真机）、`armeabi-v7a`（32 位 ROM）、`x86`（模拟器）。
 
 ```bash
-# 1) Rust 引擎 -> libdps_engine.so（输出到 android/app/src/main/jniLibs/<abi>/）
+# 1) Rust -> libdps_engine.so（分别输出到 app/src/main/jniLibs/<abi>/）
 for abi in arm64-v8a armeabi-v7a x86; do
   cargo ndk -t "$abi" -o android/app/src/main/jniLibs build --release -p dps-android
 done
-# 从同一 NDK sysroot 拷 libc++_shared.so 到各 ABI 目录
 
-# 2) 前端依赖 + Tauri Android 打包（Gradle 同时打包新包 Kotlin 后端与 jniLibs）
-pnpm --dir DPR install
-cd DPR
-export JAVA_HOME=/path/to/jdk21 ANDROID_HOME=/path/to/android-sdk NDK_HOME=/path/to/ndk
-pnpm exec tauri android build --debug --apk --target aarch64 armv7 i686
-# 产物: DPR/src-tauri/gen/android/app/build/outputs/apk/**/*.apk
+# 2) APK
+cd android && ./gradlew assembleRelease
+# 产物: android/app/build/outputs/apk/release/app-release.apk
 ```
 
-> `android/build-apk.sh` / `cd android && ./gradlew` 是迁移前旧 Compose 工程的脚本，已不再用于正式 APK；当前 APK 由
-> `pnpm exec tauri android build` 产出。只检查前端可跑 `pnpm --dir DPR build:android`。
+平时就用 `--release` / `assembleRelease`。debug 版（`build` / `assembleDebug`）只用来排错：
+判定层在 dev profile 下虽然也开到了 `opt-level = 2`（见根 `Cargo.toml`），但整条链路的
+边界检查、日志、未内联的迭代都会让噪域那类全屏特效明显掉帧。
+
+封装脚本（推荐）：
+
+- `android/build-native.sh [release|dev]`：默认编三 ABI，含 `libc++_shared.so` 拷贝与 strip；
+  只想编一个时 `ABIS="arm64-v8a" bash android/build-native.sh`。
+- Windows：`android/build-native.ps1`（同样默认三 ABI）。
+- `android/build-apk.sh [debug|release]`：自动处理 JDK 21 与 `local.properties`，再跑 `gradlew`。
+- CI：推 `main` 自动触发 `.github/workflows/android.yml`（三 ABI 全编，产物 artifact
+  `DPRecorder-Next-<run_number>-triple-abi`）；推 `v*` 标签走 `release.yml` 发布
+  `DPRecorder-Next-<TAG>-android-triple-abi.apk`。
 
 首次构建前要给 git 依赖做地址重写（否则 404）：
 
@@ -275,7 +261,7 @@ export CARGO_NET_GIT_FETCH_WITH_CLI=true
 | 旧版（`dps-ui` + FFmpeg） | 28MB |
 | `libdps_engine.so`（release，单 ABI） | 约 11MB |
 | `libc++_shared.so`（strip 后，单 ABI） | 约 1.4MB |
-| APK（debug，三 ABI，Tauri WebView 壳 + 新包 Kotlin 后端 + 未压缩资源） | 约 80~110MB（以实际产物为准） |
+| APK（debug，三 ABI，含未压缩 Compose 与全部资源） | 约 90MB |
 
 随功能与 ABI 数增长，以 CI 产物实际大小为准。
 
@@ -336,7 +322,7 @@ E/DPS: engine 退出: 加载 font.ttf 失败      ← 就是它把 Activity 关�
 会让 MIUI 把我们塞进「兼容窗口 / 小窗」通道，`onCreate` 每秒跑一次、`surfaceCreated` 反复触发。
 现在 `MainActivity` **不声明**该属性，并把 `configChanges` 补齐为
 `orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode|density|navigation|fontScale|locale|layoutDirection`。
-编辑器已不再通过 `EditorActivity` 分屏嵌入，这条只需在 `MainActivity` 保持。
+`EditorActivity` 需要嵌入分屏，必须显式 `resizeableActivity="true"`。
 
 ### 4.5 引擎必须跑在 Tokio 运行时里，否则「一直转圈」
 
@@ -403,11 +389,9 @@ debug 构建下必然掉帧，这是主要矛盾。
 | `DPS/dps/src/log.rs` | 去掉让安卓编不过的 cfg 门控 |
 | `DPS/dps/Cargo.toml` | `prpr-avc` 只在非 Android 依赖；补 `ndk-sys` |
 | `DPS/dps-android/**` | **新增**，宿主 crate（JNI、主循环、导出、dpe 工具） |
-| `android/**` | 保留新包 `app.DPRecorder.Next` 的 Kotlin 后端（引擎宿主/导出/MediaCodec/存储/工具/编辑器/网络/CLI）；旧 Compose 页面与 Activity 已删除 |
-| `DPR/src/android/**` | **新增**，Tauri 2 WebView 移动界面（Vue 3 + Vuetify，含扩展功能页） |
-| `DPR/src-tauri/gen/android/**` | **新增**，Tauri Android 工程（新包 `app.DPRecorder.Next` 的 `MainActivity`/`PlayActivity`、`DprBridge.kt`/`DprBridgePlugin.kt`） |
+| `android/**` | **新增**，Gradle 工程 + Compose 界面 + 编辑器 + 前台服务 + 统一存储 |
 | `command/**` | **新增**，命令行渲染脚本与 Magisk 模块 |
-| `.github/workflows/android.yml`、`release.yml` | 改为 Tauri Android 三 ABI 构建与 DPRecorder-Next 命名发布（保留 dps 单测 / CLI 打包） |
+| `.github/workflows/android.yml`、`release.yml` | **新增**，三 ABI 构建与发布 |
 | `assets/blockarea/TouchHover.png` | 替换为 Phira-Pro 官方素材 |
 
 ## 6. 已知限制

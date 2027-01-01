@@ -176,6 +176,7 @@ pub fn run() -> Result<()> {
                 read_chart_config_engine,
                 post_render,
                 netrender::netrender_state,
+                netrender::netrender_share_regen,
                 netrender::netrender_start,
                 netrender::netrender_stop,
                 netrender::netrender_set_config,

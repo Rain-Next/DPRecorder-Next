@@ -57,6 +57,8 @@ interface NetRenderView {
   error: string;
   inboxDir: string;
   resolvedOutputDir: string;
+  shareToken: string;
+  shareUrls: string[];
 }
 
 const DEFAULT_PORT = 1016;
@@ -111,6 +113,24 @@ async function refresh() {
 
 function markDirty() {
   dirty.value = true;
+}
+
+async function regenShare() {
+  try {
+    applyView(await invoke<NetRenderView>('netrender_share_regen'));
+    toast(t('nr-share-regen-toast'), 'success');
+  } catch (e) {
+    toastError(e);
+  }
+}
+
+async function copyShare(url: string) {
+  try {
+    await navigator.clipboard.writeText(url);
+    toast(t('nr-share-copied'), 'success');
+  } catch (e) {
+    toastError(e);
+  }
 }
 
 async function toggleServer() {
@@ -296,6 +316,30 @@ onUnmounted(() => {
             </div>
           </template>
         </PhiSection>
+
+        <PhiGroup id="grp-nr-share" :title="t('nr-share-title')" :disabled="false">
+          <PhiSection id="sec-nr-share-links" :title="t('nr-share-links')">
+            <div class="cfg-grid">
+              <CfgField :label="t('nr-share-mode')" :tip="t('nr-share-mode-tip')" :default="''" full>
+                <div class="nr-share-note">{{ t('nr-share-note') }}</div>
+              </CfgField>
+              <CfgField :label="t('nr-share-urls')" :tip="t('nr-share-urls-tip')" :default="''" full>
+                <div v-if="running" class="nr-share-list">
+                  <div v-for="url in view?.shareUrls || []" :key="url" class="nr-share-row">
+                    <a class="nr-share-url" :href="url" target="_blank" rel="noopener">{{ url }}</a>
+                    <v-btn variant="tonal" size="small" @click="copyShare(url)">{{ t('nr-share-copy') }}</v-btn>
+                  </div>
+                </div>
+                <div v-else class="nr-share-note">{{ t('nr-share-need-start') }}</div>
+              </CfgField>
+            </div>
+            <div class="nr-share-actions">
+              <v-btn variant="tonal" size="small" :disabled="!running" @click="regenShare">
+                {{ t('nr-share-regen') }}
+              </v-btn>
+            </div>
+          </PhiSection>
+        </PhiGroup>
 
         <PhiGroup id="grp-nr-config" :title="t('nr-config')" :disabled="false">
           <PhiSection id="sec-nr-service" :title="t('nr-service')">
@@ -706,5 +750,44 @@ onUnmounted(() => {
 .nr-status {
   font-size: 0.8rem;
   color: var(--phi-label-tertiary);
+}
+
+.nr-share-note {
+  font-size: 0.78rem;
+  color: var(--phi-label-caption);
+  line-height: 1.5;
+}
+
+.nr-share-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.nr-share-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.nr-share-url {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.78rem;
+  color: var(--phi-accent);
+  text-decoration: none;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  user-select: text;
+}
+
+.nr-share-url:hover {
+  text-decoration: underline;
+}
+
+.nr-share-actions {
+  margin-top: var(--phi-space-3);
 }
 </style>

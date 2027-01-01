@@ -160,6 +160,10 @@ pub struct NetRenderView {
     pub error: String,
     pub inbox_dir: String,
     pub resolved_output_dir: String,
+    /// 链接分享的随机 token（`http://<ip>:<port>/s/<token>`）
+    pub share_token: String,
+    /// 可直接复制的分享链接列表
+    pub share_urls: Vec<String>,
 }
 
 #[derive(Clone)]
@@ -194,6 +198,7 @@ struct Inner {
     tasks: Vec<NetTask>,
     sessions: HashMap<String, Session>,
     senders: HashMap<String, Sender>,
+    share_token: String,
 }
 
 pub struct NetRenderState {
@@ -212,6 +217,7 @@ impl NetRenderState {
                 tasks: Vec::new(),
                 sessions: HashMap::new(),
                 senders: HashMap::new(),
+                share_token: rand_hex(16),
             })),
             stop: Mutex::new(None),
         }
@@ -285,7 +291,7 @@ fn device_info(inner: &Arc<Mutex<Inner>>) -> Value {
 }
 
 fn view_of(inner: &Arc<Mutex<Inner>>) -> NetRenderView {
-    let (config, fingerprint, running, error, tasks) = {
+    let (config, fingerprint, running, error, tasks, share_token) = {
         let i = lock_inner(inner);
         (
             i.config.clone(),
@@ -293,12 +299,18 @@ fn view_of(inner: &Arc<Mutex<Inner>>) -> NetRenderView {
             i.running,
             i.error.clone(),
             i.tasks.clone(),
+            i.share_token.clone(),
         )
     };
+    let addresses = local_ips();
+    let share_urls = addresses
+        .iter()
+        .map(|ip| format!("http://{ip}:{}/s/{share_token}", config.port))
+        .collect();
     NetRenderView {
         running,
         port: config.port,
-        addresses: local_ips(),
+        addresses,
         inbox_dir: inbox_dir(&config).to_string_lossy().to_string(),
         resolved_output_dir: resolve_output_dir(&config).to_string_lossy().to_string(),
         config,
@@ -306,6 +318,8 @@ fn view_of(inner: &Arc<Mutex<Inner>>) -> NetRenderView {
         device_model: "DPRecorder-Next".into(),
         tasks,
         error,
+        share_token,
+        share_urls,
     }
 }
 
@@ -317,6 +331,17 @@ fn emit_view(inner: &Arc<Mutex<Inner>>, app: &AppHandle) {
 
 #[tauri::command]
 pub fn netrender_state(state: State<'_, NetRenderState>) -> NetRenderView {
+    view_of(&state.inner)
+}
+
+/// 刷新分享链接的随机 token（旧链接立即失效）。
+#[tauri::command]
+pub fn netrender_share_regen(app: AppHandle, state: State<'_, NetRenderState>) -> NetRenderView {
+    {
+        let mut i = lock_inner(&state.inner);
+        i.share_token = rand_hex(16);
+    }
+    emit_view(&state.inner, &app);
     view_of(&state.inner)
 }
 
@@ -604,6 +629,10 @@ fn handle_connection(mut stream: TcpStream, peer: SocketAddr, inner: Arc<Mutex<I
         Some((a, b)) => (a.to_string(), b.to_string()),
         None => (target.clone(), String::new()),
     };
+    // 链接分享与 LocalSend 并存：先尝试分享路由，未命中再走 LocalSend v2。
+    if handle_share(&mut stream, &method, &path, &query, &headers, &peer, &inner, &app)? {
+        return Ok(());
+    }
     match (method.as_str(), path.as_str()) {
         ("POST", "/api/localsend/v2/register") | ("POST", "/api/localsend/v1/register") => {
             let _ = read_body_vec(&mut stream, &headers, 4 * 1024 * 1024)?;
@@ -1391,7 +1420,9 @@ fn run_render(inner: Arc<Mutex<Inner>>, app: AppHandle, task_id: String, chart_p
     tracing::info!("[网上渲染] 渲染完成 {task_id}: {output}");
     let _ = alias;
 
-    if auto_send_back {
+    // 只有 LocalSend 来源的任务才回传；链接分享由浏览器直接下载成片。
+    let has_sender = auto_send_back && lock_inner(&inner).senders.contains_key(&task_id);
+    if has_sender {
         spawn_send_back(inner, app, task_id);
     }
 }
@@ -1577,4 +1608,237 @@ async fn send_back_async(
         bail!("上传被拒绝（HTTP {}）：{}", status.as_u16(), text.chars().take(120).collect::<String>());
     }
     Ok(())
+}
+
+// ───────────────────────────── 链接分享（与 LocalSend 并存） ─────────────────────────────
+// 局域网浏览器打开 `http://<ip>:<port>/s/<token>`，上传谱面 → 自动渲染 → 下载成片。
+// 分享接口以 token 鉴权，复用 LocalSend 的收件箱、渲染子进程与任务列表。
+
+fn share_token_ok(inner: &Arc<Mutex<Inner>>, query: &str) -> bool {
+    let want = lock_inner(inner).share_token.clone();
+    let got = query_get(query, "token").unwrap_or_default();
+    !want.is_empty() && got == want
+}
+
+fn share_dir() -> Option<PathBuf> {
+    if let Some(html) = crate::common::bundled_resource("share/index.html") {
+        return html.parent().map(Path::to_path_buf);
+    }
+    let exe = std::env::current_exe().ok()?;
+    let parent = exe.parent()?;
+    for dir in [Some(parent.join("share")), parent.parent().map(|p| p.join("share"))].into_iter().flatten() {
+        if dir.join("index.html").is_file() {
+            return Some(dir);
+        }
+    }
+    None
+}
+
+fn share_mime(path: &str) -> &'static str {
+    match path.rsplit('.').next().unwrap_or("").to_ascii_lowercase().as_str() {
+        "html" => "text/html; charset=utf-8",
+        "js" | "mjs" => "text/javascript; charset=utf-8",
+        "css" => "text/css; charset=utf-8",
+        "json" => "application/json; charset=utf-8",
+        "svg" => "image/svg+xml",
+        "png" => "image/png",
+        "ico" => "image/x-icon",
+        "woff2" => "font/woff2",
+        "ttf" => "font/ttf",
+        _ => "application/octet-stream",
+    }
+}
+
+fn serve_share_static(stream: &mut TcpStream, asset: &str) -> Result<()> {
+    // 只放行安全的相对路径，杜绝 ../ 穿越
+    let asset = asset.trim_start_matches('/');
+    if asset.contains("..") || !asset.bytes().all(|b| b.is_ascii_alphanumeric() || b"_-./".contains(&b)) {
+        return write_response(stream, 400, "Bad Request", "text/plain; charset=utf-8", b"invalid asset path");
+    }
+    let rel = if asset.is_empty() { "index.html" } else { asset };
+    if let Some(dir) = share_dir() {
+        let file = dir.join(rel);
+        if file.is_file() {
+            if let Ok(data) = fs::read(&file) {
+                return write_response(stream, 200, "OK", share_mime(rel), &data);
+            }
+        }
+        // SPA 兜底：未找到的资源回 index.html
+        if let Ok(data) = fs::read(dir.join("index.html")) {
+            return write_response(stream, 200, "OK", "text/html; charset=utf-8", &data);
+        }
+    }
+    let fallback = b"<!doctype html><html lang=zh-CN><meta charset=utf-8><title>DPRecorder-Next</title><body style='font:14px sans-serif;padding:32px'>分享页资源未构建。请在 DPR 目录执行 <code>pnpm build:share</code> 后重启服务。</body></html>";
+    write_response(stream, 503, "Service Unavailable", "text/html; charset=utf-8", fallback)
+}
+
+fn write_file_response(stream: &mut TcpStream, path: &Path) -> Result<()> {
+    let len = fs::metadata(path)?.len();
+    let head = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\nContent-Length: {len}\r\nConnection: close\r\n\r\n"
+    );
+    stream.write_all(head.as_bytes())?;
+    let mut file = File::open(path)?;
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        let n = file.read(&mut buf)?;
+        if n == 0 { break; }
+        stream.write_all(&buf[..n])?;
+    }
+    Ok(())
+}
+
+fn handle_share_upload(
+    stream: &mut TcpStream,
+    headers: &HashMap<String, String>,
+    query: &str,
+    peer: &SocketAddr,
+    inner: &Arc<Mutex<Inner>>,
+    app: &AppHandle,
+) -> Result<()> {
+    if !share_token_ok(inner, query) {
+        return respond_json(stream, 403, &json!({"message": "分享链接已失效，请刷新链接"}));
+    }
+    let raw_name = percent_decode(&query_get(query, "name").unwrap_or_default());
+    let name = safe_file_name(&raw_name);
+    if !is_chart_file(&name) {
+        return respond_json(stream, 400, &json!({"message": "只接受 .pez / .zip / .json / .pec 谱面文件"}));
+    }
+    let size = content_length(headers).unwrap_or(0);
+    if size > MAX_FILE_BYTES {
+        return respond_json(stream, 413, &json!({"message": "文件超过大小上限"}));
+    }
+    {
+        let i = lock_inner(inner);
+        if i.tasks.iter().filter(|t| is_active_status(&t.status)).count() >= MAX_ACTIVE_TASKS {
+            return respond_json(stream, 429, &json!({"message": "渲染队列已满，请稍后再试"}));
+        }
+    }
+    let task_id = rand_hex(12);
+    let (inbox, auto_render) = {
+        let i = lock_inner(inner);
+        (inbox_dir(&i.config), i.config.auto_render)
+    };
+    fs::create_dir_all(&inbox)?;
+    let path = inbox.join(format!("{task_id}_{name}"));
+    let now = now_ms();
+    {
+        let mut i = lock_inner(inner);
+        i.tasks.push(NetTask {
+            id: task_id.clone(),
+            file_name: name.clone(),
+            chart_path: path.to_string_lossy().to_string(),
+            device_alias: "链接分享".into(),
+            device_ip: peer.ip().to_string(),
+            status: "receiving".into(),
+            progress: 0.0,
+            message: "正在接收…".into(),
+            output: String::new(),
+            size,
+            received: 0,
+            sent_back: false,
+            send_back_message: String::new(),
+            created_at: now,
+            updated_at: now,
+        });
+        // 限制历史任务堆积，只保留最近 64 条
+        if i.tasks.len() > 64 {
+            let overflow = i.tasks.len() - 64;
+            i.tasks.drain(..overflow);
+        }
+    }
+    emit_view(inner, app);
+    if let Err(e) = stream_to_file(stream, headers, &path, inner, &task_id, size, app) {
+        let msg = format!("接收失败：{e:#}");
+        finish_render_failed(inner, app, &task_id, msg.clone());
+        return respond_json(stream, 500, &json!({"message": msg}));
+    }
+    set_task_status(inner, &task_id, "received", Some(100.0), Some("已接收"));
+    if auto_render {
+        spawn_render(inner.clone(), app.clone(), task_id.clone(), path.clone());
+    } else {
+        set_task_status(inner, &task_id, "queued", None, Some("等待开始渲染"));
+    }
+    emit_view(inner, app);
+    respond_json(stream, 200, &json!({"taskId": task_id, "status": if auto_render { "rendering" } else { "queued" }}))
+}
+
+/// 返回 true 表示请求已由链接分享路由处理。
+fn handle_share(
+    stream: &mut TcpStream,
+    method: &str,
+    path: &str,
+    query: &str,
+    headers: &HashMap<String, String>,
+    peer: &SocketAddr,
+    inner: &Arc<Mutex<Inner>>,
+    app: &AppHandle,
+) -> Result<bool> {
+    if method == "GET" && path == "/api/share/config" {
+        let view = view_of(inner);
+        return respond_json(stream, 200, &json!({
+            "token": view.share_token,
+            "urls": view.share_urls,
+            "port": view.port,
+            "autoRender": view.config.auto_render,
+            "maxBytes": MAX_FILE_BYTES,
+            "deviceAlias": view.config.alias,
+        })).map(|_| true);
+    }
+    if method == "GET" && path == "/api/share/tasks" {
+        if !share_token_ok(inner, query) {
+            respond_json(stream, 403, &json!({"message": "分享链接已失效"}))?;
+            return Ok(true);
+        }
+        let tasks: Vec<Value> = {
+            let i = lock_inner(inner);
+            i.tasks.iter().map(|t| json!({
+                "id": t.id,
+                "fileName": t.file_name,
+                "status": t.status,
+                "progress": t.progress,
+                "message": t.message,
+                "output": Path::new(&t.output).file_name().and_then(|s| s.to_str()).unwrap_or(""),
+                "createdAt": t.created_at,
+            })).collect()
+        };
+        respond_json(stream, 200, &json!({"tasks": tasks}))?;
+        return Ok(true);
+    }
+    if method == "POST" && path == "/api/share/upload" {
+        handle_share_upload(stream, headers, query, peer, inner, app)?;
+        return Ok(true);
+    }
+    if method == "GET" && path.starts_with("/api/share/video/") {
+        if !share_token_ok(inner, query) {
+            respond_json(stream, 403, &json!({"message": "分享链接已失效"}))?;
+            return Ok(true);
+        }
+        let id = path.trim_start_matches("/api/share/video/");
+        let output = {
+            let i = lock_inner(inner);
+            i.tasks.iter().find(|t| t.id == id && t.status == "done")
+                .map(|t| PathBuf::from(&t.output))
+        };
+        match output {
+            Some(p) if p.is_file() => write_file_response(stream, &p)?,
+            _ => respond_json(stream, 404, &json!({"message": "成片尚未就绪"}))?,
+        }
+        return Ok(true);
+    }
+    if method == "GET" && path.starts_with("/s/") {
+        let rest = path.trim_start_matches("/s/");
+        // `/s/<token>` 展示分享页；`/s/<token>/assets/...` 提供静态资源
+        let (token, asset) = match rest.split_once('/') {
+            Some((t, a)) => (t, a),
+            None => (rest, ""),
+        };
+        let expected = lock_inner(inner).share_token.clone();
+        if token != expected {
+            return write_response(stream, 404, "Not Found", "text/plain; charset=utf-8", b"link expired").map(|_| true);
+        }
+        serve_share_static(stream, asset)?;
+        return Ok(true);
+    }
+    Ok(false)
 }

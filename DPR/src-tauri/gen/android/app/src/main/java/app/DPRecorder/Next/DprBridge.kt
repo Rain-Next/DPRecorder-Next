@@ -11,6 +11,8 @@ import android.media.MediaCodecList
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import android.util.Log
 import androidx.core.content.ContextCompat
@@ -36,6 +38,7 @@ import app.DPRecorder.Next.engine.NativeEngine
 import app.DPRecorder.Next.net.ClusterWorker
 import app.DPRecorder.Next.net.NetDevice
 import app.DPRecorder.Next.net.NetRenderClient
+import app.DPRecorder.Next.net.ShareServer
 import app.DPRecorder.Next.settings.GameSettings
 import app.DPRecorder.Next.settings.RenderConfigData
 import app.DPRecorder.Next.settings.RenderPresets
@@ -71,6 +74,7 @@ object DprBridge {
 
     /** 网络回调服务状态（跨多次调用保存；页面退出时 stop） */
     private var netServer: NetRenderClient.CallbackServer? = null
+    private var shareServer: ShareServer? = null
     private val netDevices = mutableListOf<NetDevice>()
     private var netMessage: String = ""
     private var netPort: Int = 0
@@ -245,6 +249,9 @@ object DprBridge {
             "net.search" -> netSearch(c)
             "net.send" -> netSend(c, args)
             "net.refresh" -> { netRefreshReceived(c); netState(c) }
+            "net.shareStart" -> netShareStart(c, args)
+            "net.shareStop" -> { shareServer?.stop(); shareServer = null; netMessage = "链接分享服务已停止"; netState(c) }
+            "net.shareRegen" -> { shareServer?.regenToken(); netState(c) }
             "cluster.start" -> { ClusterWorker.start(c, args.optString("url"), args.optString("name")); clusterState() }
             "cluster.stop" -> { ClusterWorker.stop(); clusterState() }
             "cluster.state" -> clusterState()
@@ -1177,6 +1184,10 @@ object DprBridge {
             .put("message", netMessage)
             .put("clusterRunning", ClusterWorker.running)
             .put("clusterStatus", ClusterWorker.status)
+            .put("shareRunning", shareServer?.state()?.optBoolean("running") ?: false)
+            .put("sharePort", shareServer?.port ?: 0)
+            .put("shareToken", shareServer?.token ?: "")
+            .put("shareUrls", shareServer?.let { JSONArray(it.urls) } ?: JSONArray())
     }
 
     private fun netConfigure(c: Context, args: JSONObject): JSONObject {
@@ -1225,6 +1236,57 @@ object DprBridge {
         }
         netMessage = "已连接：${d.alias}（${d.ip}:${d.port}）"
         return netState(c)
+    }
+
+    private fun netShareStart(c: Context, args: JSONObject): JSONObject {
+        val port = args.optInt("port", 1016)
+        if (shareServer == null) {
+            val s = ShareServer(
+                context = c.applicationContext,
+                alias = alias(c),
+                onEnqueue = { file, id -> netShareEnqueue(c, file, id) },
+                onError = { err -> netMessage = "链接分享服务错误：${err.take(160)}" },
+            )
+            val actual = runCatching { s.start(port) }.getOrDefault(0)
+            if (actual > 0) {
+                shareServer = s
+                netMessage = "链接分享已启动（端口 $actual），把链接发给同一 WiFi 下的设备"
+            } else {
+                netMessage = "链接分享启动失败：端口 $port 可能被占用"
+            }
+        }
+        return netState(c)
+    }
+
+    private fun netShareEnqueue(c: Context, file: File, shareId: String): String? {
+        val app = c.applicationContext
+        val entry = runCatching { ChartRepository(app).take(Uri.fromFile(file)) }.getOrNull() ?: return null
+        RenderConfigData.load(app)
+        val fmt = RenderConfigData.exportFormat()
+        val spec = RenderConfigData.exportSpec(fmt.width, fmt.height, fmt.fps)
+        val id = "share_${System.currentTimeMillis()}_$shareId"
+        val output = File(DprPaths.ensureVideoDir(), "$shareId.mp4")
+        val task = ExportTask(
+            id = id,
+            chart = entry,
+            spec = spec,
+            cliOutputPath = output.absolutePath,
+            enableHitSound = (RenderConfigData.get("enableHitSound") as? Boolean) ?: true,
+        )
+        val latch = java.util.concurrent.CountDownLatch(1)
+        var result: String? = null
+        Handler(Looper.getMainLooper()).post {
+            try {
+                EngineHost.attach(app).enqueueTask(task)
+                result = id
+            } catch (e: Exception) {
+                netMessage = "链接分享入队失败：${e.message ?: e.javaClass.simpleName}"
+            } finally {
+                latch.countDown()
+            }
+        }
+        latch.await(10, java.util.concurrent.TimeUnit.SECONDS)
+        return result
     }
 
     private fun netSearch(c: Context): JSONObject {
