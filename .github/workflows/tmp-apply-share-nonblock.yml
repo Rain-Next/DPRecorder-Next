@@ -1,0 +1,29 @@
+name: tmp-apply-share-nonblock
+
+on:
+  push:
+    paths:
+      - .github/workflows/tmp-apply-share-nonblock.yml
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Apply patch and clean temp files
+        run: |
+          set -euo pipefail
+          base64 -d .github/tmp-share-nonblock.b64 | gunzip > /tmp/share-nonblock.patch
+          git apply --check /tmp/share-nonblock.patch
+          git apply /tmp/share-nonblock.patch
+          git rm .github/workflows/tmp-apply-share-nonblock.yml .github/tmp-share-nonblock.b64
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "修复 Windows 分享上传接收连接继承非阻塞模式导致 10035 失败"
+          git push origin HEAD:main
