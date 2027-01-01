@@ -1,0 +1,80 @@
+name: tmp-patch-ios
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/tmp-patch-ios.yml
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Cancel active debug runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          sleep 5
+          gh run list --workflow=debug.yml --limit 20 --json databaseId,status \
+            | python3 -c 'import json,sys; runs=json.load(sys.stdin); [print(r["databaseId"]) for r in runs if r.get("status") not in ("completed",)]' \
+            | while read -r id; do [ -n "$id" ] && gh run cancel "$id" || true; done
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: 移除 iOS 不支持的 drag 插件依赖并提交
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          cargo = Path('DPR/src-tauri/Cargo.toml')
+          s = cargo.read_text(encoding='utf-8')
+          line = 'tauri-plugin-drag = "2.1.0"\n'
+          assert s.count(line) == 1, s.count(line)
+          s = s.replace(line, '')
+          marker = '[target.\'cfg(all(windows, not(target_os = "android")))\'.dependencies]'
+          assert marker in s
+          s = s.replace(marker, '[target.\'cfg(not(any(target_os = "android", target_os = "ios")))\'.dependencies]\ntauri-plugin-drag = "2.1.0"\n\n' + marker)
+          cargo.write_text(s, encoding='utf-8')
+
+          desktop = Path('DPR/src-tauri/src/desktop.rs')
+          d = desktop.read_text(encoding='utf-8')
+          old = '''    let app =
+        tauri::Builder::default()
+            .plugin(tauri_plugin_os::init())
+            .plugin(tauri_plugin_fs::init())
+            .plugin(tauri_plugin_http::init())
+            .plugin(tauri_plugin_shell::init())
+            .plugin(tauri_plugin_dialog::init())
+            .plugin(tauri_plugin_drag::init())
+            .plugin(tauri_plugin_opener::init())'''
+          new = '''    let builder =
+        tauri::Builder::default()
+            .plugin(tauri_plugin_os::init())
+            .plugin(tauri_plugin_fs::init())
+            .plugin(tauri_plugin_http::init())
+            .plugin(tauri_plugin_shell::init())
+            .plugin(tauri_plugin_dialog::init());
+    #[cfg(not(target_os = "ios"))]
+    let builder = builder.plugin(tauri_plugin_drag::init());
+    let app =
+        builder
+            .plugin(tauri_plugin_opener::init())'''
+          assert d.count(old) == 1, d.count(old)
+          desktop.write_text(d.replace(old, new), encoding='utf-8')
+          PY
+          git config user.name RainSapce
+          git config user.email rx_next@outlook.com
+          git add DPR/src-tauri/Cargo.toml DPR/src-tauri/src/desktop.rs
+          git commit -m "iOS 构建：仅桌面端启用 tauri-plugin-drag"
+          git push origin HEAD:main
+      - name: Dispatch ios.yml
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh workflow run ios.yml --ref main -f profile=release
