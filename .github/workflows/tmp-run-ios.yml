@@ -1,0 +1,33 @@
+name: tmp-run-ios
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/tmp-run-ios.yml
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Dispatch ios.yml
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh workflow run ios.yml --ref main -f profile=release
+      - name: Cancel debug run triggered by this push
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          sleep 8
+          gh run list --workflow=debug.yml --limit 20 --json databaseId,headSha,status \
+            | python3 -c 'import json,os,sys; runs=json.load(sys.stdin); [print(r["databaseId"]) for r in runs if r.get("headSha")==os.environ["SHA"] and r.get("status") not in ("completed",)]' \
+            | while read -r id; do [ -n "$id" ] && gh run cancel "$id" || true; done
