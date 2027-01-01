@@ -490,6 +490,12 @@ fn start_server(state: &NetRenderState, app: AppHandle) -> Result<()> {
         while !stop2.load(Ordering::Relaxed) {
             match listener.accept() {
                 Ok((mut stream, peer)) => {
+                    // Windows 上 accept 出来的 socket 会继承监听 socket 的非阻塞模式；
+                    // 若不显式切回阻塞，上传到一半 read_exact 会立即返回 10035 (WSAEWOULDBLOCK)。
+                    if let Err(e) = stream.set_nonblocking(false) {
+                        tracing::warn!("[网上渲染] 连接 {} 切换阻塞模式失败：{e}", peer);
+                        continue;
+                    }
                     if ACTIVE_CONNECTIONS.fetch_add(1, Ordering::AcqRel) >= MAX_CONNECTIONS {
                         ACTIVE_CONNECTIONS.fetch_sub(1, Ordering::AcqRel);
                         let _ = stream.set_write_timeout(Some(Duration::from_millis(500)));
