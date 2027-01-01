@@ -306,7 +306,7 @@ fn view_of(inner: &Arc<Mutex<Inner>>) -> NetRenderView {
     let addresses = local_ips();
     let share_urls = addresses
         .iter()
-        .map(|ip| format!("http://{ip}:{}/s/{share_token}", config.port))
+        .map(|ip| format!("http://{ip}:{}/s/{share_token}/", config.port))
         .collect();
     NetRenderView {
         running,
@@ -804,6 +804,15 @@ fn respond_json(stream: &mut TcpStream, status: u16, value: &Value) -> Result<()
         _ => "Error",
     };
     write_response(stream, status, reason, "application/json", &body)
+}
+
+fn write_redirect(stream: &mut TcpStream, location: &str) -> Result<()> {
+    let head = format!(
+        "HTTP/1.1 301 Moved Permanently\r\nLocation: {location}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+    );
+    stream.write_all(head.as_bytes())?;
+    stream.flush()?;
+    Ok(())
 }
 
 fn hex_val(b: u8) -> Option<u8> {
@@ -1847,14 +1856,24 @@ fn handle_share(
     }
     if method == "GET" && path.starts_with("/s/") {
         let rest = path.trim_start_matches("/s/");
-        // `/s/<token>` 展示分享页；`/s/<token>/assets/...` 提供静态资源
-        let (token, asset) = match rest.split_once('/') {
-            Some((t, a)) => (t, a),
-            None => (rest, ""),
+        // `/s/<token>` 301 到 `/s/<token>/`，否则浏览器以 `/s/<token>` 为基址解析 `./assets/...`
+        // 会请求到 `/s/assets/...` 而丢失 token；`/s/<token>/assets/...` 提供静态资源。
+        let (token, asset, has_slash) = match rest.split_once('/') {
+            Some((t, a)) => (t, a, true),
+            None => (rest, "", false),
         };
         let expected = lock_inner(inner).share_token.clone();
         if token != expected {
             return write_response(stream, 404, "Not Found", "text/plain; charset=utf-8", b"link expired").map(|_| true);
+        }
+        if !has_slash {
+            let mut location = format!("/s/{token}/");
+            if !query.is_empty() {
+                location.push('?');
+                location.push_str(query);
+            }
+            write_redirect(stream, &location)?;
+            return Ok(true);
         }
         serve_share_static(stream, asset)?;
         return Ok(true);

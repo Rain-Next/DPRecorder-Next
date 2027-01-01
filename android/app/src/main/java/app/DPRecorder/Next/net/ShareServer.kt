@@ -54,7 +54,7 @@ class ShareServer(
     val port: Int get() = server?.localPort ?: 0
 
     val urls: List<String>
-        get() = if (running.get()) localIps().map { "http://$it:$port/s/$token" } else emptyList()
+        get() = if (running.get()) localIps().map { "http://$it:$port/s/$token/" } else emptyList()
 
     fun regenToken() {
         token = UUID.randomUUID().toString().replace("-", "").take(16)
@@ -158,9 +158,17 @@ class ShareServer(
             }
             method == "GET" && path.startsWith("/s/") -> {
                 val rest = path.removePrefix("/s/")
+                val hasSlash = rest.contains('/')
                 val (got, asset) = splitOnce(rest, '/') ?: (rest to "")
                 if (got != token) {
                     respondRaw(out, 404, "text/plain; charset=utf-8", "link expired".toByteArray())
+                    return
+                }
+                // `/s/<token>` 必须 301 到 `/s/<token>/`：分享页使用相对资源路径 `./assets/...`，
+                // 缺少尾斜杠时浏览器会解析成 `/s/assets/...`，丢掉 token 全部 404。
+                if (!hasSlash) {
+                    val suffix = if (query.isNotEmpty()) "?$query" else ""
+                    respondRedirect(out, "/s/$got/$suffix")
                     return
                 }
                 serveAsset(out, asset)
@@ -327,6 +335,12 @@ class ShareServer(
 
     private fun respondJson(out: java.io.OutputStream, status: Int, json: JSONObject) {
         respondRaw(out, status, "application/json; charset=utf-8", json.toString().toByteArray(Charsets.UTF_8))
+    }
+
+    private fun respondRedirect(out: java.io.OutputStream, location: String) {
+        val head = "HTTP/1.1 301 Moved Permanently\r\nLocation: $location\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        out.write(head.toByteArray(Charsets.ISO_8859_1))
+        out.flush()
     }
 
     private fun respondRaw(out: java.io.OutputStream, status: Int, contentType: String, body: ByteArray) {
