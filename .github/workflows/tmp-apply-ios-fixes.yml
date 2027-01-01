@@ -19,8 +19,8 @@ jobs:
         run: |
           set -euo pipefail
           cat .github/tmp-ios-patch.b64.part0 .github/tmp-ios-patch.b64.part1 .github/tmp-ios-patch.b64.part2 .github/tmp-ios-patch.b64.part3 | base64 -d | gunzip > /tmp/ios-fix.patch
-          git apply --check /tmp/ios-fix.patch
-          git apply /tmp/ios-fix.patch
+          git apply --check --exclude=.github/workflows/ios.yml /tmp/ios-fix.patch
+          git apply --exclude=.github/workflows/ios.yml /tmp/ios-fix.patch
           git rm .github/workflows/tmp-apply-ios-fixes.yml .github/tmp-ios-patch.b64.part0 .github/tmp-ios-patch.b64.part1 .github/tmp-ios-patch.b64.part2 .github/tmp-ios-patch.b64.part3
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
