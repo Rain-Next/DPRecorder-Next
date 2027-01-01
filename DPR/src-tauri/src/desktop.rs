@@ -130,14 +130,17 @@ pub fn run() -> Result<()> {
         .unwrap();
     let _guard = rt.enter();
 
-    let app =
+    let builder =
         tauri::Builder::default()
             .plugin(tauri_plugin_os::init())
             .plugin(tauri_plugin_fs::init())
             .plugin(tauri_plugin_http::init())
             .plugin(tauri_plugin_shell::init())
-            .plugin(tauri_plugin_dialog::init())
-            .plugin(tauri_plugin_drag::init())
+            .plugin(tauri_plugin_dialog::init());
+    #[cfg(not(target_os = "ios"))]
+    let builder = builder.plugin(tauri_plugin_drag::init());
+    let app =
+        builder
             .plugin(tauri_plugin_opener::init())
             .plugin(
                 tauri_plugin_prevent_default::Builder::new()
