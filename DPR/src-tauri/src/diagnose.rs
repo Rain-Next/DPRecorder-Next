@@ -318,6 +318,26 @@ fn system_line() -> String {
     }
 }
 
+#[cfg(target_os = "ios")]
+fn system_line() -> String {
+    format!("iOS（{}）", std::env::consts::ARCH)
+}
+
+#[cfg(target_os = "ios")]
+fn cpu_info() -> Option<String> {
+    None
+}
+
+#[cfg(target_os = "ios")]
+fn memory_info() -> Option<String> {
+    None
+}
+
+#[cfg(target_os = "ios")]
+fn gpu_info() -> Option<String> {
+    None
+}
+
 #[cfg(target_os = "macos")]
 fn system_line() -> String {
     let version = run_capture("sw_vers", &["-productVersion"], Duration::from_secs(4))

@@ -86,15 +86,19 @@ pub async fn open_debug_window(
             return Ok(());
         }
 
-        let window = tauri::WebviewWindowBuilder::new(
+        let mut builder = tauri::WebviewWindowBuilder::new(
             &app,
             DEBUG_WINDOW_LABEL,
             tauri::WebviewUrl::App("index.html?debug=1".into()),
         )
         // 无系统标题栏：标题栏由页面自己画（与 DPEditor、主窗口一致），
         // 否则会多出一条重复的标题栏。
-        .title("DPDebugger")
-        .decorations(false)
+        .title("DPDebugger");
+        #[cfg(not(target_os = "ios"))]
+        {
+            builder = builder.decorations(false);
+        }
+        let window = builder
         .inner_size(1500.0, 900.0)
         .min_inner_size(1000.0, 640.0)
         .build()?;

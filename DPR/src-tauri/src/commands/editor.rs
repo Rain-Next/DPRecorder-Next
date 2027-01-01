@@ -84,15 +84,19 @@ pub(crate) async fn open_editor_window(
             return Ok(());
         }
 
-        let window = tauri::WebviewWindowBuilder::new(
+        let mut builder = tauri::WebviewWindowBuilder::new(
             &app,
             EDITOR_WINDOW_LABEL,
             tauri::WebviewUrl::App("index.html?editor=1".into()),
         )
         // 无系统标题栏：和主窗口一样，标题栏由页面自己画（那条 `.editor-titlebar`
         // 同时是拖拽区与窗口按钮），否则会多出一条重复的标题栏。
-        .title("DPEditor")
-        .decorations(false)
+        .title("DPEditor");
+        #[cfg(not(target_os = "ios"))]
+        {
+            builder = builder.decorations(false);
+        }
+        let window = builder
         .inner_size(1600.0, 1000.0)
         .min_inner_size(1100.0, 700.0)
         .build()?;

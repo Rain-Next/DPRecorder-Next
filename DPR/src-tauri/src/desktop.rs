@@ -632,6 +632,7 @@ pub fn run() -> Result<()> {
         if let Err(err) = window.set_size(tauri::LogicalSize::new(width as f64, height as f64)) {
             warn!("[窗口] 恢复窗口大小失败：{}", err);
         }
+        #[cfg(not(target_os = "ios"))]
         if state.maximized {
             if let Err(err) = window.maximize() {
                 warn!("[窗口] 恢复最大化状态失败：{}", err);
