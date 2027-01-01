@@ -36,7 +36,7 @@ class ShareServer(
         val id: String,
         val fileName: String,
         val chartPath: String,
-        val outputPath: String,
+        var outputPath: String,
         var exportId: String = "",
         var status: String = "receiving",
         var message: String = "正在接收…",
