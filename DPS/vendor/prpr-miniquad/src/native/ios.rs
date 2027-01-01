@@ -286,11 +286,7 @@ pub fn define_app_delegate() -> *const Class {
 
             let main_screen: ObjcId = msg_send![class!(UIScreen), mainScreen];
             let screen_rect: NSRect = msg_send![main_screen, bounds];
-            let mut screen_scale: f64 = msg_send![main_screen, scale];
-
-            if conf.high_dpi {
-                screen_scale *= 2.;
-            }
+            let screen_scale: f64 = msg_send![main_screen, scale];
 
             let (screen_width, screen_height) = (
                 (screen_rect.size.width * screen_scale) as i32,

@@ -54,6 +54,8 @@ static ACTIVE_CONNECTIONS: AtomicU64 = AtomicU64::new(0);
 const MAX_ACTIVE_TASKS: usize = 8;
 /// 单个渲染子进程的最长运行时间（秒），超时强制结束。
 const RENDER_TIMEOUT_SECS: u64 = 10 * 60;
+/// 链接分享的大文件上传 / 成片下载期间单次读写的空闲超时（秒）。
+const SHARE_TRANSFER_TIMEOUT_SECS: u64 = 600;
 
 /// 同一时刻只跑一个渲染子进程（DPRecorder-Next 的渲染引擎独占 GL 上下文 / 音频设备）。
 static RENDER_LOCK: Mutex<()> = Mutex::new(());
@@ -1133,6 +1135,8 @@ fn stream_to_file(
         let mut file = File::create(&tmp)?;
         let mut total: u64 = 0;
         let mut last_emit = Instant::now() - Duration::from_secs(1);
+        // chunked 上传没有 Content-Length，无法计算百分比：进度保持 0，完成后再置 100%。
+        let size_known = size > 0;
         let total_hint = size.max(1);
         // 实际上限：不超过声明的 size（声明为 0 时不按声明限制），同时绝不超过单文件上限。
         let limit = if size > 0 { size.min(MAX_FILE_BYTES) } else { MAX_FILE_BYTES };
@@ -1144,7 +1148,11 @@ fn stream_to_file(
                     let mut i = lock_inner(inner);
                     if let Some(t) = i.tasks.iter_mut().find(|t| t.id == task_id) {
                         t.received = total;
-                        t.progress = ((total as f64 / total_hint as f64) * 100.0).clamp(0.0, 99.0);
+                        t.progress = if size_known {
+                            ((total as f64 / total_hint as f64) * 100.0).clamp(0.0, 99.0)
+                        } else {
+                            0.0
+                        };
                         t.updated_at = now_ms();
                     }
                 }
@@ -1203,6 +1211,14 @@ fn stream_to_file(
             let _ = fs::remove_file(path);
         }
         fs::rename(&tmp, path).with_context(|| format!("重命名到 {} 失败", path.display()))?;
+        {
+            let mut i = lock_inner(inner);
+            if let Some(t) = i.tasks.iter_mut().find(|t| t.id == task_id) {
+                t.size = total;
+                t.received = total;
+                t.updated_at = now_ms();
+            }
+        }
         Ok(())
     })();
     if result.is_err() {
@@ -1663,7 +1679,13 @@ fn serve_share_static(stream: &mut TcpStream, asset: &str) -> Result<()> {
                 return write_response(stream, 200, "OK", share_mime(rel), &data);
             }
         }
-        // SPA 兜底：未找到的资源回 index.html
+        // 静态资源（目录下的文件）缺失时不能拿 index.html 顶着 MIME 返回；只给
+        // 无扩展名的前端路由（如 `/s/<token>/`）走 index.html 兜底。
+        let is_asset_path = rel.starts_with("assets/") || rel.rsplit('/').next().unwrap_or(rel).contains('.');
+        if is_asset_path && rel != "index.html" {
+            return write_response(stream, 404, "Not Found", "text/plain; charset=utf-8", b"asset not found");
+        }
+        // SPA 兜底：未找到的页面路由回 index.html
         if let Ok(data) = fs::read(dir.join("index.html")) {
             return write_response(stream, 200, "OK", "text/html; charset=utf-8", &data);
         }
@@ -1674,6 +1696,7 @@ fn serve_share_static(stream: &mut TcpStream, asset: &str) -> Result<()> {
 }
 
 fn write_file_response(stream: &mut TcpStream, path: &Path) -> Result<()> {
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(SHARE_TRANSFER_TIMEOUT_SECS)));
     let len = fs::metadata(path)?.len();
     let head = format!(
         "HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\nContent-Length: {len}\r\nConnection: close\r\n\r\n"
@@ -1700,7 +1723,9 @@ fn handle_share_upload(
     if !share_token_ok(inner, query) {
         return respond_json(stream, 403, &json!({"message": "分享链接已失效，请刷新链接"}));
     }
-    let raw_name = percent_decode(&query_get(query, "name").unwrap_or_default());
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(SHARE_TRANSFER_TIMEOUT_SECS)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(SHARE_TRANSFER_TIMEOUT_SECS)));
+    let raw_name = query_get(query, "name").unwrap_or_default();
     let name = safe_file_name(&raw_name);
     if !is_chart_file(&name) {
         return respond_json(stream, 400, &json!({"message": "只接受 .pez / .zip / .json / .pec 谱面文件"}));
@@ -1778,8 +1803,6 @@ fn handle_share(
     if method == "GET" && path == "/api/share/config" {
         let view = view_of(inner);
         return respond_json(stream, 200, &json!({
-            "token": view.share_token,
-            "urls": view.share_urls,
             "port": view.port,
             "autoRender": view.config.auto_render,
             "maxBytes": MAX_FILE_BYTES,

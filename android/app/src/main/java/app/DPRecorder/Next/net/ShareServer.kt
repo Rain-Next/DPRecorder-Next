@@ -113,12 +113,10 @@ class ShareServer(
         when {
             method == "GET" && path == "/api/share/config" -> {
                 respondJson(out, 200, JSONObject()
-                    .put("token", token)
                     .put("port", port)
                     .put("autoRender", true)
                     .put("maxBytes", MAX_FILE_BYTES)
-                    .put("deviceAlias", alias)
-                    .put("urls", JSONArray(urls)))
+                    .put("deviceAlias", alias))
             }
             method == "GET" && path == "/api/share/tasks" -> {
                 if (!tokenOk(query)) {
@@ -140,7 +138,8 @@ class ShareServer(
                 respondJson(out, 200, JSONObject().put("tasks", arr))
             }
             method == "POST" && path == "/api/share/upload" -> {
-                handleUpload(input, out, query, len)
+                val chunked = headers["transfer-encoding"]?.contains("chunked", ignoreCase = true) == true
+                handleUpload(input, out, query, len, chunked)
             }
             method == "GET" && path.startsWith("/api/share/video/") -> {
                 if (!tokenOk(query)) {
@@ -175,15 +174,23 @@ class ShareServer(
         return got.isNotEmpty() && got == token
     }
 
-    private fun handleUpload(input: BufferedInputStream, out: java.io.OutputStream, query: String, len: Long) {
+    private fun handleUpload(input: BufferedInputStream, out: java.io.OutputStream, query: String, len: Long, chunked: Boolean) {
         if (!tokenOk(query)) {
             respondJson(out, 403, JSONObject().put("message", "分享链接已失效，请刷新链接"))
             return
         }
-        val rawName = runCatching { URLDecoder.decode(queryParam(query, "name"), "UTF-8") }.getOrDefault("")
+        val rawName = queryParam(query, "name")
         val name = safeName(rawName)
         if (!isChartFile(name)) {
             respondJson(out, 400, JSONObject().put("message", "只接受 .pez / .zip / .json / .pec 谱面文件"))
+            return
+        }
+        if (chunked || len < 0) {
+            respondJson(out, 411, JSONObject().put("message", "上传缺少 Content-Length，暂不支持 chunked 上传"))
+            return
+        }
+        if (len == 0L) {
+            respondJson(out, 400, JSONObject().put("message", "上传文件为空"))
             return
         }
         if (len > MAX_FILE_BYTES) {
@@ -206,14 +213,16 @@ class ShareServer(
             var remaining = len
             java.io.FileOutputStream(tmp).use { fos ->
                 val buf = ByteArray(64 * 1024)
-                while (remaining != 0L) {
-                    val want = if (remaining < 0) buf.size else minOf(remaining, buf.size.toLong()).toInt()
+                while (remaining > 0L) {
+                    val want = minOf(remaining, buf.size.toLong()).toInt()
                     val n = input.read(buf, 0, want)
                     if (n < 0) break
+                    if (n == 0) continue
                     fos.write(buf, 0, n)
-                    if (remaining > 0) remaining -= n
+                    remaining -= n
                 }
             }
+            if (remaining != 0L) throw java.io.IOException("上传不完整，缺少 $remaining 字节")
             if (target.exists()) target.delete()
             if (!tmp.renameTo(target)) {
                 tmp.copyTo(target, overwrite = true)
@@ -265,14 +274,25 @@ class ShareServer(
             respondRaw(out, 400, "text/plain; charset=utf-8", "invalid asset".toByteArray())
             return
         }
-        val data = runCatching { context.assets.open("share/$rel").use { it.readBytes() } }
-            .getOrElse { runCatching { context.assets.open("share/index.html").use { it.readBytes() } }.getOrNull() }
-        if (data == null) {
+        val direct = runCatching { context.assets.open("share/$rel").use { it.readBytes() } }.getOrNull()
+        if (direct != null) {
+            respondRaw(out, 200, mimeOf(rel), direct)
+            return
+        }
+        // 静态资源（目录下的文件）缺失时不能拿 index.html 顶着 MIME 返回；只给
+        // 无扩展名的前端路由（如 `/s/<token>/`）走 index.html 兜底。
+        val isAssetPath = rel.startsWith("assets/") || rel.substringAfterLast('/').contains('.')
+        if (isAssetPath && rel != "index.html") {
+            respondRaw(out, 404, "text/plain; charset=utf-8", "asset not found".toByteArray())
+            return
+        }
+        val index = runCatching { context.assets.open("share/index.html").use { it.readBytes() } }.getOrNull()
+        if (index == null) {
             respondRaw(out, 503, "text/html; charset=utf-8",
                 "分享页资源未构建，请执行 pnpm build:share".toByteArray(Charsets.UTF_8))
             return
         }
-        respondRaw(out, 200, mimeOf(rel), data)
+        respondRaw(out, 200, "text/html; charset=utf-8", index)
     }
 
     private fun readHead(input: BufferedInputStream): Triple<String, String, Map<String, String>> {
@@ -312,8 +332,8 @@ class ShareServer(
     private fun respondRaw(out: java.io.OutputStream, status: Int, contentType: String, body: ByteArray) {
         val reason = when (status) {
             200 -> "OK"; 400 -> "Bad Request"; 403 -> "Forbidden"; 404 -> "Not Found"
-            413 -> "Payload Too Large"; 429 -> "Too Many Requests"; 500 -> "Internal Server Error"
-            503 -> "Service Unavailable"; else -> "OK"
+            411 -> "Length Required"; 413 -> "Payload Too Large"; 429 -> "Too Many Requests"
+            500 -> "Internal Server Error"; 503 -> "Service Unavailable"; else -> "OK"
         }
         val head = "HTTP/1.1 $status $reason\r\nContent-Type: $contentType\r\nContent-Length: ${body.size}\r\nConnection: close\r\n\r\n"
         out.write(head.toByteArray(Charsets.ISO_8859_1))
