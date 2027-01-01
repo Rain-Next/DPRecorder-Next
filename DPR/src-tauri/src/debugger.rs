@@ -105,6 +105,8 @@ pub async fn open_debug_window(
 
         // 后建的窗口不一定拿到前台激活，显式抬到前面，
         // 否则点「调试」看着像什么都没发生（窗口开在主窗口背后）。
+        // `unminimize` 只有桌面平台有实现，iOS 上直接跳过。
+        #[cfg(not(target_os = "ios"))]
         window.unminimize()?;
         window.show()?;
         window.set_focus()?;

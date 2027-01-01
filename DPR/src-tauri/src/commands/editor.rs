@@ -102,6 +102,8 @@ pub(crate) async fn open_editor_window(
         .build()?;
 
         // 后建的窗口不一定拿到前台激活，显式抬到前面。
+        // `unminimize` 只有桌面平台有实现，iOS 上直接跳过。
+        #[cfg(not(target_os = "ios"))]
         window.unminimize()?;
         window.show()?;
         window.set_focus()?;
