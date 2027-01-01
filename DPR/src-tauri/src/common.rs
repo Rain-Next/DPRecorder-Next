@@ -1641,3 +1641,93 @@ mod tests {
         assert!(first.join("chart.json").is_file());
     }
 }
+
+/// 平台化展示版本号：`1.4.7-windows` / `1.4.7-macos` / `1.4.7-linux-deb` 等。
+///
+/// 基础版本取自 workspace `Cargo.toml` 的 `version`（Android 需要保持 `1.4.7-android`
+/// 的 `<数字>-android` 形式作为 versionName），这里只取数字段再拼当前平台 / 打包格式。
+/// Android 不走这里：前端用 Tauri 的 `getVersion()`，值来自 `PackageInfo.versionName`。
+pub fn platform_version() -> String {
+    let pkg = env!("CARGO_PKG_VERSION");
+    let base = pkg.split('-').next().unwrap_or(pkg);
+    format!("{base}-{}", platform_suffix())
+}
+
+#[allow(unreachable_code)]
+fn platform_suffix() -> &'static str {
+    #[cfg(target_os = "windows")]
+    {
+        return "windows";
+    }
+    #[cfg(target_os = "macos")]
+    {
+        return "macos";
+    }
+    #[cfg(target_os = "linux")]
+    {
+        return linux_pkg_suffix();
+    }
+    "unknown"
+}
+
+/// Linux 没有统一后缀：按实际运行形态判断是哪种包。
+/// - AppImage 运行时自带 `APPIMAGE` 环境变量；
+/// - deb / rpm / pacman 都装在 `/usr` 下，便携 tar.gz 解压在用户自己目录；
+/// - 再查各包管理器的本地库确认包名（deb / rpm / Arch pacman 包名都是 `dprecorder-next`）。
+#[cfg(target_os = "linux")]
+fn linux_pkg_suffix() -> &'static str {
+    if std::env::var_os("APPIMAGE").is_some_and(|v| !v.is_empty()) {
+        return "linux-appimage";
+    }
+    let installed = std::env::current_exe()
+        .ok()
+        .and_then(|p| p.canonicalize().ok())
+        .map(|p| {
+            let s = p.to_string_lossy();
+            s.starts_with("/usr/") || s.starts_with("/opt/")
+        })
+        .unwrap_or(false);
+    if !installed {
+        return "linux-tar.gz";
+    }
+    if pacman_installed() {
+        return "linux-pacman";
+    }
+    if dpkg_installed() {
+        return "linux-deb";
+    }
+    if rpm_installed() {
+        return "linux-rpm";
+    }
+    "linux"
+}
+
+#[cfg(target_os = "linux")]
+fn pacman_installed() -> bool {
+    let Ok(entries) = std::fs::read_dir("/var/lib/pacman/local") else {
+        return false;
+    };
+    entries.flatten().any(|e| {
+        let name = e.file_name().to_string_lossy().into_owned();
+        name == "dprecorder-next" || name.starts_with("dprecorder-next-")
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn dpkg_installed() -> bool {
+    let Ok(status) = std::fs::read_to_string("/var/lib/dpkg/status") else {
+        return false;
+    };
+    status
+        .lines()
+        .any(|line| line.trim() == "Package: dprecorder-next")
+}
+
+#[cfg(target_os = "linux")]
+fn rpm_installed() -> bool {
+    std::process::Command::new("rpm")
+        .args(["-q", "--quiet", "dprecorder-next"])
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
+}

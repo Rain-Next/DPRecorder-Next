@@ -130,16 +130,31 @@ fn set_time(t: f64) {
 ///     报一次 `exited` 给宿主。
 struct HostRoot {
     entered: bool,
+    /// 上一次回到这里是加载失败（已经报过 `failed`）：别再误报成 `exited`（那会让宿主以为用户自己退了）。
+    failed: bool,
 }
 
 impl Scene for HostRoot {
     fn enter(&mut self, _tm: &mut TimeManager, _target: Option<RenderTarget>) -> Result<()> {
-        if self.entered {
+        if self.entered && !self.failed {
             RUNNING.store(false, Ordering::Relaxed);
             set_time(0.);
             report(r#"{"type":"exited"}"#.to_owned());
         }
+        self.failed = false;
         self.entered = true;
+        Ok(())
+    }
+
+    /// 子场景 `PopWithResult` 把错误交回根场景时，这里把它报成 `failed` 并打到 logcat，
+    /// 否则错误信息会被吞掉、界面只看到一次莫名其妙的 `exited`。
+    fn on_result(&mut self, _tm: &mut TimeManager, result: Box<dyn Any>) -> Result<()> {
+        if let Some(err) = result.downcast_ref::<anyhow::Error>() {
+            let msg = format!("{err:#}");
+            crate::log_error(&format!("game load failed: {msg}"));
+            report(format!(r#"{{"type":"failed","message":{}}}"#, json_str(&msg)));
+            self.failed = true;
+        }
         Ok(())
     }
 
@@ -354,10 +369,10 @@ async fn load_native(
     stage("LoadingScene ok");
 
     match main {
-        Some(m) => m.set_scene(Box::new(HostRoot { entered: false }))?,
+        Some(m) => m.set_scene(Box::new(HostRoot { entered: false, failed: false }))?,
         None => {
             *main = Some(
-                Main::new(Box::new(HostRoot { entered: false }), TimeManager::default(), None)
+                Main::new(Box::new(HostRoot { entered: false, failed: false }), TimeManager::default(), None)
                     .await
                     .context("创建 Main 失败")?,
             )

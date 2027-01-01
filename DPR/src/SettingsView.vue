@@ -587,17 +587,26 @@ function resetUiMemory() {
   toast(t('dev-reset-done'), 'success');
 }
 
-/* 复制设备信息：版本号跟后端要一次（预览环境没有这个命令，就写「未知」），其余从 WebView 拿 */
+/* 复制设备信息：版本号与系统级字段（系统 / CPU / 内存 / 显卡 / 路径…）跟后端要，
+ * 预览环境或 Android（没有 device_info 命令）取不到就当空，其余从 WebView 拿 */
 const copyingInfo = ref(false);
 async function copyDeviceInfo() {
   copyingInfo.value = true;
   let version = '未知';
   try {
-    version = await getVersion();
+    const android = typeof __DPR_ANDROID__ !== 'undefined' && __DPR_ANDROID__;
+    version = android ? await getVersion() : await invoke<string>('app_version');
   } catch {
     /* 取不到版本不影响其余字段，留着「未知」 */
   }
-  const ok = await copyText(deviceInfoText(version));
+  let systemLines: string[] = [];
+  try {
+    const res = await invoke<string[]>('device_info');
+    if (Array.isArray(res)) systemLines = res.map(String);
+  } catch {
+    /* 没有这个命令（Android / 预览）：只用浏览器侧字段 */
+  }
+  const ok = await copyText(deviceInfoText(version, systemLines));
   copyingInfo.value = false;
   toast(ok ? t('dev-copy-info-done') : t('dev-copy-info-fail'), ok ? 'success' : 'error');
 }

@@ -184,9 +184,12 @@ impl GraphicsContext {
                 force_fallback_adapter: false,
             },
         ));
-        let caps = surface.get_capabilities(
-            &adapter.expect("DPR: surface adapter unavailable"),
-        );
+        // Surface 已销毁 / 窗口正在销毁（退出游玩页时常见）：拿不到兼容的 adapter。
+        // 直接跳过重配即可，别 expect panic 把渲染线程掀掉。
+        let Some(adapter) = adapter else {
+            return;
+        };
+        let caps = surface.get_capabilities(&adapter);
         let format = caps
             .formats
             .iter()
@@ -1230,6 +1233,31 @@ struct VsOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
     (pipeline, bgl, sampler)
 }
 
+/// `Device::pop_error_scope()` 的 future 只有在设备被 poll 推进后才会完成。
+/// 在渲染线程上直接 `pollster::block_on(...)` 会永远等下去（安卓 Vulkan 上表现为
+/// 加载页卡在「加载中...」—— 谱面解析完后开始编译 fxaa / 资源材质，第一次走到这里就挂住）。
+/// 这里手动轮流 poll future 与设备，直到错误作用域给出结果。
+fn wait_error_scope(device: &wgpu::Device) -> Option<wgpu::Error> {
+    use std::future::Future;
+    use std::task::{Context, Poll, Wake, Waker};
+
+    struct NoopWake;
+    impl Wake for NoopWake {
+        fn wake(self: std::sync::Arc<Self>) {}
+    }
+    let waker = Waker::from(std::sync::Arc::new(NoopWake));
+    let mut cx = Context::from_waker(&waker);
+    let mut future = Box::pin(device.pop_error_scope());
+    for _ in 0..100_000 {
+        if let Poll::Ready(err) = future.as_mut().poll(&mut cx) {
+            return err;
+        }
+        let _ = device.poll(wgpu::Maintain::Wait);
+        std::thread::yield_now();
+    }
+    None
+}
+
 impl Shader {
     pub fn new(
         ctx: &mut GraphicsContext,
@@ -1251,7 +1279,7 @@ impl Shader {
             label: Some("dpr-vk-fs"),
             source: wgpu::ShaderSource::SpirV(Cow::Owned(compiled.fs.clone())),
         });
-        if let Some(err) = pollster::block_on(device.pop_error_scope()) {
+        if let Some(err) = wait_error_scope(&device) {
             return Err(ShaderError::LinkError(format!(
                 "Vulkan shader validation failed: {err}"
             )));

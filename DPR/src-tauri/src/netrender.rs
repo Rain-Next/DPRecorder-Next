@@ -1668,7 +1668,8 @@ fn serve_share_static(stream: &mut TcpStream, asset: &str) -> Result<()> {
             return write_response(stream, 200, "OK", "text/html; charset=utf-8", &data);
         }
     }
-    let fallback = b"<!doctype html><html lang=zh-CN><meta charset=utf-8><title>DPRecorder-Next</title><body style='font:14px sans-serif;padding:32px'>分享页资源未构建。请在 DPR 目录执行 <code>pnpm build:share</code> 后重启服务。</body></html>";
+    // 不能写 `b"..."`：Rust 的字节串只允许 ASCII，中文需要 UTF-8 普通字符串再取字节。
+    let fallback = "<!doctype html><html lang=zh-CN><meta charset=utf-8><title>DPRecorder-Next</title><body style='font:14px sans-serif;padding:32px'>分享页资源未构建。请在 DPR 目录执行 <code>pnpm build:share</code> 后重启服务。</body></html>".as_bytes();
     write_response(stream, 503, "Service Unavailable", "text/html; charset=utf-8", fallback)
 }
 

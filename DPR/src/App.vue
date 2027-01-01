@@ -63,7 +63,8 @@ import { pickActiveTask, useTasks } from './tasks';
 import { pageReady } from './pageLoad';
 import { PARTS, usePart, type PartId } from './parts';
 const appWindow = getCurrentWindow();
-/** 标题栏上显示的版本号：取自 `src-tauri/Cargo.toml` 的 `version`（`tauri.conf.json` 里没有版本号） */
+/** 标题栏上显示的版本号：Android 取 `versionName`（`1.4.7-android`），桌面端走后端 `app_version`
+ *  （`1.4.7-windows` / `1.4.7-macos` / `1.4.7-linux-<包格式>`，基础版本同样来自 workspace `Cargo.toml`） */
 const appVersion = ref('');
 const isAndroidBuild = typeof __DPR_ANDROID__ !== 'undefined' && __DPR_ANDROID__;
 const theme = useTheme();
@@ -617,7 +618,9 @@ onMounted(async () => {
   ensureFFmpeg();
   void checkForUpdate();
   try {
-    appVersion.value = await getVersion();
+    // 版本号按平台区分：Android 用 Kotlin 侧 PackageInfo.versionName（1.4.7-android），
+    // 桌面端走后端 `app_version`（1.4.7-windows / 1.4.7-macos / 1.4.7-linux-<包格式>）。
+    appVersion.value = isAndroidBuild ? await getVersion() : await invoke<string>('app_version');
   } catch (error) {
     // 拿不到就当没有版本号，标题栏少一段字，不影响别的功能
     console.error('Error reading app version:', error);

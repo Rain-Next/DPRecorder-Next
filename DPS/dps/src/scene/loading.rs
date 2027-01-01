@@ -149,6 +149,9 @@ impl Scene for LoadingScene {
                     }
                     Some(game_scene) => {
                         self.load_task = None;
+                        if let Err(err) = &game_scene {
+                            crate::diag!("GameScene 创建失败: {err:#}");
+                        }
                         self.next_scene =
                             Some(game_scene.map_or_else(|e| NextScene::PopWithResult(Box::new(e)), |it| NextScene::Replace(Box::new(it))));
                         self.finish_time = tm.now() + BEFORE_TIME;

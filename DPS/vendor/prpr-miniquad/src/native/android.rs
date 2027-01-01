@@ -4,7 +4,7 @@ use crate::{
     GraphicsContext,
 };
 
-use std::{cell::RefCell, sync::mpsc, thread};
+use std::{cell::RefCell, sync::atomic::{AtomicBool, Ordering}, sync::mpsc, thread};
 
 pub use crate::gl::{self, *};
 
@@ -459,6 +459,14 @@ unsafe fn create_native_window(surface: ndk_sys::jobject) -> *mut ndk_sys::ANati
     ndk_sys::ANativeWindow_fromSurface(env, surface)
 }
 
+/// 本进程是否已经通过 `initialize_android_context` 绑定过 ndk-context。
+///
+/// ndk-context 的 `initialize_android_context` 要求「每个进程只能调一次」（第二次会
+/// `assert!(previous.is_none())` 直接 abort）。同一进程里 Activity 重建（例如 `:play`
+/// 进程里退出 PlayActivity 后立刻又打开一张预览，旧进程还没被系统回收）会再次调用
+/// `initializeContext`，所以这里自己记录状态，重复调用时先释放旧绑定再重新绑定新 Activity。
+static CONTEXT_READY: AtomicBool = AtomicBool::new(false);
+
 #[no_mangle]
 pub unsafe extern "C" fn Java_quad_1native_QuadNative_initializeContext(
     env: *mut ndk_sys::JNIEnv,
@@ -467,6 +475,10 @@ pub unsafe extern "C" fn Java_quad_1native_QuadNative_initializeContext(
 ) {
     let env = attach_jni_env();
     let activity_ref = (**env).NewGlobalRef.unwrap()(env, activity);
+    if CONTEXT_READY.swap(true, Ordering::SeqCst) {
+        // 同进程内重复初始化：先解绑旧 Activity，再绑新的
+        ndk_context::release_android_context();
+    }
     ndk_context::initialize_android_context(std::mem::transmute(VM), activity_ref as _);
 
     let mut env = unsafe { jni::JNIEnv::from_raw(env as *mut jni::sys::JNIEnv).unwrap() };
@@ -479,7 +491,10 @@ pub unsafe extern "C" fn Java_quad_1native_QuadNative_releaseContext(
     _: *mut ndk_sys::JNIEnv,
     _: ndk_sys::jobject,
 ) {
-    ndk_context::release_android_context();
+    // 没初始化过（或已释放）时不能调 release：ndk-context 内部同样有 assert!(previous.is_some())
+    if CONTEXT_READY.swap(false, Ordering::SeqCst) {
+        ndk_context::release_android_context();
+    }
 }
 
 #[no_mangle]

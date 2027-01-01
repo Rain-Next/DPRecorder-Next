@@ -156,6 +156,8 @@ pub fn run() -> Result<()> {
                 Ok(())
             })
             .invoke_handler(tauri::generate_handler![
+                app_version,
+                device_info,
                 exit_program,
                 open_output_folder,
                 open_dir,
@@ -527,7 +529,7 @@ pub fn run() -> Result<()> {
                 exit_program(0);
             }
             "version" | "--version" | "-V" | "-v" => {
-                println!("DPRecorder-Next {}", env!("CARGO_PKG_VERSION"));
+                println!("DPRecorder-Next {}", common::platform_version());
                 exit_program(0);
             }
             "render" => {
@@ -635,6 +637,27 @@ pub fn run() -> Result<()> {
     });
 
     Ok(())
+}
+
+/// 标题栏版本号：`1.4.7-windows` / `1.4.7-macos` / `1.4.7-linux-<包格式>`（见 `common::platform_version`）。
+#[tauri::command]
+fn app_version() -> String {
+    common::platform_version()
+}
+
+/// 开发者选项「设备信息」的桌面端字段（程序路径 / 系统 / CPU / 内存 / 显卡 / ffmpeg / 日志与输出目录）。
+/// 版本号与浏览器侧字段（UA、屏幕、语言…）由前端自己拼上。
+#[tauri::command]
+fn device_info() -> Vec<String> {
+    let mut lines: Vec<String> = diagnose::environment()
+        .into_iter()
+        .filter(|(key, _)| !matches!(*key, "程序" | "启动参数"))
+        .map(|(key, value)| format!("{key}: {value}"))
+        .collect();
+    if let Ok(dir) = common::default_output_dir() {
+        lines.push(format!("输出目录: {}", dir.display()));
+    }
+    lines
 }
 
 #[tauri::command]

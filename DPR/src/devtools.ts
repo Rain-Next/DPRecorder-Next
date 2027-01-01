@@ -131,14 +131,21 @@ function wrapInvoke() {
   }
 }
 
-/** 版本号由调用方给（`SettingsView` 已经跟后端要过一次），这里的其他字段都从 WebView 里拿 */
-export function deviceInfoText(version: string) {
+/**
+ * 复制用的设备信息文本。
+ * - `version`：调用方已经取到的版本号（Android 是 `1.4.7-android`，桌面端是 `1.4.7-windows` 等）
+ * - `systemLines`：桌面端后端 `device_info` 给的系统级字段（系统 / CPU / 内存 / 显卡 / 路径…），
+ *   Android 没有这个命令，传空数组即可
+ * 其余字段（UA、WebView、屏幕、线程、内存上限、语言）都从 WebView 里拿。
+ */
+export function deviceInfoText(version: string, systemLines: string[] = []) {
   const ua = navigator.userAgent;
   const webView = /Chrome\/([\d.]+)/.exec(ua)?.[1] ?? '未知';
   const screenText = `${window.screen.width}×${window.screen.height} @${window.devicePixelRatio}x`;
   const heap = (performance as Performance & { memory?: { jsHeapSizeLimit: number } }).memory;
   const lines = [
     `DPRecorder ${version}`,
+    ...systemLines,
     `UA: ${ua}`,
     `WebView: ${webView}`,
     `屏幕: ${screenText}（视口 ${window.innerWidth}×${window.innerHeight}）`,

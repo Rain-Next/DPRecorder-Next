@@ -359,6 +359,7 @@ impl ResourcePack {
             };
         }
         let info: ResPackInfo = serde_yaml::from_str(&String::from_utf8(fs.load_file("info.yml").await.context("Missing info.yml")?)?)?;
+        crate::diag!("resource pack: info.yml ok");
         let mut note_style = NoteStyle {
             click: load_tex!("click.png"),
             hold: load_tex!("hold.png"),
@@ -377,6 +378,7 @@ impl ResourcePack {
             hold_atlas: info.hold_atlas_mh,
         };
         note_style_mh.verify()?;
+        crate::diag!("resource pack: note textures ok");
         if info.hold_repeat {
             fn get_body(style: &mut NoteStyle) {
                 let pixels = style.hold.get_texture_data();
@@ -396,6 +398,7 @@ impl ResourcePack {
             get_body(&mut note_style_mh);
         }
         let hit_fx = image::load_from_memory(&fs.load_file("hit_fx.png").await.context("Missing hit_fx.png")?)?.into();
+        crate::diag!("resource pack: hit_fx ok");
 
         // 可选贴图：文件不存在（或不是图片）时返回 None，不当作错误
         async fn load_tex_opt(fs: &mut dyn FileSystem, path: &str) -> Option<SafeTexture> {
@@ -465,6 +468,7 @@ impl ResourcePack {
         // 密度填 0 或负数就等于「不铺」，那还不如用默认值；包里的 `noiseTiles` 才是作者意图。
         let noise_tiles = if info.noise_tiles > 0. { info.noise_tiles } else { default_noise_tiles() };
         let noise = load_noise(&mut *fs, noise_tiles, info.noise_mode).await;
+        crate::diag!("resource pack: noise ok");
 
         macro_rules! load_clip {
             ($path:literal) => {
@@ -539,23 +543,29 @@ impl ResourcePack {
                 }
             };
         }
+        let sfx_click = load_clip!("click");
+        let sfx_drag = load_clip!("drag");
+        let sfx_flick = load_clip!("flick");
+        crate::diag!("resource pack: hit sfx clips ok");
+        let endings = [
+            load_ending!("_ap"),
+            load_ending!("_fc"),
+            load_ending!("_v"),
+            load_ending!("_s"),
+            load_ending!("_a"),
+            load_ending!("_b"),
+            load_ending!("_c"),
+            load_ending!(""),
+        ];
+        crate::diag!("resource pack: ending clips ok");
         Ok(Self {
             info,
             note_style,
             note_style_mh,
-            sfx_click: load_clip!("click"),
-            sfx_drag: load_clip!("drag"),
-            sfx_flick: load_clip!("flick"),
-            endings: [
-                load_ending!("_ap"),
-                load_ending!("_fc"),
-                load_ending!("_v"),
-                load_ending!("_s"),
-                load_ending!("_a"),
-                load_ending!("_b"),
-                load_ending!("_c"),
-                load_ending!(""),
-            ],
+            sfx_click,
+            sfx_drag,
+            sfx_flick,
+            endings,
             hit_fx,
             digit_style,
             noise,

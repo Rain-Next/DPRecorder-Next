@@ -246,7 +246,7 @@ fn sanitize_name(title: &str) -> String {
 /// 报告开头那几行「这台机器是什么样」。诊断页也直接用它，成功时也能导出。
 pub(crate) fn environment() -> Vec<(&'static str, String)> {
     let mut out: Vec<(&'static str, String)> = Vec::new();
-    out.push(("程序", format!("DPRecorder-Next {}", env!("CARGO_PKG_VERSION"))));
+    out.push(("程序", format!("DPRecorder-Next {}", crate::common::platform_version())));
     out.push((
         "程序路径",
         std::env::current_exe()
@@ -279,13 +279,55 @@ pub(crate) fn environment() -> Vec<(&'static str, String)> {
     out
 }
 
-/// 「系统」这一行：`Windows 10.0.19045.5737（64 位）`。版本号取不到时只写系统名。
+/// 「系统」这一行：Windows 写 `Windows 10.0.19045.5737（64 位）`，
+/// Linux 写发行版名 + 内核（`Ubuntu 22.04.4 LTS（x86_64，内核 6.5.0，64 位）`），
+/// macOS 写 `macOS 14.5（aarch64）`。取不到版本号时退回平台名。
+#[cfg(target_os = "windows")]
 fn system_line() -> String {
     let version = os_version();
     if version.is_empty() {
-        format!("{}（{} 位）", std::env::consts::OS, usize::BITS)
+        format!("Windows（{} 位）", usize::BITS)
     } else {
         format!("Windows {version}（{} 位）", usize::BITS)
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn system_line() -> String {
+    let name = std::fs::read_to_string("/etc/os-release")
+        .ok()
+        .and_then(|text| {
+            text.lines().find_map(|line| {
+                line.strip_prefix("PRETTY_NAME=")
+                    .map(|value| value.trim().trim_matches('"').to_owned())
+            })
+        })
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| "Linux".to_owned());
+    let kernel = std::fs::read_to_string("/proc/sys/kernel/osrelease")
+        .map(|text| text.trim().to_owned())
+        .unwrap_or_default();
+    if kernel.is_empty() {
+        format!("{name}（{}，{} 位）", std::env::consts::ARCH, usize::BITS)
+    } else {
+        format!(
+            "{name}（{}，内核 {kernel}，{} 位）",
+            std::env::consts::ARCH,
+            usize::BITS
+        )
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn system_line() -> String {
+    let version = run_capture("sw_vers", &["-productVersion"], Duration::from_secs(4))
+        .map(|text| text.trim().to_owned())
+        .unwrap_or_default();
+    let arch = std::env::consts::ARCH;
+    if version.is_empty() {
+        format!("macOS（{arch}）")
+    } else {
+        format!("macOS {version}（{arch}）")
     }
 }
 
@@ -298,15 +340,11 @@ fn os_version() -> String {
     version_token(&text)
 }
 
-#[cfg(not(target_os = "windows"))]
-fn os_version() -> String {
-    String::new()
-}
-
 /// 从一段随系统语言变化的文本里取出第一个版本号。
 ///
 /// `ver` 的输出形如「Microsoft Windows [版本 10.0.19045.5737]」，按固定英文词去切会在中文系统上
 /// 留下整段乱码；版本号本身永远是 ASCII 数字与点，只认这个形状最稳。
+#[cfg(any(target_os = "windows", test))]
 fn version_token(text: &str) -> String {
     let mut runs: Vec<String> = Vec::new();
     let mut current = String::new();
@@ -369,9 +407,42 @@ fn cpu_info() -> Option<String> {
     }
 }
 
-#[cfg(not(target_os = "windows"))]
+/// Linux：`/proc/cpuinfo` 里第一个 `model name` + 逻辑线程数。
+#[cfg(target_os = "linux")]
 fn cpu_info() -> Option<String> {
-    None
+    let text = std::fs::read_to_string("/proc/cpuinfo").ok()?;
+    let name = text.lines().find_map(|line| {
+        let (key, value) = line.split_once(':')?;
+        (key.trim() == "model name").then(|| value.trim().to_owned())
+    })?;
+    if name.is_empty() {
+        return None;
+    }
+    let threads = text
+        .lines()
+        .filter(|line| line.starts_with("processor"))
+        .count();
+    Some(if threads > 0 {
+        format!("{name}（{threads} 线程）")
+    } else {
+        name
+    })
+}
+
+/// macOS：`sysctl` 取 CPU 型号与线程数。
+#[cfg(target_os = "macos")]
+fn cpu_info() -> Option<String> {
+    let name = run_capture("sysctl", &["-n", "machdep.cpu.brand_string"], Duration::from_secs(4))
+        .map(|text| text.trim().to_owned())
+        .filter(|name| !name.is_empty());
+    let threads = run_capture("sysctl", &["-n", "hw.ncpu"], Duration::from_secs(4))
+        .and_then(|text| text.trim().parse::<u32>().ok());
+    match (name, threads) {
+        (Some(name), Some(threads)) => Some(format!("{name}（{threads} 线程）")),
+        (Some(name), None) => Some(name),
+        (None, Some(threads)) => Some(format!("{threads} 线程")),
+        (None, None) => None,
+    }
 }
 
 /// 物理内存总量：显存 / 内存不够时 NVENC 与 OpenGL 会以各种看不出原因的方式失败。
@@ -390,9 +461,29 @@ fn memory_info() -> Option<String> {
     Some(format!("{:.1} GB", bytes as f64 / 1024.0 / 1024.0 / 1024.0))
 }
 
-#[cfg(not(target_os = "windows"))]
+/// Linux：`/proc/meminfo` 的 `MemTotal`（单位 kB）。
+#[cfg(target_os = "linux")]
 fn memory_info() -> Option<String> {
-    None
+    let text = std::fs::read_to_string("/proc/meminfo").ok()?;
+    let kb: u64 = text.lines().find_map(|line| {
+        let rest = line.strip_prefix("MemTotal:")?;
+        rest.split_whitespace().next()?.parse().ok()
+    })?;
+    if kb == 0 {
+        return None;
+    }
+    Some(format!("{:.1} GB", kb as f64 / 1024.0 / 1024.0))
+}
+
+/// macOS：`sysctl hw.memsize`（字节）。
+#[cfg(target_os = "macos")]
+fn memory_info() -> Option<String> {
+    let text = run_capture("sysctl", &["-n", "hw.memsize"], Duration::from_secs(4))?;
+    let bytes: u64 = text.trim().parse().ok()?;
+    if bytes == 0 {
+        return None;
+    }
+    Some(format!("{:.1} GB", bytes as f64 / 1024.0 / 1024.0 / 1024.0))
 }
 
 /// 显卡型号与驱动版本：报告里最该有的一行。
@@ -447,9 +538,69 @@ fn gpu_info() -> Option<String> {
     }
 }
 
-#[cfg(not(target_os = "windows"))]
+/// Linux：从 `/sys/class/drm/card*/device/uevent` 读每张卡的 PCI ID 与驱动名。
+/// 无显卡设备（虚拟机 / 纯核显也可能没有），读不到就留空。
+#[cfg(target_os = "linux")]
 fn gpu_info() -> Option<String> {
-    None
+    let entries = std::fs::read_dir("/sys/class/drm").ok()?;
+    let mut cards: Vec<PathBuf> = entries
+        .flatten()
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.starts_with("card") && !name.contains('-'))
+        })
+        .collect();
+    cards.sort();
+    let mut adapters = Vec::new();
+    for card in cards {
+        let Ok(text) = std::fs::read_to_string(card.join("device/uevent")) else {
+            continue;
+        };
+        let driver = text
+            .lines()
+            .find_map(|line| line.strip_prefix("DRIVER="))
+            .unwrap_or("")
+            .to_owned();
+        let pci = text
+            .lines()
+            .find_map(|line| line.strip_prefix("PCI_ID="))
+            .unwrap_or("")
+            .to_owned();
+        let label = match (driver.as_str(), pci.as_str()) {
+            ("", "") => continue,
+            (driver, "") => driver.to_owned(),
+            ("", pci) => format!("PCI {pci}"),
+            (driver, pci) => format!("PCI {pci}（驱动 {driver}）"),
+        };
+        adapters.push(label);
+    }
+    if adapters.is_empty() {
+        None
+    } else {
+        Some(adapters.join(" / "))
+    }
+}
+
+/// macOS：`system_profiler SPDisplaysDataType` 里的 `Chipset Model`。
+#[cfg(target_os = "macos")]
+fn gpu_info() -> Option<String> {
+    let text = run_capture("system_profiler", &["SPDisplaysDataType"], Duration::from_secs(8))?;
+    let names: Vec<String> = text
+        .lines()
+        .filter_map(|line| {
+            line.trim()
+                .strip_prefix("Chipset Model:")
+                .map(|value| value.trim().to_owned())
+        })
+        .filter(|name| !name.is_empty())
+        .collect();
+    if names.is_empty() {
+        None
+    } else {
+        Some(names.join(" / "))
+    }
 }
 
 /// ffmpeg 的路径与版本：`-thread_queue_size` 这类选项落在哪一段、`rubberband` 在不在，

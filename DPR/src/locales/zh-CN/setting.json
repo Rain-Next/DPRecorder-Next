@@ -114,7 +114,7 @@
   "dev-grid": "布局栅格",
   "dev-grid-tip": "叠一层 12 列竖条 + 8px 横线，对版心与行高",
   "dev-copy-info": "设备信息",
-  "dev-copy-info-tip": "版本、UA、WebView 版本、屏幕、线程数、内存上限，复制成多行文本",
+  "dev-copy-info-tip": "版本、系统 / CPU / 内存 / 显卡 / 路径、UA、WebView 版本、屏幕、线程数、内存上限，复制成多行文本",
   "dev-copy-info-btn": "复制信息",
   "dev-copy-info-done": "设备信息已复制",
   "dev-copy-info-fail": "复制失败，剪贴板被占用",
