@@ -27,10 +27,11 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-26-intel
+    runs-on: macos-26
     timeout-minutes: 120
     env:
       CI: 'true'
+      HOMEBREW_NO_AUTO_UPDATE: '1'
       PROFILE: ${{ inputs.profile || 'release' }}
     steps:
       - name: Checkout
