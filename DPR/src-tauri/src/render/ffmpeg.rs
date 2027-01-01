@@ -67,7 +67,10 @@ pub fn resolve_ffmpeg_exe(path: impl AsRef<Path>) -> PathBuf {
 
 /// `path` 能不能当 ffmpeg 用（跑一下 `-version`）—— 目录会自动换成里面的 `ffmpeg.exe`。
 pub fn test_ffmpeg(path: impl AsRef<Path>) -> bool {
-    matches!(cmd_hidden(resolve_ffmpeg_exe(path)).arg("-version").output(), Ok(_))
+    matches!(
+        cmd_hidden(resolve_ffmpeg_exe(path)).arg("-version").output(),
+        Ok(o) if o.status.success()
+    )
 }
 
 pub fn find_ffmpeg() -> Result<Option<String>> {

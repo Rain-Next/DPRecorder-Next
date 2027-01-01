@@ -74,7 +74,7 @@ object RenderConfigData {
     data class ExportFormat(val width: Int, val height: Int, val fps: Int) {
         val resolution: String get() = "${width}x$height"
     }
-    private val antiAliasingOptions = listOf("关", "FXAA (快速近似)", "2x多重采样", "4x多重采样", "8x多重采样", "16x多重采样")
+    private val antiAliasingOptions = listOf("关", "FXAA (快速近似)")
     private val encoderOptions = listOf("兼容 - AVC/H.264", "高压缩 - HEVC/H.265", "快速 - MPEG4 (不推荐)")
     private val challengeColors = listOf("白", "绿", "蓝", "红", "金", "彩")
     /** 桌面端 `note-types`：按键替换 / 长条填充的键型选项（存进配置时转小写）。 */
@@ -103,7 +103,7 @@ object RenderConfigData {
             ),
             FieldDef.sw("forceAspectRatio", "强制宽高比", true),
             FieldDef.sw("foldAnimation", "折叠式入场", true),
-            FieldDef.opt("antiAliasing", "抗锯齿", antiAliasingOptions, "8x多重采样"),
+            FieldDef.opt("antiAliasing", "抗锯齿", antiAliasingOptions, "FXAA (快速近似)"),
             FieldDef.opt("encoder", "编码器", encoderOptions, "兼容 - AVC/H.264"),
             FieldDef.opt("quality", "质量参数", listOf("24", "28", "35", "40"), "28"),
             FieldDef.num("aspectWidth", "宽 : 高（宽）", 16),
@@ -551,6 +551,7 @@ object RenderConfigData {
         // 非法 / 留空回退默认 1080P60（不强制覆盖用户选过的合法分辨率 / 帧率）。
         values["resolution"] = normalizeResolution(values["resolution"]?.toString())
         values["fps"] = normalizeFps(values["fps"]?.toString())
+        values["antiAliasing"] = normalizeAntiAliasing(values["antiAliasing"])
         // 旧版把桌面配置里的 `null` 原样存成了字符串 "null"：下发到引擎会被当成
         // 相对路径 `null` 去打开，导致谱面加载时报「资源包不存在」。这里统一归默认。
         if (isDefaultResPackPath(values["resPackPath"]?.toString().orEmpty())) {
@@ -648,6 +649,16 @@ object RenderConfigData {
 
     /** 帧率规整成整数文本，留空 / 非法回退默认 60。 */
     fun normalizeFps(text: String?): String = (parseFps(text) ?: 60).toString()
+
+    /**
+     * 抗锯齿规整成 Android 实际支持的档位（仅「关 / FXAA (快速近似)」）。
+     * 旧配置 / 预设里的 2x-16x 多重采样档位此前在 Android 上也会被强制单采样，
+     * 这里统一迁移到 FXAA；其它非法 / 留空值也回退到默认的 FXAA。
+     */
+    fun normalizeAntiAliasing(raw: Any?): String {
+        val s = raw?.toString()?.trim().orEmpty()
+        return if (s == "关") "关" else "FXAA (快速近似)"
+    }
 
     /**
      * 解析「导出参数」弹窗里用户填的两个输入框：
@@ -760,10 +771,6 @@ object RenderConfigData {
             out.put("transparentBg", false)
         }
         if (trail || ghost || transparent) out.put("renderBg", false)
-        if (trail || ghost) {
-            out.put("sampleCount", 1)
-            out.put("fxaa", false)
-        }
         if (values["roman"] == true) out.put("chinese", false)
         // Rizline 谱面统一使用 Phi 样式（上游 2026-12 起固定开启，界面不再提供开关）。
         out.put("rizlinePhiStyle", true)
@@ -786,19 +793,29 @@ object RenderConfigData {
             if (ah != 0f) out.put("aspectRatio", (aw / ah).toDouble())
         }
 
-        when (values["antiAliasing"] as? String) {
-            "关" -> { out.put("sampleCount", 1); out.put("fxaa", false) }
-            "FXAA (快速近似)" -> { out.put("sampleCount", 1); out.put("fxaa", true) }
-            "2x多重采样" -> { out.put("sampleCount", 2); out.put("fxaa", false) }
-            "4x多重采样" -> { out.put("sampleCount", 4); out.put("fxaa", false) }
-            "16x多重采样" -> { out.put("sampleCount", 16); out.put("fxaa", false) }
-            else -> { out.put("sampleCount", 8); out.put("fxaa", false) }
-        }
-        // 安卓 GLES 的多重采样 FBO 在这个渲染管线上解析不出来：开 2x 以上时文字会变成
-        // 竖条纹、背景中间整块变黑（桌面端 GL 正常）。所以安卓一律单采样，抗锯齿交给
-        // FXAA（`fxaa` 仍在「抗锯齿」下拉里单独控制）。
+        // Android 不支持 MSAA：GLES 的多重采样 FBO 在这个渲染管线上解析不出来（开 2x 以上
+        // 文字变竖条纹、背景中间整块变黑，桌面端 GL 正常），所以引擎固定单采样，
+        // 抗锯齿只提供「关 / FXAA」两档；拖影 / 鬼影还会压掉 FXAA（同桌面端 applyCouplings）。
+        val fxaa = normalizeAntiAliasing(values["antiAliasing"]) == "FXAA (快速近似)" &&
+            !(trail || ghost)
         out.put("sampleCount", 1)
-        out.put("fxaa", (values["antiAliasing"] as? String) == "FXAA (快速近似)")
+        out.put("fxaa", fxaa)
+
+        // 其余与桌面端 config/couplings.ts 对齐的耦合：
+        // 激进优化总开关关闭时子项不生效；强制限幅约束音效音量；响度均衡时抬高音乐音量。
+        if (out.optBoolean("aggressiveChart", false).not()) {
+            out.put("aggressiveNote", false)
+            out.put("aggressiveParticle", false)
+        }
+        if (out.optBoolean("forceLimit", true)) {
+            val sfx = out.optDouble("volumeSfx", 0.0).takeIf { it.isFinite() } ?: 0.0
+            val limit = out.optDouble("limitThreshold", 0.0).takeIf { it.isFinite() } ?: 0.0
+            out.put("volumeSfx", minOf(sfx, limit))
+        }
+        if (out.optBoolean("loudnessEqualization", false)) {
+            val musicVolume = out.optDouble("volumeMusic", 0.0).takeIf { it.isFinite() } ?: 0.0
+            if (musicVolume < 0.6) out.put("volumeMusic", 1.0)
+        }
         when (values["encoder"] as? String) {
             "高压缩 - HEVC/H.265" -> { out.put("hevc", true); out.put("mpeg4", false) }
             "快速 - MPEG4 (不推荐)" -> { out.put("hevc", false); out.put("mpeg4", true) }

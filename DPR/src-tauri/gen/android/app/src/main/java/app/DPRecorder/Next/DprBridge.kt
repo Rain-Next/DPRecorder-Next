@@ -600,7 +600,11 @@ object DprBridge {
         while (keys.hasNext()) {
             val key = keys.next()
             if (!values.containsKey(key)) continue
-            values[key] = coerceValue(key, source.opt(key))
+            values[key] = if (key == "antiAliasing") {
+                RenderConfigData.normalizeAntiAliasing(source.opt(key))
+            } else {
+                coerceValue(key, source.opt(key))
+            }
             if (key in synced) touchedSettings = true
         }
         RenderConfigData.touch()
