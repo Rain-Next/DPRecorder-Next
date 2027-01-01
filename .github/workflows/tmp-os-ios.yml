@@ -1,0 +1,59 @@
+name: tmp-os-ios
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/tmp-os-ios.yml
+
+permissions:
+  contents: write
+  actions: write
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 取消旧 iOS 任务
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh run cancel 53082680366 || true
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: iOS 改用 arm64 runner 并提交
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('.github/workflows/ios.yml')
+          s = p.read_text(encoding='utf-8')
+          assert 'runs-on: macos-26-intel' in s
+          s = s.replace('runs-on: macos-26-intel', 'runs-on: macos-26')
+          s = s.replace('      CI: \'true\'\n      PROFILE:', '      CI: \'true\'\n      HOMEBREW_NO_AUTO_UPDATE: \'1\'\n      PROFILE:')
+          p.write_text(s, encoding='utf-8')
+          PY
+          git config user.name RainSapce
+          git config user.email rx_next@outlook.com
+          git add .github/workflows/ios.yml
+          git commit -m "iOS 工作流改用 macos-26（arm64）runner"
+          git push origin HEAD:main
+      - name: 触发 iOS 构建验证
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh workflow run ios.yml --ref main -f profile=release
+      - name: 取消本次 push 触发的 debug 运行
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          sleep 8
+          gh run list --workflow=debug.yml --limit 20 --json databaseId,headSha,status \
+            | python3 -c 'import json,os,sys; runs=json.load(sys.stdin); [print(r["databaseId"]) for r in runs if r.get("headSha")==os.environ["SHA"] and r.get("status") not in ("completed",)]' \
+            | while read -r id; do [ -n "$id" ] && gh run cancel "$id" || true; done
