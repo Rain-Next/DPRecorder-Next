@@ -107,7 +107,7 @@ cargo tauri build --target aarch64-apple-darwin --bundles app,dmg               
 - `target/` 默认在仓库根、已被 `.gitignore` 排除；DPR 的运行时工作目录跟着 exe 走（`assets/`、`config.toml`、`appendant/`、`output/`、`logs/` 等都在 exe 旁边）。
 - 完整细节（wasm 引擎、命令行参数、检查清单）见 [`docs/AGENT.md`](docs/AGENT.md#桌面端)。
 
-**CI / 发布**：`.github/workflows/debug.yml`（推送 `main` / 手动）调用 `android.yml`、`linux.yml`、`macos.yml`、`windows.yml` 构建 debug 版本；`ios.yml` 可手动运行或由 `release.yml` 调用，构建的是独立的 `DPRecorder.xcodeproj` Metal 工程；`release.yml`（`v*` 标签 / 手动填 tag）构建五平台 release 并发布 GitHub Release（APK + CLI zip、Windows NSIS、Linux deb / rpm / AppImage / tar.gz / Arch pacman、macOS dmg、iOS 未签名 IPA）。各平台工作流也可单独手动运行。
+**CI / 发布**：`.github/workflows/debug.yml`（推送 `main` / 手动）调用 `android.yml`、`linux.yml`、`macos.yml`、`windows.yml`、`ios.yml` 构建五平台 debug 版本；`ios.yml` 也可手动运行，构建的是独立的 `DPRecorder.xcodeproj` Metal 工程；`release.yml`（`v*` 标签 / 手动填 tag）构建五平台 release 并发布 GitHub Release（APK + CLI zip、Windows NSIS、Linux deb / rpm / AppImage / tar.gz / Arch pacman、macOS dmg、iOS 未签名 IPA）。各平台工作流也可单独手动运行。
 
 ### Android
 
