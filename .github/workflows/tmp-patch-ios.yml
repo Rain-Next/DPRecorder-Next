@@ -25,33 +25,28 @@ jobs:
             | while read -r id; do [ -n "$id" ] && gh run cancel "$id" || true; done
       - name: Checkout
         uses: actions/checkout@v7
-      - name: Patch drag plugin for iOS
+      - name: Patch iOS compatibility
         run: |
           set -euo pipefail
           python3 - <<'PY'
           import base64
           from pathlib import Path
-          cargo = Path('DPR/src-tauri/Cargo.toml')
-          s = cargo.read_text(encoding='utf-8')
-          line = 'tauri-plugin-drag = "2.1.0"'
-          assert s.count(line) == 1, s.count(line)
-          s = s.replace(line + '\n', '', 1)
-          marker = '[features]'
-          assert s.count(marker) == 1, s.count(marker)
-          block = "[target.'cfg(not(any(target_os = \"android\", target_os = \"ios\")))'.dependencies]\ntauri-plugin-drag = \"2.1.0\"\n\n"
-          s = s.replace(marker, block + marker, 1)
-          cargo.write_text(s, encoding='utf-8')
-          desktop = Path('DPR/src-tauri/src/desktop.rs')
-          d = desktop.read_text(encoding='utf-8')
-          old = base64.b64decode('ICAgIGxldCBhcHAgPQogICAgICAgIHRhdXJpOjpCdWlsZGVyOjpkZWZhdWx0KCkKICAgICAgICAgICAgLnBsdWdpbih0YXVyaV9wbHVnaW5fb3M6OmluaXQoKSkKICAgICAgICAgICAgLnBsdWdpbih0YXVyaV9wbHVnaW5fZnM6OmluaXQoKSkKICAgICAgICAgICAgLnBsdWdpbih0YXVyaV9wbHVnaW5faHR0cDo6aW5pdCgpKQogICAgICAgICAgICAucGx1Z2luKHRhdXJpX3BsdWdpbl9zaGVsbDo6aW5pdCgpKQogICAgICAgICAgICAucGx1Z2luKHRhdXJpX3BsdWdpbl9kaWFsb2c6OmluaXQoKSkKICAgICAgICAgICAgLnBsdWdpbih0YXVyaV9wbHVnaW5fZHJhZzo6aW5pdCgpKQogICAgICAgICAgICAucGx1Z2luKHRhdXJpX3BsdWdpbl9vcGVuZXI6OmluaXQoKSk=').decode()
-          new = base64.b64decode('ICAgIGxldCBidWlsZGVyID0KICAgICAgICB0YXVyaTo6QnVpbGRlcjo6ZGVmYXVsdCgpCiAgICAgICAgICAgIC5wbHVnaW4odGF1cmlfcGx1Z2luX29zOjppbml0KCkpCiAgICAgICAgICAgIC5wbHVnaW4odGF1cmlfcGx1Z2luX2ZzOjppbml0KCkpCiAgICAgICAgICAgIC5wbHVnaW4odGF1cmlfcGx1Z2luX2h0dHA6OmluaXQoKSkKICAgICAgICAgICAgLnBsdWdpbih0YXVyaV9wbHVnaW5fc2hlbGw6OmluaXQoKSkKICAgICAgICAgICAgLnBsdWdpbih0YXVyaV9wbHVnaW5fZGlhbG9nOjppbml0KCkpOwogICAgI1tjZmcobm90KHRhcmdldF9vcyA9ICJpb3MiKSldCiAgICBsZXQgYnVpbGRlciA9IGJ1aWxkZXIucGx1Z2luKHRhdXJpX3BsdWdpbl9kcmFnOjppbml0KCkpOwogICAgbGV0IGFwcCA9CiAgICAgICAgYnVpbGRlcgogICAgICAgICAgICAucGx1Z2luKHRhdXJpX3BsdWdpbl9vcGVuZXI6OmluaXQoKSk=').decode()
-          assert d.count(old) == 1, d.count(old)
-          desktop.write_text(d.replace(old, new), encoding='utf-8')
+          def rep(path, old_b64, new_b64, expect=1):
+              p = Path(path)
+              s = p.read_text(encoding='utf-8')
+              old = base64.b64decode(old_b64).decode('utf-8')
+              new = base64.b64decode(new_b64).decode('utf-8')
+              assert s.count(old) == expect, (path, s.count(old))
+              p.write_text(s.replace(old, new), encoding='utf-8')
+          rep('DPR/src-tauri/src/debugger.rs', 'ICAgICAgICBsZXQgd2luZG93ID0gdGF1cmk6OldlYnZpZXdXaW5kb3dCdWlsZGVyOjpuZXcoCiAgICAgICAgICAgICZhcHAsCiAgICAgICAgICAgIERFQlVHX1dJTkRPV19MQUJFTCwKICAgICAgICAgICAgdGF1cmk6OldlYnZpZXdVcmw6OkFwcCgiaW5kZXguaHRtbD9kZWJ1Zz0xIi5pbnRvKCkpLAogICAgICAgICkKICAgICAgICAvLyDml6Dns7vnu5/moIfpopjmoI/vvJrmoIfpopjmoI/nlLHpobXpnaLoh6rlt7HnlLvvvIjkuI4gRFBFZGl0b3LjgIHkuLvnqpflj6PkuIDoh7TvvInvvIwKICAgICAgICAvLyDlkKbliJnkvJrlpJrlh7rkuIDmnaHph43lpI3nmoTmoIfpopjmoI/jgIIKICAgICAgICAudGl0bGUoIkRQRGVidWdnZXIiKQogICAgICAgIC5kZWNvcmF0aW9ucyhmYWxzZSkKICAgICAgICAuaW5uZXJfc2l6ZSgxNTAwLjAsIDkwMC4wKQogICAgICAgIC5taW5faW5uZXJfc2l6ZSgxMDAwLjAsIDY0MC4wKQogICAgICAgIC5idWlsZCgpPzs=', 'ICAgICAgICBsZXQgbXV0IGJ1aWxkZXIgPSB0YXVyaTo6V2Vidmlld1dpbmRvd0J1aWxkZXI6Om5ldygKICAgICAgICAgICAgJmFwcCwKICAgICAgICAgICAgREVCVUdfV0lORE9XX0xBQkVMLAogICAgICAgICAgICB0YXVyaTo6V2Vidmlld1VybDo6QXBwKCJpbmRleC5odG1sP2RlYnVnPTEiLmludG8oKSksCiAgICAgICAgKQogICAgICAgIC8vIOaXoOezu+e7n+agh+mimOagj++8muagh+mimOagj+eUsemhtemdouiHquW3seeUu++8iOS4jiBEUEVkaXRvcuOAgeS4u+eql+WPo+S4gOiHtO+8ie+8jAogICAgICAgIC8vIOWQpuWImeS8muWkmuWHuuS4gOadoemHjeWkjeeahOagh+mimOagj+OAggogICAgICAgIC50aXRsZSgiRFBEZWJ1Z2dlciIpOwogICAgICAgICNbY2ZnKG5vdCh0YXJnZXRfb3MgPSAiaW9zIikpXQogICAgICAgIHsKICAgICAgICAgICAgYnVpbGRlciA9IGJ1aWxkZXIuZGVjb3JhdGlvbnMoZmFsc2UpOwogICAgICAgIH0KICAgICAgICBsZXQgd2luZG93ID0gYnVpbGRlcgogICAgICAgIC5pbm5lcl9zaXplKDE1MDAuMCwgOTAwLjApCiAgICAgICAgLm1pbl9pbm5lcl9zaXplKDEwMDAuMCwgNjQwLjApCiAgICAgICAgLmJ1aWxkKCk/Ow==')
+          rep('DPR/src-tauri/src/commands/editor.rs', 'ICAgICAgICBsZXQgd2luZG93ID0gdGF1cmk6OldlYnZpZXdXaW5kb3dCdWlsZGVyOjpuZXcoCiAgICAgICAgICAgICZhcHAsCiAgICAgICAgICAgIEVESVRPUl9XSU5ET1dfTEFCRUwsCiAgICAgICAgICAgIHRhdXJpOjpXZWJ2aWV3VXJsOjpBcHAoImluZGV4Lmh0bWw/ZWRpdG9yPTEiLmludG8oKSksCiAgICAgICAgKQogICAgICAgIC8vIOaXoOezu+e7n+agh+mimOagj++8muWSjOS4u+eql+WPo+S4gOagt++8jOagh+mimOagj+eUsemhtemdouiHquW3seeUu++8iOmCo+adoSBgLmVkaXRvci10aXRsZWJhcmAKICAgICAgICAvLyDlkIzml7bmmK/mi5bmi73ljLrkuI7nqpflj6PmjInpkq7vvInvvIzlkKbliJnkvJrlpJrlh7rkuIDmnaHph43lpI3nmoTmoIfpopjmoI/jgIIKICAgICAgICAudGl0bGUoIkRQRWRpdG9yIikKICAgICAgICAuZGVjb3JhdGlvbnMoZmFsc2UpCiAgICAgICAgLmlubmVyX3NpemUoMTYwMC4wLCAxMDAwLjApCiAgICAgICAgLm1pbl9pbm5lcl9zaXplKDExMDAuMCwgNzAwLjApCiAgICAgICAgLmJ1aWxkKCk/Ow==', 'ICAgICAgICBsZXQgbXV0IGJ1aWxkZXIgPSB0YXVyaTo6V2Vidmlld1dpbmRvd0J1aWxkZXI6Om5ldygKICAgICAgICAgICAgJmFwcCwKICAgICAgICAgICAgRURJVE9SX1dJTkRPV19MQUJFTCwKICAgICAgICAgICAgdGF1cmk6OldlYnZpZXdVcmw6OkFwcCgiaW5kZXguaHRtbD9lZGl0b3I9MSIuaW50bygpKSwKICAgICAgICApCiAgICAgICAgLy8g5peg57O757uf5qCH6aKY5qCP77ya5ZKM5Li756qX5Y+j5LiA5qC377yM5qCH6aKY5qCP55Sx6aG16Z2i6Ieq5bex55S777yI6YKj5p2hIGAuZWRpdG9yLXRpdGxlYmFyYAogICAgICAgIC8vIOWQjOaXtuaYr+aLluaLveWMuuS4jueql+WPo+aMiemSru+8ie+8jOWQpuWImeS8muWkmuWHuuS4gOadoemHjeWkjeeahOagh+mimOagj+OAggogICAgICAgIC50aXRsZSgiRFBFZGl0b3IiKTsKICAgICAgICAjW2NmZyhub3QodGFyZ2V0X29zID0gImlvcyIpKV0KICAgICAgICB7CiAgICAgICAgICAgIGJ1aWxkZXIgPSBidWlsZGVyLmRlY29yYXRpb25zKGZhbHNlKTsKICAgICAgICB9CiAgICAgICAgbGV0IHdpbmRvdyA9IGJ1aWxkZXIKICAgICAgICAuaW5uZXJfc2l6ZSgxNjAwLjAsIDEwMDAuMCkKICAgICAgICAubWluX2lubmVyX3NpemUoMTEwMC4wLCA3MDAuMCkKICAgICAgICAuYnVpbGQoKT87')
+          rep('DPR/src-tauri/src/desktop.rs', 'ICAgICAgICBpZiBzdGF0ZS5tYXhpbWl6ZWQgewogICAgICAgICAgICBpZiBsZXQgRXJyKGVycikgPSB3aW5kb3cubWF4aW1pemUoKSB7CiAgICAgICAgICAgICAgICB3YXJuISgiW+eql+WPo10g5oGi5aSN5pyA5aSn5YyW54q25oCB5aSx6LSl77yae30iLCBlcnIpOwogICAgICAgICAgICB9CiAgICAgICAgfQ==', 'ICAgICAgICAjW2NmZyhub3QodGFyZ2V0X29zID0gImlvcyIpKV0KICAgICAgICBpZiBzdGF0ZS5tYXhpbWl6ZWQgewogICAgICAgICAgICBpZiBsZXQgRXJyKGVycikgPSB3aW5kb3cubWF4aW1pemUoKSB7CiAgICAgICAgICAgICAgICB3YXJuISgiW+eql+WPo10g5oGi5aSN5pyA5aSn5YyW54q25oCB5aSx6LSl77yae30iLCBlcnIpOwogICAgICAgICAgICB9CiAgICAgICAgfQ==')
+          rep('DPR/src-tauri/src/diagnose.rs', 'I1tjZmcodGFyZ2V0X29zID0gIm1hY29zIildCmZuIHN5c3RlbV9saW5lKCkgLT4gU3RyaW5nIHs=', 'I1tjZmcodGFyZ2V0X29zID0gImlvcyIpXQpmbiBzeXN0ZW1fbGluZSgpIC0+IFN0cmluZyB7CiAgICBmb3JtYXQhKCJpT1PvvIh7fe+8iSIsIHN0ZDo6ZW52Ojpjb25zdHM6OkFSQ0gpCn0KCiNbY2ZnKHRhcmdldF9vcyA9ICJpb3MiKV0KZm4gY3B1X2luZm8oKSAtPiBPcHRpb248U3RyaW5nPiB7CiAgICBOb25lCn0KCiNbY2ZnKHRhcmdldF9vcyA9ICJpb3MiKV0KZm4gbWVtb3J5X2luZm8oKSAtPiBPcHRpb248U3RyaW5nPiB7CiAgICBOb25lCn0KCiNbY2ZnKHRhcmdldF9vcyA9ICJpb3MiKV0KZm4gZ3B1X2luZm8oKSAtPiBPcHRpb248U3RyaW5nPiB7CiAgICBOb25lCn0KCiNbY2ZnKHRhcmdldF9vcyA9ICJtYWNvcyIpXQpmbiBzeXN0ZW1fbGluZSgpIC0+IFN0cmluZyB7')
           PY
           git config user.name RainSapce
           git config user.email rx_next@outlook.com
-          git add DPR/src-tauri/Cargo.toml DPR/src-tauri/src/desktop.rs
-          git commit -m "iOS 构建：仅桌面端启用 tauri-plugin-drag"
+          git add DPR/src-tauri/src/debugger.rs DPR/src-tauri/src/commands/editor.rs DPR/src-tauri/src/desktop.rs DPR/src-tauri/src/diagnose.rs
+          git commit -m "iOS 构建：适配窗口装饰、最大化与设备信息平台分支"
           git push origin HEAD:main
       - name: Dispatch ios.yml
         env:
