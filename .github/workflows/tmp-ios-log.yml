@@ -71,6 +71,9 @@ jobs:
       - name: Frontend deps
         working-directory: DPR
         run: pnpm install --frozen-lockfile
+      - name: Build frontend and share
+        working-directory: DPR
+        run: node scripts/build-before-tauri.mjs
       - name: Init iOS
         working-directory: DPR
         shell: bash
