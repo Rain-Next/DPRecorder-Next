@@ -245,7 +245,11 @@ class VideoEncoder(
             drainEncoder(endOfStream = false)
             if (inIdx < 0 && SystemClock.elapsedRealtime() >= deadline) {
                 droppedFrames++
-                Log.w(TAG, "编码器 ${FEED_TIMEOUT_MS}ms 没腾出输入缓冲，丢掉第 $frameIndex 帧（累计 $droppedFrames）")
+                val msg = "编码器 ${FEED_TIMEOUT_MS}ms 没腾出输入缓冲，第 $frameIndex 帧无法送入（累计 $droppedFrames）"
+                Log.e(TAG, msg)
+                // 不能静默丢帧：PTS 由帧号决定，丢帧会让成片出现跳帧/时长变短，
+                // 而且导出结束时界面还会显示成功。记录失败让收尾明确报错。
+                recordFailure("feedFrame", IllegalStateException(msg))
                 return false
             }
         }
@@ -275,7 +279,9 @@ class VideoEncoder(
                         writeFrame(image, yuv, width, height)
                         yuv.remaining()
                     } else {
-                        putContiguous(enc, inIdx, yuv)
+                        // 拿不到 Image 时按实际兜底布局写：只支持 I420 的 Flexible 编码器
+                        // 直接灌 NV12 会造成 U/V 错位（整体发紫/绿）。
+                        putContiguous(enc, inIdx, fallbackBytes(yuv))
                     }
                 }
             }
