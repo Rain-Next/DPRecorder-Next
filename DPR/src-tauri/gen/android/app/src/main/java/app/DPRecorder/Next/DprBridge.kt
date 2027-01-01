@@ -391,6 +391,12 @@ object DprBridge {
         .put("encoderAvc", s.encoderAvc)
         .put("encoderHevc", s.encoderHevc)
 
+    /** optString 的兜底版：Android 的 JSONObject.optString 遇到 JSON null 会返回字面量 "null" 而不是 fallback。 */
+    private fun JSONObject.textOr(key: String, fallback: String): String {
+        val v = optString(key, fallback)
+        return if (v == "null") fallback else v
+    }
+
     private fun settingsFromJson(cur: GameSettings, o: JSONObject): GameSettings = cur.copy(
         musicVolume = o.optDouble("musicVolume", cur.musicVolume.toDouble()).toFloat(),
         sfxVolume = o.optDouble("sfxVolume", cur.sfxVolume.toDouble()).toFloat(),
@@ -400,7 +406,7 @@ object DprBridge {
         autoplay = o.optBoolean("autoplay", cur.autoplay),
         judgePreset = o.optInt("judgePreset", cur.judgePreset),
         judgeMode = o.optInt("judgeMode", cur.judgeMode),
-        judgeWindows = o.optString("judgeWindows", cur.judgeWindows),
+        judgeWindows = o.textOr("judgeWindows", cur.judgeWindows),
         lowResolution = o.optBoolean("lowResolution", cur.lowResolution),
         autoTweakOffset = o.optBoolean("autoTweakOffset", cur.autoTweakOffset),
         doubleClickToPause = o.optBoolean("doubleClickToPause", cur.doubleClickToPause),
@@ -412,8 +418,8 @@ object DprBridge {
         stripWidth = o.optInt("stripWidth", cur.stripWidth),
         enablePlayButton = o.optBoolean("enablePlayButton", cur.enablePlayButton),
         debugEnabled = o.optBoolean("debugEnabled", cur.debugEnabled),
-        encoderAvc = o.optString("encoderAvc", cur.encoderAvc),
-        encoderHevc = o.optString("encoderHevc", cur.encoderHevc),
+        encoderAvc = o.textOr("encoderAvc", cur.encoderAvc),
+        encoderHevc = o.textOr("encoderHevc", cur.encoderHevc),
     )
 
     private fun settingsSave(activity: Activity, c: Context, args: JSONObject): JSONObject {
@@ -526,24 +532,27 @@ object DprBridge {
     )
 
     private fun coerceValue(key: String, raw: Any?): Any {
+        // Android 的 JSONObject 用 JSONObject.NULL 表示 null（非 Kotlin null）：不先归一，
+        // 它会以 "null" 字符串写进配置（可选颜色变白、文本字段字面显示 null）。
+        val value: Any? = if (raw == null || raw == JSONObject.NULL) null else raw
         val field = RenderConfigData.allFields.firstOrNull { it.key == key }
         val type = field?.type
         return when (type) {
-            app.DPRecorder.Next.settings.FieldType.Switch -> when (raw) {
-                is Boolean -> raw
-                is String -> raw == "true"
-                is Number -> raw.toInt() != 0
+            app.DPRecorder.Next.settings.FieldType.Switch -> when (value) {
+                is Boolean -> value
+                is String -> value == "true"
+                is Number -> value.toInt() != 0
                 else -> false
             }
-            app.DPRecorder.Next.settings.FieldType.Number, app.DPRecorder.Next.settings.FieldType.Time -> when (raw) {
-                is Number -> raw
-                is String -> raw.trim().toLongOrNull() ?: raw.trim().toDoubleOrNull() ?: raw
-                else -> raw ?: 0
+            app.DPRecorder.Next.settings.FieldType.Number, app.DPRecorder.Next.settings.FieldType.Time -> when (value) {
+                is Number -> value
+                is String -> value.trim().toLongOrNull() ?: value.trim().toDoubleOrNull() ?: value
+                else -> value ?: 0
             }
-            else -> when (raw) {
+            else -> when (value) {
                 null -> ""
-                is String -> raw
-                else -> raw.toString()
+                is String -> value
+                else -> value.toString()
             }
         }
     }

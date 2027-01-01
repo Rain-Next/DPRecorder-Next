@@ -453,7 +453,7 @@ object RenderConfigData {
     private val fieldByKey: Map<String, FieldDef> = allFields.associateBy { it.key }
 
     /** 键 → 值。包含 UI 槽位键（如 encoder、aspectWidth），不会原样发给引擎。 */
-    val values: LinkedHashMap<String, Any> = LinkedHashMap()
+    val values: LinkedHashMap<String, Any?> = LinkedHashMap()
 
     /** 配置联动改了别的字段时自增，让各字段控件重新读取 [values]（对应桌面端 Vue 的响应式）。 */
     @Volatile
@@ -537,12 +537,14 @@ object RenderConfigData {
             val obj = JSONObject(raw)
             val keys = obj.keys()
             while (keys.hasNext()) {
-                val k = keys.next()
-                if (values.containsKey(k)) {
-                    val v = obj.get(k)
-                    // 键型在配置里存小写（tap/drag/hold/flick），下拉框里显示大写。
-                    values[k] = if (k in noteTypeKeys) v.toString().uppercase() else v
-                }
+                    val k = keys.next()
+                    if (values.containsKey(k)) {
+                        val v = obj.get(k)
+                        // 键型在配置里存小写（tap/drag/hold/flick），下拉框里显示大写。
+                        // JSON null / 字符串 "null" 不做大写（否则会变成 "NULL" 逃过后面的统一清理）。
+                        val isNullish = v == null || v == JSONObject.NULL || v.toString().trim().equals("null", ignoreCase = true)
+                        values[k] = if (k in noteTypeKeys && !isNullish) v.toString().uppercase() else v
+                    }
             }
         }
         // 老配置里可能存着桌面端留下的 4K/120fps 档位或空串：统一规整成合法值，
@@ -554,9 +556,14 @@ object RenderConfigData {
         if (isDefaultResPackPath(values["resPackPath"]?.toString().orEmpty())) {
             values["resPackPath"] = "[默认]"
         }
-        // 同上：老配置里 `null` 会以字符串 "null" 落盘，可选颜色统一清成空（界面显示为空、下发为 null）。
-        optionalColorKeys.forEach { key ->
-            if (values[key]?.toString()?.trim().equals("null", ignoreCase = true)) values[key] = ""
+        // 历史配置 / 导入的预设里可能残留 JSON null 或字符串 "null"（桌面端 Option 字段落盘成 null
+        // 再被当字符串存下）：直接下发会让整份 Config 反序列化失败回落默认值，或把可选颜色变成白色。
+        // 这里按字段默认值统一归位（可选颜色默认空串 / null，文本默认值照字段定义）。
+        allFields.forEach { f ->
+            val v = values[f.key]
+            val isJsonNull = v == null || v == JSONObject.NULL
+            val isNullText = v is String && v.trim().equals("null", ignoreCase = true)
+            if (isJsonNull || isNullText) values[f.key] = f.default
         }
         // v3 迁移：早期调试时把「渲染结束时间」写成了 6 秒并持久化了，导致导出只有 6 秒。
         //
@@ -687,13 +694,19 @@ object RenderConfigData {
         // 引擎 Config 是强类型 serde：任何字段类型不对都会让**整份** JSON 解析失败，
         // 进而回落 Config::default()（所有效果都是 true）——表现就是「开关关不掉」。
         // 这里按字段定义把每个值强制转成引擎期望的类型，输入框里残留的字符串也不会漏过去。
-        fun put(key: String, value: Any) {
+        fun put(key: String, value: Any?) {
             if (key in uiOnlyKeys) return
             val coerced: Any? = when {
                 // notecolor/hitcolor/linecolor 在引擎里是 `#RRGGBB` 字符串（非 Option），空串照传。
-                key in stringColorKeys -> value?.toString()?.trim().orEmpty()
+                key in stringColorKeys -> {
+                    val s = value?.toString()?.trim().orEmpty()
+                    if (s.equals("null", ignoreCase = true)) "" else s
+                }
                 // 键型：UI 显示 TAP/DRAG/HOLD/FLICK，引擎认小写 tap/drag/hold/flick。
-                key in noteTypeKeys -> value?.toString()?.trim()?.lowercase().orEmpty()
+                key in noteTypeKeys -> {
+                    val s = value?.toString()?.trim()?.lowercase().orEmpty()
+                    if (s.isEmpty() || s == "null") null else s
+                }
                 // Option<[f32;3]> 的可空颜色：为空 / "null" / 非法值都必须传 null，不能回退成白色。
                 // 旧版把桌面配置里的 `null` 原样存成字符串 "null"，hexToRgb 解析失败回退 [1,1,1]
                 // 会让 solidBg 变成纯白背景（预览与导出背景发白）。
@@ -701,25 +714,36 @@ object RenderConfigData {
                     val s = value?.toString()?.trim().orEmpty()
                     if (isHexColor(s)) hexToRgb(s) else JSONObject.NULL
                 }
-                // 其余颜色都是必填 [f32;3]，空串回退白色，绝不能传 null（否则整份解析失败）。
-                key in colorKeys -> hexToRgb(value as? String)
+                // 其余颜色都是必填 [f32;3]；非法值直接不传，让引擎用字段默认色（不能传 null，否则整份解析失败）。
+                key in colorKeys -> {
+                    val s = value?.toString()?.trim().orEmpty()
+                    if (isHexColor(s)) hexToRgb(s) else null
+                }
                 else -> when (fieldByKey[key]?.type) {
-                    is FieldType.Switch -> when (value) {
-                        is Boolean -> value
-                        else -> value.toString().equals("true", ignoreCase = true)
-                    }
+                    is FieldType.Switch -> value?.toString().equals("true", ignoreCase = true)
                     is FieldType.Number, is FieldType.Time -> {
-                        val num = when (value) {
-                            is Number -> value.toDouble()
-                            else -> value.toString().toDoubleOrNull() ?: 0.0
+                        val num = when {
+                            value == null || value == JSONObject.NULL -> null
+                            value is Number -> value.toDouble()
+                            else -> value.toString().trim().let { s ->
+                                if (s.isEmpty() || s.equals("null", ignoreCase = true)) null else s.toDoubleOrNull()
+                            }
                         }
-                        // NaN / Infinity 会让 serde 解析整份配置失败并回落默认（R24）。
-                        if (!num.isFinite()) return
-                        if (fieldByKey[key]?.type is FieldType.Time) maxOf(0.0, num) else num
+                        // 缺失 / 非法 / NaN 一律不传，让引擎用字段默认值（NaN 会让整份解析失败回落默认，R24）。
+                        if (num == null || !num.isFinite()) {
+                            val d = (fieldByKey[key]?.default as? Number)?.toDouble()
+                            if (d == null || !d.isFinite()) return else d
+                        } else if (fieldByKey[key]?.type is FieldType.Time) maxOf(0.0, num) else num
+                    }
+                    is FieldType.Text, is FieldType.Options -> {
+                        val s = if (value == null || value == JSONObject.NULL) null else value.toString().trim()
+                        // 字符串字段收到 JSON null / "null" 时不下发，让引擎用默认值（如 combo 的 AUTOPLAY）。
+                        if (s == null || s.equals("null", ignoreCase = true)) null else s
                     }
                     else -> value
                 }
             }
+            // coerced 为 Kotlin null 时 JSONObject.put 会移除该键 → 等价于不下发、走引擎默认值。
             out.put(key, coerced)
         }
         values.forEach { (k, v) -> put(k, v) }
