@@ -149,9 +149,14 @@ object DprBridge {
             "chart.takePath" -> {
                 val path = args.optString("path")
                 val file = File(path)
-                if (!file.isFile) fail("文件不存在：$path")
-                val entry = ChartRepository(c).take(Uri.fromFile(file))
-                chartJson(entry)
+                // 解包后的谱面目录可能仍带 .pez / .zip 后缀（例如 "xxx.pez.zip" 解成 charts/xxx.pez），
+                // 前端按后缀把它当压缩包送到这里：目录直接按已解包谱面探测，不再当文件处理。
+                if (file.isDirectory) {
+                    chartJson(ChartRepository(c).probe(file))
+                } else {
+                    if (!file.isFile) fail("文件不存在：$path")
+                    chartJson(ChartRepository(c).take(Uri.fromFile(file)))
+                }
             }
             "chart.asset" -> chartAsset(args)
             "play.start" -> playStart(activity, c, args)

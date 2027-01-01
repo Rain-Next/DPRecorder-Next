@@ -14,6 +14,21 @@
   src: url('./CascadiaMono.ttf');
 }
 
+/* Vuetify 的状态层不透明度变量（--v-activated-opacity 等）只由运行时注入的
+   <style id="vuetify-theme-stylesheet"> 提供；安卓 WebView 上这层样式拿不到时，
+   tonal 按钮的 .v-btn__underlay 会落成 `opacity: 1`，再叠上 App.vue 里写死的
+   `.v-btn { color: #fff !important }`，白色高光就变成 100% 不透明的白块盖住按钮。
+   这里给同一组变量一份静态兜底，数值与 Vuetify 默认主题一致。 */
+:root {
+  --v-border-opacity: 0.12;
+  --v-disabled-opacity: 0.26;
+  --v-hover-opacity: 0.04;
+  --v-focus-opacity: 0.12;
+  --v-activated-opacity: 0.12;
+  --v-pressed-opacity: 0.12;
+  --v-dragged-opacity: 0.08;
+}
+
 @layer base {
   html {
     font-family:
