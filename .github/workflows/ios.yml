@@ -5,7 +5,7 @@ name: ios
 # 在 iOS 沙盒内不可用）；ios.yml 直接 xcodebuild 仓库根目录的 DPRecorder.xcodeproj，
 # 走 wgpu/Metal + CAMetalLayer + CADisplayLink 的原生渲染链路。
 # 无 Apple 开发者证书时关闭签名，生成的 IPA 需自行重签后安装。
-# 由 release.yml（release）以 reusable workflow 调用，也可手动运行。
+# 由 debug.yml（debug）与 release.yml（release）以 reusable workflow 调用，也可手动运行。
 on:
   workflow_dispatch:
     inputs:
