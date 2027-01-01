@@ -25,44 +25,26 @@ jobs:
             | while read -r id; do [ -n "$id" ] && gh run cancel "$id" || true; done
       - name: Checkout
         uses: actions/checkout@v7
-      - name: 移除 iOS 不支持的 drag 插件依赖并提交
+      - name: Patch drag plugin for iOS
         run: |
           set -euo pipefail
           python3 - <<'PY'
+          import base64
           from pathlib import Path
           cargo = Path('DPR/src-tauri/Cargo.toml')
           s = cargo.read_text(encoding='utf-8')
-          line = 'tauri-plugin-drag = "2.1.0"\n'
+          line = 'tauri-plugin-drag = "2.1.0"'
           assert s.count(line) == 1, s.count(line)
-          s = s.replace(line, '')
-          marker = '[target.\'cfg(all(windows, not(target_os = "android")))\'.dependencies]'
-          assert marker in s
-          s = s.replace(marker, '[target.\'cfg(not(any(target_os = "android", target_os = "ios")))\'.dependencies]\ntauri-plugin-drag = "2.1.0"\n\n' + marker)
+          s = s.replace(line + '\n', '', 1)
+          marker = '[features]'
+          assert s.count(marker) == 1, s.count(marker)
+          block = "[target.'cfg(not(any(target_os = \"android\", target_os = \"ios\")))'.dependencies]\ntauri-plugin-drag = \"2.1.0\"\n\n"
+          s = s.replace(marker, block + marker, 1)
           cargo.write_text(s, encoding='utf-8')
-
           desktop = Path('DPR/src-tauri/src/desktop.rs')
           d = desktop.read_text(encoding='utf-8')
-          old = '''    let app =
-        tauri::Builder::default()
-            .plugin(tauri_plugin_os::init())
-            .plugin(tauri_plugin_fs::init())
-            .plugin(tauri_plugin_http::init())
-            .plugin(tauri_plugin_shell::init())
-            .plugin(tauri_plugin_dialog::init())
-            .plugin(tauri_plugin_drag::init())
-            .plugin(tauri_plugin_opener::init())'''
-          new = '''    let builder =
-        tauri::Builder::default()
-            .plugin(tauri_plugin_os::init())
-            .plugin(tauri_plugin_fs::init())
-            .plugin(tauri_plugin_http::init())
-            .plugin(tauri_plugin_shell::init())
-            .plugin(tauri_plugin_dialog::init());
-    #[cfg(not(target_os = "ios"))]
-    let builder = builder.plugin(tauri_plugin_drag::init());
-    let app =
-        builder
-            .plugin(tauri_plugin_opener::init())'''
+          old = base64.b64decode('ICAgIGxldCBhcHAgPQogICAgICAgIHRhdXJpOjpCdWlsZGVyOjpkZWZhdWx0KCkKICAgICAgICAgICAgLnBsdWdpbih0YXVyaV9wbHVnaW5fb3M6OmluaXQoKSkKICAgICAgICAgICAgLnBsdWdpbih0YXVyaV9wbHVnaW5fZnM6OmluaXQoKSkKICAgICAgICAgICAgLnBsdWdpbih0YXVyaV9wbHVnaW5faHR0cDo6aW5pdCgpKQogICAgICAgICAgICAucGx1Z2luKHRhdXJpX3BsdWdpbl9zaGVsbDo6aW5pdCgpKQogICAgICAgICAgICAucGx1Z2luKHRhdXJpX3BsdWdpbl9kaWFsb2c6OmluaXQoKSkKICAgICAgICAgICAgLnBsdWdpbih0YXVyaV9wbHVnaW5fZHJhZzo6aW5pdCgpKQogICAgICAgICAgICAucGx1Z2luKHRhdXJpX3BsdWdpbl9vcGVuZXI6OmluaXQoKSk=').decode()
+          new = base64.b64decode('ICAgIGxldCBidWlsZGVyID0KICAgICAgICB0YXVyaTo6QnVpbGRlcjo6ZGVmYXVsdCgpCiAgICAgICAgICAgIC5wbHVnaW4odGF1cmlfcGx1Z2luX29zOjppbml0KCkpCiAgICAgICAgICAgIC5wbHVnaW4odGF1cmlfcGx1Z2luX2ZzOjppbml0KCkpCiAgICAgICAgICAgIC5wbHVnaW4odGF1cmlfcGx1Z2luX2h0dHA6OmluaXQoKSkKICAgICAgICAgICAgLnBsdWdpbih0YXVyaV9wbHVnaW5fc2hlbGw6OmluaXQoKSkKICAgICAgICAgICAgLnBsdWdpbih0YXVyaV9wbHVnaW5fZGlhbG9nOjppbml0KCkpOwogICAgI1tjZmcobm90KHRhcmdldF9vcyA9ICJpb3MiKSldCiAgICBsZXQgYnVpbGRlciA9IGJ1aWxkZXIucGx1Z2luKHRhdXJpX3BsdWdpbl9kcmFnOjppbml0KCkpOwogICAgbGV0IGFwcCA9CiAgICAgICAgYnVpbGRlcgogICAgICAgICAgICAucGx1Z2luKHRhdXJpX3BsdWdpbl9vcGVuZXI6OmluaXQoKSk=').decode()
           assert d.count(old) == 1, d.count(old)
           desktop.write_text(d.replace(old, new), encoding='utf-8')
           PY
