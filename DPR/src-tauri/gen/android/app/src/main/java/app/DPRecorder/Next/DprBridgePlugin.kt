@@ -17,6 +17,38 @@ import app.tauri.plugin.Plugin
 import androidx.activity.result.ActivityResult
 import org.json.JSONObject
 
+/** 会做网络 / 磁盘 / 压缩包解包等耗时操作、必须派发到后台线程的桥接方法。 */
+private val HEAVY_METHODS = setOf(
+    "chart.byPath",
+    "chart.takePath",
+    "file.image",
+    "file.bytes",
+    "file.text",
+    "files.tree",
+    "files.list",
+    "files.dirs",
+    "files.missing",
+    "config.replace",
+    "config.engine",
+    "config.reset",
+    "config.applyPreset",
+    "config.savePreset",
+    "config.deletePreset",
+    "config.exportPresets",
+    "config.importPresets",
+    "config.setExportFormat",
+    "net.configure",
+    "net.startServer",
+    "net.stopServer",
+    "net.connect",
+    "net.search",
+    "net.send",
+    "net.refresh",
+    "net.shareStart",
+    "net.shareStop",
+    "net.shareRegen",
+)
+
 /**
  * Tauri Android 移动插件：把 Vue 前端的 `invoke('plugin:dprbridge|call', {method, args})`
  * 转给 [DprBridge]，并把 SAF 文件选择 / 存储权限回调接回异步 Invoke。
@@ -55,8 +87,7 @@ class DprBridgePlugin(private val host: Activity) : Plugin(host) {
     private fun dispatch(invoke: Invoke, method: String, args: JSONObject) {
         val heavy = method.startsWith("tools.") ||
             method.startsWith("editor.") ||
-            method == "chart.byPath" ||
-            method == "file.image"
+            method in HEAVY_METHODS
         val work = Runnable {
             val response = runCatching {
                 val data = DprBridge.handle(host, method, args)

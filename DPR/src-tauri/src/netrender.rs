@@ -13,7 +13,7 @@
 //!   `POST /api/localsend/v2/upload`、`POST /api/localsend/v2/cancel`、`GET /api/localsend/v2/info`；
 //! - UDP 组播 224.0.0.167:53317 监听 LocalSend 的 announce 并回 register，让对方发现本机；
 //! - 收到的谱面文件交给 `DPRecorder-Next --render` 子进程渲染（与 CLI 同一条链路），
-//!   渲染完成后用 reqwest（接受自签名证书）按 LocalSend 协议回传给发送设备的服务端。
+//!   渲染完成后用 reqwest 流式上传，按 LocalSend 协议回传给发送设备的服务端。
 
 use crate::render::RenderConfig;
 use anyhow::{anyhow, bail, Context, Result};
@@ -172,7 +172,6 @@ pub struct NetRenderView {
 struct Sender {
     ip: String,
     port: u16,
-    info: Value,
 }
 
 struct SessionFile {
@@ -1084,7 +1083,6 @@ fn handle_upload(
             Sender {
                 ip: sender_ip.clone(),
                 port,
-                info: sender_info.clone(),
             },
         );
         let auto_render = i.config.auto_render;
@@ -1488,7 +1486,6 @@ fn spawn_send_back(inner: Arc<Mutex<Inner>>, app: AppHandle, task_id: String) {
             our_info,
             sender.ip.clone(),
             sender.port,
-            sender.info.clone(),
             PathBuf::from(&output),
         )) {
             Ok(()) => {
@@ -1538,7 +1535,6 @@ async fn send_back_async(
     our_info: Value,
     ip: String,
     port: u16,
-    sender_info: Value,
     file: PathBuf,
 ) -> Result<()> {
     let meta = fs::metadata(&file).with_context(|| format!("读不到成片 {}", file.display()))?;
@@ -1555,15 +1551,10 @@ async fn send_back_async(
     } else {
         "video/mp4"
     };
-    let proto = sender_info
-        .get("protocol")
-        .and_then(|v| v.as_str())
-        .unwrap_or("http")
-        .to_string();
-    let base = format!("{proto}://{ip}:{port}");
-    // 本机对 LocalSend 声明的是 http，这里也把本机描述成 http。
+    // 本机对 LocalSend 声明的是 http，回传也只走局域网明文 HTTP；不再信任对方 info 里的
+    // protocol 拼 https，也就无需忽略证书校验。
+    let base = format!("http://{ip}:{port}");
     let client = reqwest::Client::builder()
-        .danger_accept_invalid_certs(true)
         .timeout(Duration::from_secs(600))
         .build()
         .context("创建 HTTP 客户端失败")?;
@@ -1607,14 +1598,18 @@ async fn send_back_async(
         .ok_or_else(|| anyhow!("发送方没有返回文件 token"))?
         .to_string();
 
-    let bytes = fs::read(&file).with_context(|| format!("读取成片失败：{}", file.display()))?;
+    // 大文件流式上传，避免整段读进内存；显式 Content-Length 让接收端仍能校验完整性。
+    let upload_file = tokio::fs::File::open(&file)
+        .await
+        .with_context(|| format!("读取成片失败：{}", file.display()))?;
     let upload_url = format!(
         "{base}/api/localsend/v2/upload?sessionId={session}&fileId={file_id}&token={token}"
     );
     let resp = client
         .post(upload_url)
         .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")
-        .body(bytes)
+        .header(reqwest::header::CONTENT_LENGTH, size.to_string())
+        .body(reqwest::Body::from(upload_file))
         .send()
         .await
         .context("上传成片失败")?;
