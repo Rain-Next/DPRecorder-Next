@@ -6,6 +6,7 @@ name: ios
 # 走 wgpu/Metal + CAMetalLayer + CADisplayLink 的原生渲染链路。
 # 无 Apple 开发者证书时关闭签名，生成的 IPA 需自行重签后安装。
 # 由 debug.yml（debug）与 release.yml（release）以 reusable workflow 调用，也可手动运行。
+# 使用 Intel 的 macos-26-intel 交叉编译到 aarch64-apple-ios（arm64 runner 容量紧张、长期排队）。
 on:
   workflow_dispatch:
     inputs:
@@ -30,7 +31,7 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 120
     env:
       CI: 'true'
