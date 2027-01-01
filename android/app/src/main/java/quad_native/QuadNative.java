@@ -28,6 +28,12 @@ public final class QuadNative {
     public static native void activityOnResume();
     public static native void activityOnPause();
     public static native void activityOnDestroy();
+    /**
+     * 无 SurfaceView 的进程（主进程：Tauri WebView 界面 + 离线导出）设为 true：
+     * miniquad 即使 window 为 null 也继续驱动 draw()，否则 engine::run 永不启动。
+     * 有窗口的 :play 进程保持 false。
+     */
+    public static native void setHeadless(boolean headless);
 
     // ---- miniquad：Surface / 输入 ----
     public static native void surfaceOnSurfaceCreated(Surface surface);

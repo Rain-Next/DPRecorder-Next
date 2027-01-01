@@ -169,6 +169,8 @@ class PlayActivity : ComponentActivity(), SensorEventListener {
         }
 
         // 4) 引擎：本进程内 spawn 渲染线程，等 QuadSurface 的 surface 建好。
+        // 交互游玩有 QuadSurface 提供窗口，Surface 销毁（切后台）时必须停帧。
+        QuadNative.setHeadless(false)
         QuadNative.activityOnCreate(this)
         NativeEngine.startReporting()
     }

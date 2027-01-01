@@ -96,6 +96,9 @@ object EngineHost : ExportHost {
             QuadNative.setDataPath(dataRoot.absolutePath)
             QuadNative.setTempDir(app.cacheDir.absolutePath)
             QuadNative.setDpi(app.resources.displayMetrics.densityDpi)
+            // 主进程界面是 Tauri WebView，没有承载引擎的 SurfaceView：告诉 miniquad
+            // 无窗口时也驱动 draw()，否则 engine::run 永不启动、装载/导出一直卡队列。
+            QuadNative.setHeadless(true)
             QuadNative.activityOnCreate(context)
             NativeEngine.startReporting()
             initialized = true

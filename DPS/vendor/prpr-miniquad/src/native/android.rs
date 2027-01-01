@@ -331,10 +331,17 @@ impl MainThreadState {
         self.event_handler
             .update(self.context.with_display(&mut self.display));
 
-        if self.window.is_null() == false {
+        // 主进程没有 SurfaceView（Tauri 界面里引擎只做离线导出）：window 恒为 null
+        // 也要驱动 draw()，否则 MAIN_FUTURE 里的 engine::run 永远不会被 resume，
+        // 装载/导出命令全部堆积在队列里。有窗口时（:play）保持原逻辑，
+        // Surface 销毁（window=null）后停帧。
+        let headless = HEADLESS.load(Ordering::Relaxed);
+        if !self.window.is_null() || headless {
             self.event_handler
                 .draw(self.context.with_display(&mut self.display));
-            self.context.commit_frame();
+            if !self.window.is_null() {
+                self.context.commit_frame();
+            }
         }
     }
 }
@@ -432,7 +439,12 @@ where
 
             s.frame();
 
-            thread::yield_now();
+            if s.window.is_null() && HEADLESS.load(Ordering::Relaxed) {
+                // 无 Surface 时没有 present 的 vsync 阻塞，主动让出避免空转吃满 CPU。
+                thread::sleep(std::time::Duration::from_millis(1));
+            } else {
+                thread::yield_now();
+            }
         }
 
         if !s.window.is_null() {
@@ -466,6 +478,20 @@ unsafe fn create_native_window(surface: ndk_sys::jobject) -> *mut ndk_sys::ANati
 /// 进程里退出 PlayActivity 后立刻又打开一张预览，旧进程还没被系统回收）会再次调用
 /// `initializeContext`，所以这里自己记录状态，重复调用时先释放旧绑定再重新绑定新 Activity。
 static CONTEXT_READY: AtomicBool = AtomicBool::new(false);
+
+/// 主进程（EngineHost / 导出）没有 SurfaceView，window 恒为 null，但仍需驱动
+/// `event_handler.draw()` 让 macroquad 的 MAIN_FUTURE（engine::run）继续被 poll；
+/// `:play` 等交互进程保持 false，Surface 销毁后照旧停帧（不推进游戏时间）。
+static HEADLESS: AtomicBool = AtomicBool::new(false);
+
+#[no_mangle]
+pub unsafe extern "C" fn Java_quad_1native_QuadNative_setHeadless(
+    _: *mut ndk_sys::JNIEnv,
+    _: ndk_sys::jobject,
+    headless: ndk_sys::jboolean,
+) {
+    HEADLESS.store(headless != 0, Ordering::Relaxed);
+}
 
 #[no_mangle]
 pub unsafe extern "C" fn Java_quad_1native_QuadNative_initializeContext(
