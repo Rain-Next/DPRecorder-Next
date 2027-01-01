@@ -96,33 +96,22 @@ pub mod ios;
 #[cfg(any(target_os = "android", target_os = "linux"))]
 pub mod egl;
 
-// there is no glGetProcAddr on webgl; iOS keeps the static apple GL bindings.
-// macOS uses the wgpu/Metal backend and no longer links OpenGL.
+// there is no glGetProcAddr on webgl.
+// macOS / iOS 使用 wgpu/Metal 后端，不再链接 OpenGL。
 #[cfg(not(any(target_arch = "wasm32", target_os = "macos", target_os = "ios")))]
 pub mod gl;
 
 #[cfg(target_arch = "wasm32")]
 pub use wasm::webgl as gl;
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 pub mod gl {
-    // macOS 使用 wgpu/Metal，不再链接 OpenGL；只保留少量仍出现在
+    // macOS / iOS 使用 wgpu/Metal，不再链接 OpenGL；只保留少量仍出现在
     // 共享接口签名里的 GL 类型/常量（DPS 的 GLenum/GLuint/GL_LINEAR）。
     pub type GLenum = u32;
     pub type GLuint = u32;
     pub const GL_LINEAR: GLenum = 0x2601;
 }
 
-#[cfg(target_os = "ios")]
-pub mod gl {
-    pub use super::apple::gl::*;
-
-    /// apple/gl.rs（bindgen 生成）里 glMapBuffer 返回 *mut GLvoid，其它平台的 gl 模块则返回
-    /// *const GLubyte；统一成 *const GLubyte，调用方（如 render.rs 的 PBO 读回）无需各自强转。
-    pub unsafe fn glMapBuffer(target: super::apple::gl::GLenum, access: super::apple::gl::GLenum) -> *const super::apple::gl::GLubyte {
-        super::apple::gl::glMapBuffer(target, access) as *const super::apple::gl::GLubyte
-    }
-}
-
-#[cfg(not(target_os = "macos"))]
+#[cfg(all(not(target_os = "macos"), not(target_os = "ios")))]
 pub mod query_stab;

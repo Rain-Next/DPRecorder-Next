@@ -1463,7 +1463,7 @@ fn copy_scene(
     viewport: (i32, i32, i32, i32),
     scene_pass: miniquad::RenderPass,
 ) {
-    #[cfg(any(target_os = "ios", target_arch = "wasm32", target_env = "ohos"))]
+    #[cfg(any(target_arch = "wasm32", target_env = "ohos"))]
     {
         use miniquad::gl::*;
         // 这个 GLES3 常量在本仓库 miniquad fork 的桌面表里没有。
@@ -1489,7 +1489,7 @@ fn copy_scene(
             glBindFramebuffer(GL_DRAW_FRAMEBUFFER, draw as u32);
         }
     }
-    #[cfg(not(any(target_os = "ios", target_arch = "wasm32", target_env = "ohos")))]
+    #[cfg(not(any(target_arch = "wasm32", target_env = "ohos")))]
     {
         let src = if let Some(target) = chart_target.filter(|target| Some(target.input().render_pass) == pass) {
             target.blit();

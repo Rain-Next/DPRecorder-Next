@@ -25,7 +25,7 @@ use crate::{
 };
 use anyhow::{bail, Context, Result};
 use macroquad::prelude::*;
-#[cfg(any(target_os = "ios", target_arch = "wasm32", target_env = "ohos"))]
+#[cfg(any(target_arch = "wasm32", target_env = "ohos"))]
 use macroquad::miniquad::gl::*;
 use ndarray::{s, Array1};
 use dps::{
@@ -1145,11 +1145,11 @@ async fn render_main(cmd: bool, cli: &CliArgs) -> Result<i32> {
     // 见下面帧循环里 `READBACK_FLIP` 分支的注释。没开高性能模式时两个 id 都是 0，一个字节都不碰。
     let mut flip_tex: u32 = 0;
     let mut flip_fbo: u32 = 0;
-    #[cfg(all(not(target_os = "ios"), not(target_arch = "wasm32"), not(target_env = "ohos")))]
+    #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
     {
         let _ = (&mut flip_tex, &mut flip_fbo);
     }
-    #[cfg(any(target_os = "ios", target_arch = "wasm32", target_env = "ohos"))]
+    #[cfg(any(target_arch = "wasm32", target_env = "ohos"))]
     if READBACK_FLIP.load(AtomicOrdering::Relaxed) {
         unsafe {
             glGenTextures(1, &mut flip_tex);
@@ -1537,7 +1537,7 @@ async fn render_main(cmd: bool, cli: &CliArgs) -> Result<i32> {
             if MSAA.load(AtomicOrdering::SeqCst) {
                 mst.blit();
             }
-            #[cfg(any(target_os = "ios", target_arch = "wasm32", target_env = "ohos"))]
+            #[cfg(any(target_arch = "wasm32", target_env = "ohos"))]
             {
                 let gl_err = unsafe {
                     while glGetError() != GL_NO_ERROR {}
@@ -1558,7 +1558,7 @@ async fn render_main(cmd: bool, cli: &CliArgs) -> Result<i32> {
                     bail!("读取帧像素失败（第 {frame} 帧，GL 错误 0x{gl_err:x}）");
                 }
             }
-            #[cfg(all(not(target_os = "ios"), not(target_arch = "wasm32"), not(target_env = "ohos")))]
+            #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
             {
                 let id = internal_id(mst.output());
                 if !gl.quad_context.read_render_target_pixels(
@@ -1744,11 +1744,11 @@ async fn render_main(cmd: bool, cli: &CliArgs) -> Result<i32> {
         None
     };
 
-    #[cfg(any(target_os = "ios", target_arch = "wasm32", target_env = "ohos"))]
+    #[cfg(any(target_arch = "wasm32", target_env = "ohos"))]
     const N: usize = 5; // Buffer Size
-    #[cfg(any(target_os = "ios", target_arch = "wasm32", target_env = "ohos"))]
+    #[cfg(any(target_arch = "wasm32", target_env = "ohos"))]
     let mut pbos: [u32; N] = [0; N];
-    #[cfg(any(target_os = "ios", target_arch = "wasm32", target_env = "ohos"))]
+    #[cfg(any(target_arch = "wasm32", target_env = "ohos"))]
     unsafe {
         use miniquad::gl::*;
         glGenBuffers(N as _, pbos.as_mut_ptr());
@@ -1763,7 +1763,7 @@ async fn render_main(cmd: bool, cli: &CliArgs) -> Result<i32> {
         }
         glBindBuffer(GL_PIXEL_PACK_BUFFER, 0);
     }
-    #[cfg(all(not(target_os = "ios"), not(target_arch = "wasm32"), not(target_env = "ohos")))]
+    #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
     let mut readback_buf: Vec<u8> = vec![0u8; packed_byte_size];
 
     if ipc {
@@ -1841,7 +1841,7 @@ async fn render_main(cmd: bool, cli: &CliArgs) -> Result<i32> {
 
         // 本帧的「显存 → 内存」：GPU 打包时先跑一趟 YUV 着色器，再从打包贴图读回；
         // 否则退回原来的 RGBA 读回（高性能模式下还会先在显存里翻一遍）。
-        #[cfg(any(target_os = "ios", target_arch = "wasm32", target_env = "ohos"))]
+        #[cfg(any(target_arch = "wasm32", target_env = "ohos"))]
         {
         // 本帧的「显存 → 内存」：GPU 打包时先跑一趟 YUV 着色器，再从打包贴图读回；
         // 否则退回原来的 RGBA 读回（高性能模式下还会先在显存里翻一遍）。
@@ -1925,7 +1925,7 @@ async fn render_main(cmd: bool, cli: &CliArgs) -> Result<i32> {
         }
 
         }
-        #[cfg(not(any(target_os = "ios", target_arch = "wasm32", target_env = "ohos")))]
+        #[cfg(not(any(target_arch = "wasm32", target_env = "ohos")))]
         {
             let readback_id;
             let read_w;
@@ -1982,7 +1982,7 @@ async fn render_main(cmd: bool, cli: &CliArgs) -> Result<i32> {
             send(IPCEvent::Frame);
         }
     }
-    #[cfg(any(target_os = "ios", target_arch = "wasm32", target_env = "ohos"))]
+    #[cfg(any(target_arch = "wasm32", target_env = "ohos"))]
     {
         unsafe {
             let start = (frames as usize + 1) % N;
@@ -2236,7 +2236,7 @@ async fn snapshot(params: RenderParams, time: f64, output: PathBuf, alpha: bool)
     gl.flush();
 
     let mut pixels = vec![0u8; (vw * vh * 4) as usize];
-    #[cfg(any(target_os = "ios", target_arch = "wasm32", target_env = "ohos"))]
+    #[cfg(any(target_arch = "wasm32", target_env = "ohos"))]
     {
         unsafe {
             // 先把之前帧遗留的错误清掉，否则下面的检查会误报。
@@ -2259,7 +2259,7 @@ async fn snapshot(params: RenderParams, time: f64, output: PathBuf, alpha: bool)
             bail!("读取截图像素失败（GL 错误 0x{gl_err:x}）");
         }
     }
-    #[cfg(not(any(target_os = "ios", target_arch = "wasm32", target_env = "ohos")))]
+    #[cfg(not(any(target_arch = "wasm32", target_env = "ohos")))]
     {
         let id = internal_id(mst.output());
         if !gl.quad_context.read_render_target_pixels(id, 0, 0, vw as i32, vh as i32, &mut pixels) {

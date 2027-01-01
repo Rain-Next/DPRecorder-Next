@@ -1,9 +1,9 @@
 pub mod conf;
 mod event;
 pub mod fs;
-#[cfg(any(target_os = "ios", target_arch = "wasm32", target_env = "ohos"))]
+#[cfg(any(target_arch = "wasm32", target_env = "ohos"))]
 pub mod graphics;
-#[cfg(not(any(target_os = "ios", target_arch = "wasm32", target_env = "ohos")))]
+#[cfg(not(any(target_arch = "wasm32", target_env = "ohos")))]
 #[path = "graphics_vk/mod.rs"]
 pub mod graphics;
 

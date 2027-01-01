@@ -26,9 +26,9 @@ impl GraphicsContext {
         width: u32,
         height: u32,
     ) -> GraphicsContext {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "ios"))]
         const BACKEND: wgpu::Backends = wgpu::Backends::METAL;
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(target_os = "macos", target_os = "ios")))]
         const BACKEND: wgpu::Backends = wgpu::Backends::VULKAN;
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
             backends: BACKEND,

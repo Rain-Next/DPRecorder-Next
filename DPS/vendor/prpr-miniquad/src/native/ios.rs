@@ -1,6 +1,8 @@
-//! MacOs implementation is basically a mix between
-//! sokol_app's objective C code and Makepad's (https://github.com/makepad/makepad/blob/live/platform/src/platform/apple)
-//! platform implementation
+//! iOS implementation, originally a mix between sokol_app's objective C code and
+//! Makepad's platform implementation.
+//!
+//! Rendering uses wgpu's Metal backend through a `UIView` backed by
+//! `CAMetalLayer`; a `CADisplayLink` drives the event loop on the main thread.
 //!
 use {
     crate::{
@@ -16,11 +18,14 @@ use {
         },
         Context, GraphicsContext,
     },
-    std::os::raw::c_void,
-    std::sync::Mutex,
+    raw_window_handle::{
+        RawDisplayHandle, RawWindowHandle, UiKitDisplayHandle, UiKitWindowHandle,
+    },
+    std::{ffi::c_void, sync::Mutex},
 };
 
 pub static VIEW_CTRL_OBJ: Mutex<usize> = Mutex::new(0);
+static DISPLAY_LINK_OBJ: Mutex<usize> = Mutex::new(0);
 static PAUSE_RESUME_LISTENER: Mutex<Option<fn(bool)>> = Mutex::new(None);
 
 struct IosDisplay {
@@ -87,7 +92,6 @@ struct WindowPayload {
     display: IosDisplay,
     context: Option<GraphicsContext>,
     event_handler: Option<Box<dyn EventHandler>>,
-    gles2: bool,
     f: Option<Box<dyn 'static + FnOnce(&mut crate::Context) -> Box<dyn EventHandler>>>,
 }
 impl WindowPayload {
@@ -106,11 +110,67 @@ fn get_window_payload(this: &Object) -> &mut WindowPayload {
     }
 }
 
-pub fn define_glk_view() -> *const Class {
-    let superclass = class!(GLKView);
-    let mut decl = ClassDecl::new("QuadView", superclass).unwrap();
+unsafe fn setup_context(payload: &mut WindowPayload, view: ObjcId) {
+    let view_ptr = view as *mut c_void;
+    let raw_window = RawWindowHandle::UiKit(UiKitWindowHandle::new(
+        std::ptr::NonNull::new(view_ptr).unwrap(),
+    ));
+    let raw_display = RawDisplayHandle::UiKit(UiKitDisplayHandle::new());
+    let width = payload.display.data.screen_width.max(1) as u32;
+    let height = payload.display.data.screen_height.max(1) as u32;
+    payload.context = Some(GraphicsContext::new_wgpu(
+        Some(raw_display),
+        Some(raw_window),
+        width,
+        height,
+    ));
+    let f = payload.f.take().unwrap();
+    payload.event_handler = Some(f(payload
+        .context
+        .as_mut()
+        .unwrap()
+        .with_display(&mut payload.display)));
+}
+
+pub fn define_metal_view() -> *const Class {
+    let superclass = class!(UIView);
+    let mut decl = ClassDecl::new("QuadMetalView", superclass).unwrap();
 
     use crate::event::TouchPhase;
+
+    extern "C" fn layer_class(_: &Class, _: Sel) -> *const Class {
+        class!(CAMetalLayer) as *const Class
+    }
+
+    extern "C" fn draw_frame(this: &Object, _: Sel, _: ObjcId) {
+        let payload = get_window_payload(this);
+        unsafe {
+            if payload.event_handler.is_none() {
+                setup_context(payload, this as *const Object as ObjcId);
+            }
+
+            let bounds: NSRect = msg_send![this, bounds];
+            let screen_width = (bounds.size.width * payload.display.scale) as i32;
+            let screen_height = (bounds.size.height * payload.display.scale) as i32;
+
+            if screen_width > 0
+                && screen_height > 0
+                && (payload.display.data.screen_width != screen_width
+                    || payload.display.data.screen_height != screen_height)
+            {
+                payload.display.data.screen_width = screen_width;
+                payload.display.data.screen_height = screen_height;
+                if let Some((context, event_handler)) = payload.context() {
+                    event_handler.resize_event(context, screen_width as _, screen_height as _);
+                }
+            }
+
+            if let Some((context, event_handler)) = payload.context() {
+                event_handler.update(context);
+                event_handler.draw(context);
+            }
+        }
+    }
 
     fn process_event(this: &Object, touches: ObjcId, phase: TouchPhase) {
         unsafe {
@@ -160,6 +220,14 @@ pub fn define_glk_view() -> *const Class {
     }
 
     unsafe {
+        decl.add_class_method(
+            sel!(layerClass),
+            layer_class as extern "C" fn(&Class, Sel) -> *const Class,
+        );
+        decl.add_method(
+            sel!(drawFrame:),
+            draw_frame as extern "C" fn(&Object, Sel, ObjcId),
+        );
         decl.add_method(sel!(isOpaque), yes as extern "C" fn(&Object, Sel) -> BOOL);
         decl.add_method(
             sel!(touchesBegan: withEvent:),
@@ -183,57 +251,8 @@ pub fn define_glk_view() -> *const Class {
     return decl.register();
 }
 
-pub fn define_glk_view_dlg() -> *const Class {
-    let superclass = class!(NSObject);
-    let mut decl = ClassDecl::new("QuadViewDlg", superclass).unwrap();
-
-    extern "C" fn draw_in_rect(this: &Object, _: Sel, _: ObjcId, _: ObjcId) {
-        let payload = get_window_payload(this);
-        if payload.event_handler.is_none() {
-            let f = payload.f.take().unwrap();
-            payload.context = Some(GraphicsContext::new(payload.gles2));
-            payload.event_handler = Some(f(payload
-                .context
-                .as_mut()
-                .unwrap()
-                .with_display(&mut payload.display)));
-        }
-
-        let main_screen: ObjcId = unsafe { msg_send![class!(UIScreen), mainScreen] };
-        let screen_rect: NSRect = unsafe { msg_send![main_screen, bounds] };
-        let (screen_width, screen_height) = (
-            (screen_rect.size.width * payload.display.scale) as i32,
-            (screen_rect.size.height * payload.display.scale) as i32,
-        );
-
-        if payload.display.data.screen_width != screen_width
-            || payload.display.data.screen_height != screen_height
-        {
-            payload.display.data.screen_width = screen_width;
-            payload.display.data.screen_height = screen_height;
-            if let Some((context, event_handler)) = payload.context() {
-                event_handler.resize_event(context, screen_width as _, screen_height as _);
-            }
-        }
-
-        if let Some((context, event_handler)) = payload.context() {
-            event_handler.update(context);
-            event_handler.draw(context);
-        }
-    }
-
-    unsafe {
-        decl.add_method(
-            sel!(glkView: drawInRect:),
-            draw_in_rect as extern "C" fn(&Object, Sel, ObjcId, ObjcId),
-        );
-    }
-    decl.add_ivar::<*mut c_void>("display_ptr");
-    return decl.register();
-}
-
-pub fn define_glk_view_controller() -> *const Class {
-    let superclass = class!(GLKViewController);
+pub fn define_view_controller() -> *const Class {
+    let superclass = class!(UIViewController);
     let mut decl = ClassDecl::new("QuadViewController", superclass).unwrap();
     extern "C" fn gesture(_: &Object, _: Sel) -> i32 {
         15
@@ -281,14 +300,6 @@ pub fn define_app_delegate() -> *const Class {
             let window_obj: ObjcId = msg_send![class!(UIWindow), alloc];
             let window_obj: ObjcId = msg_send![window_obj, initWithFrame: screen_rect];
 
-            let eagl_context_obj: ObjcId = msg_send![class!(EAGLContext), alloc];
-            let mut eagl_context_obj: ObjcId = msg_send![eagl_context_obj, initWithAPI: 3];
-            let mut gles2 = false;
-            if eagl_context_obj.is_null() {
-                eagl_context_obj = msg_send![eagl_context_obj, initWithAPI: 2];
-                gles2 = true;
-            }
-
             let payload = Box::new(WindowPayload {
                 display: IosDisplay {
                     data: NativeDisplayData {
@@ -302,47 +313,28 @@ pub fn define_app_delegate() -> *const Class {
                 f: Some(Box::new(f)),
                 event_handler: None,
                 context: None,
-                gles2,
             });
-            let payload_ptr = Box::into_raw(payload) as *mut std::ffi::c_void;
+            let payload_ptr = Box::into_raw(payload) as *mut c_void;
 
-            let glk_view_dlg_obj: ObjcId = msg_send![define_glk_view_dlg(), alloc];
-            let glk_view_dlg_obj: ObjcId = msg_send![glk_view_dlg_obj, init];
+            let view_obj: ObjcId = msg_send![define_metal_view(), alloc];
+            let view_obj: ObjcId = msg_send![view_obj, initWithFrame: screen_rect];
+            (*view_obj).set_ivar("display_ptr", payload_ptr);
 
-            (*glk_view_dlg_obj).set_ivar("display_ptr", payload_ptr);
+            let _: () = msg_send![view_obj, setContentScaleFactor: screen_scale];
+            let _: () = msg_send![view_obj, setUserInteractionEnabled: YES];
+            let _: () = msg_send![view_obj, setMultipleTouchEnabled: YES];
+            let _: () = msg_send![view_obj, setOpaque: YES];
+            // layerClass 返回 CAMetalLayer；同步 contentsScale，保证 drawableSize
+            // 与 screen_width/screen_height（像素）一致。
+            let layer: ObjcId = msg_send![view_obj, layer];
+            let _: () = msg_send![layer, setContentsScale: screen_scale];
 
-            let glk_view_obj: ObjcId = msg_send![define_glk_view(), alloc];
-            let glk_view_obj: ObjcId = msg_send![glk_view_obj, initWithFrame: screen_rect];
+            let _: () = msg_send![window_obj, addSubview: view_obj];
 
-            (*glk_view_obj).set_ivar("display_ptr", payload_ptr);
-
-            let _: () = msg_send![
-                glk_view_obj,
-                setDrawableColorFormat: frameworks::GLKViewDrawableColorFormatRGBA8888
-            ];
-            let _: () = msg_send![
-                glk_view_obj,
-                setDrawableDepthFormat: frameworks::GLKViewDrawableDepthFormat::Format24 as i32
-            ];
-            let _: () = msg_send![
-                glk_view_obj,
-                setDrawableStencilFormat: frameworks::GLKViewDrawableStencilFormat::FormatNone
-                    as i32
-            ];
-            let _: () = msg_send![glk_view_obj, setContext: eagl_context_obj];
-            let _: () = msg_send![glk_view_obj, setDelegate: glk_view_dlg_obj];
-            let _: () = msg_send![glk_view_obj, setEnableSetNeedsDisplay: NO];
-            let _: () = msg_send![glk_view_obj, setUserInteractionEnabled: YES];
-            let _: () = msg_send![glk_view_obj, setMultipleTouchEnabled: YES];
-            let _: () = msg_send![glk_view_obj, setContentScaleFactor: screen_scale];
-            let _: () = msg_send![window_obj, addSubview: glk_view_obj];
-
-            // let view_ctrl_obj: ObjcId = msg_send![class!(GLKViewController), alloc];
-            let view_ctrl_obj: ObjcId = msg_send![define_glk_view_controller(), alloc];
+            let view_ctrl_obj: ObjcId = msg_send![define_view_controller(), alloc];
             let view_ctrl_obj: ObjcId = msg_send![view_ctrl_obj, init];
 
-            let _: () = msg_send![view_ctrl_obj, setView: glk_view_obj];
-            let _: () = msg_send![view_ctrl_obj, setPreferredFramesPerSecond: 120];
+            let _: () = msg_send![view_ctrl_obj, setView: view_obj];
             let _: () = msg_send![window_obj, setRootViewController: view_ctrl_obj];
             let _: () = msg_send![
                 view_ctrl_obj,
@@ -351,6 +343,22 @@ pub fn define_app_delegate() -> *const Class {
 
             *VIEW_CTRL_OBJ.lock().unwrap() = view_ctrl_obj as _;
 
+            // CADisplayLink 替代 GLKViewController 的每帧回调，在主线程驱动
+            // wgpu/Metal 绘制与 present。
+            let display_link: ObjcId = msg_send![
+                class!(CADisplayLink),
+                displayLinkWithTarget: view_obj
+                selector: sel!(drawFrame:)
+            ];
+            let _: () = msg_send![display_link, setPreferredFramesPerSecond: 120];
+            let run_loop: ObjcId = msg_send![class!(NSRunLoop), mainRunLoop];
+            let _: () = msg_send![
+                display_link,
+                addToRunLoop: run_loop
+                forMode: frameworks::NSRunLoopCommonModes
+            ];
+            *DISPLAY_LINK_OBJ.lock().unwrap() = display_link as _;
+
             let _: () = msg_send![window_obj, makeKeyAndVisible];
         }
         YES
@@ -358,9 +366,9 @@ pub fn define_app_delegate() -> *const Class {
 
     extern "C" fn applicationWillResignActive(this: &Object, _: Sel, _: ObjcId) {
         unsafe {
-            let controller = *VIEW_CTRL_OBJ.lock().unwrap() as ObjcId;
-            if !controller.is_null() {
-                let _: () = msg_send![controller, setPaused: YES];
+            let link = *DISPLAY_LINK_OBJ.lock().unwrap() as ObjcId;
+            if !link.is_null() {
+                let _: () = msg_send![link, setPaused: YES];
             }
         }
         if let Some(func) = *PAUSE_RESUME_LISTENER.lock().unwrap() {
@@ -370,10 +378,10 @@ pub fn define_app_delegate() -> *const Class {
 
     extern "C" fn applicationDidBecomeActive(this: &Object, _: Sel, _: ObjcId) {
         unsafe {
-            let controller = *VIEW_CTRL_OBJ.lock().unwrap() as ObjcId;
-            if !controller.is_null() {
-                let _: () = msg_send![controller, setPreferredFramesPerSecond: 120];
-                let _: () = msg_send![controller, setPaused: NO];
+            let link = *DISPLAY_LINK_OBJ.lock().unwrap() as ObjcId;
+            if !link.is_null() {
+                let _: () = msg_send![link, setPreferredFramesPerSecond: 120];
+                let _: () = msg_send![link, setPaused: NO];
             }
         }
         if let Some(func) = *PAUSE_RESUME_LISTENER.lock().unwrap() {

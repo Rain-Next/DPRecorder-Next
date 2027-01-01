@@ -31,7 +31,7 @@
 
 上游依赖里还有几个自定义 fork（都在 `github.com/2278535805/` 下）：[`prpr-macroquad`](https://github.com/2278535805/prpr-macroquad)、[`prpr-miniquad`](https://github.com/2278535805/prpr-miniquad)、[`sasa`](https://github.com/2278535805/sasa)、[`oboe-rs`](https://github.com/2278535805/oboe-rs) —— 它们对应的上游项目版权归各自作者。其余 Rust 依赖见 [`Cargo.lock`](Cargo.lock)，前端依赖见 [`DPR/pnpm-lock.yaml`](DPR/pnpm-lock.yaml)，各依其自身许可证。
 
-- Windows、Linux、Android 平台的渲染后端使用 **Vulkan**，**macOS** 使用 **Metal**（统一由 `DPS/vendor/prpr-miniquad/src/graphics_vk/` 内的 `wgpu 0.20` 后端实现；iOS、Web(WASM)、OHOS 仍使用 OpenGL）。相关 `wgpu`、`rglsl 0.1.5`、`pollster`、`raw-window-handle`、`regex` 等 crate 均以 MIT 或 Apache-2.0 许可发布，与 GPL-3.0 兼容，具体版本与校验和见 `Cargo.lock`。
+- Windows、Linux、Android 平台的渲染后端使用 **Vulkan**，**macOS、iOS** 使用 **Metal**（统一由 `DPS/vendor/prpr-miniquad/src/graphics_vk/` 内的 `wgpu 0.20` 后端实现；Web(WASM)、OHOS 仍使用 OpenGL）。相关 `wgpu`、`rglsl 0.1.5`、`pollster`、`raw-window-handle`、`regex` 等 crate 均以 MIT 或 Apache-2.0 许可发布，与 GPL-3.0 兼容，具体版本与校验和见 `Cargo.lock`。
 
 ## 3. 许可证
 

@@ -117,22 +117,8 @@ extern "C" {
 }
 
 #[cfg(target_os = "ios")]
-#[link(name = "GLKit", kind = "framework")]
+#[link(name = "QuartzCore", kind = "framework")]
 extern "C" {}
-
-pub const GLKViewDrawableColorFormatRGBA8888: i32 = 0;
-
-#[repr(i32)]
-pub enum GLKViewDrawableDepthFormat {
-    FormatNone = 0,
-    Format16,
-    Format24,
-}
-#[repr(i32)]
-pub enum GLKViewDrawableStencilFormat {
-    FormatNone = 0,
-    Format8,
-}
 #[cfg(target_os = "ios")]
 #[link(name = "UIKit", kind = "framework")]
 extern "C" {
