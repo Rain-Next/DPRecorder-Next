@@ -37,7 +37,7 @@ jobs:
       CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER: clang
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Rust
         uses: dtolnay/rust-toolchain@stable
@@ -51,12 +51,12 @@ jobs:
           workspaces: '. -> target'
 
       - name: Node 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: '22'
 
       - name: pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@v6
         with:
           version: 9
 
@@ -97,7 +97,7 @@ jobs:
           ls -lh dist-out
 
       - name: 上传产物
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: DPRecorder-Next-macos-arm64${{ inputs.profile == 'debug' && '-debug' || '' }}
           path: dist-out/*

@@ -30,7 +30,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Rust stable
         uses: dtolnay/rust-toolchain@stable
@@ -71,20 +71,20 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: 打包 CLI（通用 zip + 可选 Magisk 模块）
         run: bash command/build.sh
 
       - name: 上传通用 CLI
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: DPRecorder-Next-cli-${{ github.run_number }}
           path: command/dist/DPRecorder-Next-cli.zip
           if-no-files-found: error
 
       - name: 上传 Magisk CLI 模块
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: DPRecorder-Next-cli-magisk-${{ github.run_number }}
           path: command/dist/DPRecorder-Next-cli-magisk.zip
@@ -116,10 +116,10 @@ jobs:
             libcxx_dir: i686-linux-android
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: JDK 21
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: '21'
@@ -159,14 +159,14 @@ jobs:
           ls "$ANDROID_HOME/ndk" "$ANDROID_HOME/platforms"
 
       - name: Node + pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@v6
         with:
           version: '11'
           package_json_file: DPR/package.json
           run_install: false
 
       - name: Node 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: pnpm
@@ -255,7 +255,7 @@ jobs:
           ls -lh "$OUT"
 
       - name: 上传 ${{ matrix.label }} APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: DPRecorder-Next-${{ github.run_number }}-android-${{ matrix.label }}
           path: dist/*.apk
