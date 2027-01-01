@@ -34,6 +34,8 @@ if [ -z "$ANDROID_NDK_HOME" ] || [ ! -d "$ANDROID_NDK_HOME" ]; then
   exit 1
 fi
 
+X264_EXTRA_ARGS=()
+FF_EXTRA_ARGS=()
 case "$ABI" in
   arm64-v8a)
     TRIPLE="aarch64-linux-android"
@@ -53,6 +55,10 @@ case "$ABI" in
     FF_ARCH="x86"; FF_CPU="i686"; X264_HOST="i686-linux-android"
     EXTRA_CFLAGS="-fPIC"
     EXTRA_LDFLAGS="-Wl,-z,max-page-size=16384"
+    # x264 的 32 位 x86 汇编里存在 R_386_32 绝对重定位（sad16-a.asm 引用
+    # const-a.asm 的 pw_1），Android 的 PIE 链接器会拒绝链接；x86 关闭 x264 汇编。
+    X264_EXTRA_ARGS=(--disable-asm)
+    FF_EXTRA_ARGS=(--disable-asm)
     ;;
   *)
     echo "不支持的 ABI: $ABI（支持 armeabi-v7a / arm64-v8a / x86）" >&2
@@ -113,7 +119,8 @@ cd "$SRC/x264"
   --host="$X264_HOST" \
   --enable-static --disable-shared --disable-cli --enable-pic \
   --extra-cflags="$EXTRA_CFLAGS" \
-  --extra-ldflags="$EXTRA_LDFLAGS"
+  --extra-ldflags="$EXTRA_LDFLAGS" \
+  "${X264_EXTRA_ARGS[@]}"
 make -j"$JOBS"
 make install
 
@@ -132,6 +139,7 @@ CONFIGURE_ARGS=(
   --disable-everything
   --extra-cflags="-O2 $EXTRA_CFLAGS"
   --extra-ldflags="$EXTRA_LDFLAGS -L$PREFIX/lib"
+  "${FF_EXTRA_ARGS[@]}"
 )
 for p in file pipe data; do CONFIGURE_ARGS+=(--enable-protocol="$p"); done
 # lavfi 输入设备 + 两个源滤镜：噪域播放器的静音轨（anullsrc）和纯白封面（color）都要用。
