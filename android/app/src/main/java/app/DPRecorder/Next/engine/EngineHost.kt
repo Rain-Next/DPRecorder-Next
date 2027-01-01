@@ -52,13 +52,16 @@ object EngineHost : ExportHost {
 
     @Volatile
     private var host: Context? = null
+    /** Application context：detach 后仍可用来查找随包 ffmpeg / 做导出编码器选择。 */
+    @Volatile
+    private var appContext: Context? = null
     @Volatile
     private var initialized = false
     @Volatile
     private var collectorStarted = false
     /** 事件收集协程；release() 时必须取消，否则重开 App 会再起一个，事件被重复分发。 */
     private var collectorJob: Job? = null
-    private var encoder: VideoEncoder? = null
+    private var encoder: ExportVideoEncoder? = null
     private var _queue: ExportQueue? = null
 
     /** 供 UI 与服务访问的唯一导出队列；必须先 [attach]。 */
@@ -99,6 +102,7 @@ object EngineHost : ExportHost {
             Log.i(TAG, "引擎宿主就绪：${context.javaClass.simpleName}")
         }
         host = context
+        appContext = app
         if (_queue == null) _queue = ExportQueue(this, app)
         if (!collectorStarted) {
             collectorStarted = true
@@ -154,7 +158,29 @@ object EngineHost : ExportHost {
         codecName: String, sfxWav: String,
         outputFd: java.io.FileDescriptor?,
     ) {
-        val enc = VideoEncoder(width, height, fps, output, mime, quality, codecName, outputFd)
+        val ctx = appContext ?: host
+        val ffmpeg = ctx?.let { Ffmpeg.ensure(it) }
+        val choice = ffmpeg?.let { Ffmpeg.videoEncoderFor(it, mime) }
+        val enc: ExportVideoEncoder = if (ffmpeg != null && choice != null && outputFd == null) {
+            Log.i(TAG, "导出编码器：FFmpeg ${choice.first}（$mime -> ${choice.second}）")
+            FfmpegVideoEncoder(
+                ffmpeg = ffmpeg,
+                encoder = choice.first,
+                rawWidth = width,
+                rawHeight = height,
+                fps = fps,
+                output = output,
+                usedMime = choice.second,
+                quality = quality,
+            )
+        } else {
+            when {
+                ffmpeg == null -> Log.w(TAG, "未找到随包 ffmpeg，回退 MediaCodec 编码")
+                outputFd != null -> Log.w(TAG, "RAM fd 导出，回退 MediaCodec 编码")
+                else -> Log.w(TAG, "ffmpeg 缺少可用视频编码器，回退 MediaCodec 编码")
+            }
+            VideoEncoder(width, height, fps, output, mime, quality, codecName, outputFd)
+        }
         enc.start()
         encoder = enc
         NativeEngine.startExport(width, height, fps.toFloat(), durationSec, sfxWav)
