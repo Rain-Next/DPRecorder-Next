@@ -80,8 +80,7 @@ android {
 
     packaging {
         jniLibs {
-            // 随包 FFmpeg 以 libffmpeg.so 放在 jniLibs/<abi>/，需解压到 nativeLibraryDir 才能 exec。
-            useLegacyPackaging = true
+            useLegacyPackaging = false
         }
     }
 

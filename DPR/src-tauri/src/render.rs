@@ -906,26 +906,17 @@ async fn render_main(cmd: bool, cli: &CliArgs) -> Result<i32> {
     if volume_music != 0.0 {
         let music_time = Instant::now();
         let pos = (before_time - offset.min(0.)) * speed;
-        let music_len = ((chart_length_music * music_sample_rate as f64).ceil() as usize)
-            .saturating_mul(2);
-        // 时间轴可能来自用户填写的「渲染起始时间」或负 offset / speed > 1 的组合，
-        // 换算出的位置可能超过实际缓冲区：先饱和到缓冲区长度，再做饱和减法，避免下溢 panic。
-        let position_wrtie = ((pos * music_sample_rate as f64).ceil() as usize)
-            .saturating_mul(2)
-            .min(output_music_len)
-            .min(music_len);
-        let position_read = (((offset.max(0.) + config.play_start_time) * music_sample_rate as f64)
-            .ceil() as usize)
-            .saturating_mul(2)
-            .min(music.len());
-        let len = music.len().saturating_sub(position_read)
-            .min(output_music_len.saturating_sub(position_wrtie))
-            .min(music_len.saturating_sub(position_wrtie));
-        if len > 0 {
-            let clip = music.slice(s![position_read..position_read + len]);
-            let mut slice = output_music.slice_mut(s![position_wrtie..position_wrtie + len]);
-            slice += &clip;
-        }
+        let position_wrtie = (pos * music_sample_rate as f64).ceil() as usize * 2;
+        let position_read = ((offset.max(0.) + config.play_start_time) * music_sample_rate as f64)
+            .ceil() as usize
+            * 2;
+        let music_len = (chart_length_music * music_sample_rate as f64).ceil() as usize * 2;
+        let len = (music.len() - position_read)
+            .min(output_music_len - position_wrtie)
+            .min(music_len - position_wrtie);
+        let clip = music.slice(s![position_read..position_read + len]);
+        let mut slice = output_music.slice_mut(s![position_wrtie..position_wrtie + len]);
+        slice += &clip;
         stages.push(("混音", music_time.elapsed()));
     }
 

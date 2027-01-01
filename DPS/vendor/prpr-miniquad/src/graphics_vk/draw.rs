@@ -1,11 +1,11 @@
 //! Drawing, pass recording, resource creation and presentation for the wgpu
-//! backend (Vulkan on Windows/Linux/Android, Metal on macOS/iOS).
+//! backend (Vulkan on Windows/Linux/Android, Metal on macOS).
 
 use super::{copy_res_region, shader, texture, ActivePass, Bindings, BlendFactor, BlendState,
-            BlendValue, Buffer, BufferRes, BufferType, CompareFunc, Comparison, CullFace, DrawCmd,
+            BlendValue, Buffer, BufferRes, BufferType, CullFace, DrawCmd,
             Equation, Features, FrontFaceOrder, GraphicsContext, IndexType, MsaaRes, Pipeline,
             PipelineParams, PipelineRes, PrimitiveType, RenderPass, RenderPassRes, Shader,
-            ShaderError, ShaderMeta, ShaderRes, StencilOp, Texture, TextureFormat,
+            ShaderError, ShaderMeta, ShaderRes, Texture, TextureFormat,
             TextureRes, VertexAttribute, VertexBufferSpec,
             VertexFormat, VertexStep, buffers, lookup_buffer};
 use raw_window_handle::{RawDisplayHandle, RawWindowHandle};
@@ -15,64 +15,9 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 const TARGET_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
-const DEPTH_STENCIL_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth24PlusStencil8;
-
-pub(super) struct DepthRes {
-    _texture: wgpu::Texture,
-    pub(super) view: wgpu::TextureView,
-}
-
-pub(super) fn create_depth_res(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    width: u32,
-    height: u32,
-    samples: u32,
-) -> Arc<DepthRes> {
-    let texture = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("dpr-vk-depth-stencil"),
-        size: wgpu::Extent3d {
-            width: width.max(1),
-            height: height.max(1),
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: samples.max(1),
-        dimension: wgpu::TextureDimension::D2,
-        format: DEPTH_STENCIL_FORMAT,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-        view_formats: &[],
-    });
-    let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-    // 让新纹理有确定的初始内容，后续 PassAction::Nothing / Load 不会读到未定义值。
-    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-        label: Some("dpr-vk-depth-init"),
-    });
-    {
-        let _rp = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("dpr-vk-depth-init-pass"),
-            color_attachments: &[],
-            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                view: &view,
-                depth_ops: Some(wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(1.0),
-                    store: wgpu::StoreOp::Store,
-                }),
-                stencil_ops: Some(wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(0),
-                    store: wgpu::StoreOp::Store,
-                }),
-            }),
-            timestamp_writes: None,
-            occlusion_query_set: None,
-        });
-    }
-    queue.submit(Some(encoder.finish()));
-    Arc::new(DepthRes { _texture: texture, view })
-}
 
 impl GraphicsContext {
-    /// Create a wgpu context: Vulkan on Windows/Linux/Android, Metal on macOS/iOS.
+    /// Create a wgpu context: Vulkan on Windows/Linux/Android, Metal on macOS.
     /// `raw_display`/`raw_window` may be `None` for a headless context that only
     /// renders to the offscreen default texture.
     pub fn new_wgpu(
@@ -125,17 +70,15 @@ impl GraphicsContext {
             .contains(wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES)
         {
             required_features |= wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES;
-            let max_supported = |format: wgpu::TextureFormat| {
-                let flags = adapter.get_texture_format_features(format).flags;
-                for count in [16u32, 8, 4] {
-                    if flags.sample_count_supported(count) {
-                        return count;
-                    }
+            let flags = adapter.get_texture_format_features(TARGET_FORMAT).flags;
+            let mut supported = 1u32;
+            for count in [16u32, 8, 4] {
+                if flags.sample_count_supported(count) {
+                    supported = count;
+                    break;
                 }
-                1
-            };
-            // 颜色附件和深度模板附件的采样数必须一致，取两者共同支持的最大值。
-            max_supported(TARGET_FORMAT).min(max_supported(DEPTH_STENCIL_FORMAT))
+            }
+            supported
         } else {
             4
         };
@@ -174,8 +117,6 @@ impl GraphicsContext {
             raw_display: None,
             default_tex: None,
             default_size: (0, 0),
-            default_depth: None,
-            default_depth_size: (0, 0),
             fallback_tex,
             present_pipeline,
             present_bgl,
@@ -226,8 +167,6 @@ impl GraphicsContext {
             }
         }
         self.default_tex = None;
-        self.default_depth = None;
-        self.default_depth_size = (0, 0);
     }
 
     #[cfg(target_os = "android")]
@@ -253,9 +192,8 @@ impl GraphicsContext {
             },
         ));
         // Surface 已销毁 / 窗口正在销毁（退出游玩页时常见）：拿不到兼容的 adapter。
-        // 直接跳过重配即可，别 expect panic 把渲染线程掀掉；留下一条日志方便定位黑屏。
+        // 直接跳过重配即可，别 expect panic 把渲染线程掀掉。
         let Some(adapter) = adapter else {
-            eprintln!("[wgpu] configure_surface: no compatible adapter for the current surface");
             return;
         };
         let caps = surface.get_capabilities(&adapter);
@@ -320,27 +258,19 @@ impl GraphicsContext {
     pub fn clear(
         &self,
         color: Option<(f32, f32, f32, f32)>,
-        depth: Option<f32>,
-        stencil: Option<i32>,
+        _depth: Option<f32>,
+        _stencil: Option<i32>,
     ) {
-        // If a default pass is currently open, fold color/depth/stencil clears into it.
-        if let Some(active) = self.active_pass.borrow_mut().as_mut() {
-            if active.target.is_none() {
-                if let Some((r, g, b, a)) = color {
-                    active.clear = Some([r as f64, g as f64, b as f64, a as f64]);
-                }
-                if let Some(d) = depth {
-                    active.clear_depth = Some(d.clamp(0.0, 1.0));
-                }
-                if let Some(s) = stencil {
-                    active.clear_stencil = Some(s.clamp(0, 255) as u32);
-                }
-            }
-            return;
-        }
         let Some((r, g, b, a)) = color else {
             return;
         };
+        // If a default pass is currently open, fold the clear into it.
+        if let Some(active) = self.active_pass.borrow_mut().as_mut() {
+            if active.target.is_none() {
+                active.clear = Some([r as f64, g as f64, b as f64, a as f64]);
+            }
+            return;
+        }
         // Before the first default texture exists nothing was ever drawn yet;
         // vk_default_texture() creates it already cleared to black.
         let Some(def) = self.default_tex.clone() else {
@@ -398,19 +328,15 @@ impl GraphicsContext {
         };
         self.cur_viewport = Some((0, 0, w as i32, h as i32));
         self.cur_scissor = Some((0, 0, w as i32, h as i32));
-        let (clear, clear_depth, clear_stencil) = match action {
-            super::PassAction::Nothing => (None, None, None),
-            super::PassAction::Clear { color, depth, stencil } => (
-                color.map(|(r, g, b, a)| [r as f64, g as f64, b as f64, a as f64]),
-                depth,
-                stencil.map(|s| s.clamp(0, 255) as u32),
-            ),
+        let clear = match action {
+            super::PassAction::Nothing => None,
+            super::PassAction::Clear { color, .. } => color.map(|(r, g, b, a)| {
+                [r as f64, g as f64, b as f64, a as f64]
+            }),
         };
         *self.active_pass.borrow_mut() = Some(ActivePass {
             target: pass.map(|p| p.0),
             clear,
-            clear_depth,
-            clear_stencil,
             cmds: Vec::new(),
         });
     }
@@ -436,8 +362,6 @@ impl GraphicsContext {
             *self.active_pass.borrow_mut() = Some(ActivePass {
                 target,
                 clear: None,
-                clear_depth: None,
-                clear_stencil: None,
                 cmds: Vec::new(),
             });
         }
@@ -527,42 +451,27 @@ impl GraphicsContext {
     }
 
     pub(crate) fn execute_pass(&mut self, active: ActivePass) {
-        if active.cmds.is_empty()
-            && active.clear.is_none()
-            && active.clear_depth.is_none()
-            && active.clear_stencil.is_none()
-        {
+        if active.cmds.is_empty() && active.clear.is_none() {
             return;
         }
         enum TargetImage {
             Single(Arc<TextureRes>),
             Msaa { msaa: Arc<MsaaRes>, resolve: Arc<TextureRes> },
         }
-        let (target_img, depth_res, width, height, samples) = match active.target {
+        let (target_img, width, height, samples) = match active.target {
             Some(idx) => {
                 let res = &self.passes[idx];
                 let resolve = texture::lookup_texture(res.texture.texture)
                     .unwrap_or_else(|| self.fallback_tex.clone());
-                let depth = res.depth.clone().unwrap_or_else(|| {
-                    create_depth_res(
-                        &self.device,
-                        &self.queue,
-                        res.width.max(1),
-                        res.height.max(1),
-                        res.samples.max(1),
-                    )
-                });
                 match res.msaa.as_ref() {
                     Some(msaa) => (
                         TargetImage::Msaa { msaa: msaa.clone(), resolve },
-                        depth,
                         res.width,
                         res.height,
                         res.samples,
                     ),
                     None => (
                         TargetImage::Single(resolve),
-                        depth,
                         res.width,
                         res.height,
                         res.samples,
@@ -573,8 +482,7 @@ impl GraphicsContext {
                 let def = self.vk_default_texture();
                 let w = def.width;
                 let h = def.height;
-                let depth = self.vk_default_depth(w, h);
-                (TargetImage::Single(def), depth, w, h, 1)
+                (TargetImage::Single(def), w, h, 1)
             }
         };
         let (view_ref, resolve_ref): (&wgpu::TextureView, Option<&wgpu::TextureView>) =
@@ -592,7 +500,6 @@ impl GraphicsContext {
             index: Option<(Arc<BufferRes>, wgpu::IndexFormat, u32, u32, u32)>,
             viewport: Option<(i32, i32, i32, i32)>,
             scissor: Option<(i32, i32, i32, i32)>,
-            stencil_reference: u32,
             ready: bool,
         }
         // Collect per-command bindings first; all uniform blocks of the pass
@@ -773,13 +680,6 @@ impl GraphicsContext {
                 .get(&samples.max(1))
                 .unwrap()
                 .clone();
-            // wgpu 的 stencil reference 是每个 render pass 的动态状态（不分正反面），
-            // 这里取正面 test_ref；绝大多数模板管线正反面参考值相同。
-            let stencil_reference = self.pipelines[pd.pip_idx]
-                .params
-                .stencil_test
-                .map(|st| st.front.test_ref.max(0) as u32)
-                .unwrap_or(0);
             prepared.push(PreparedDraw {
                 pipeline,
                 bind_group,
@@ -788,7 +688,6 @@ impl GraphicsContext {
                 index: pd.index,
                 viewport: pd.viewport,
                 scissor: pd.scissor,
-                stencil_reference,
                 ready: pd.ready,
             });
         }
@@ -809,29 +708,10 @@ impl GraphicsContext {
                     store: wgpu::StoreOp::Store,
                 },
             };
-            let depth_ops = wgpu::Operations {
-                load: match active.clear_depth {
-                    Some(d) => wgpu::LoadOp::Clear(d.clamp(0.0, 1.0)),
-                    None => wgpu::LoadOp::Load,
-                },
-                store: wgpu::StoreOp::Store,
-            };
-            let stencil_ops = wgpu::Operations {
-                load: match active.clear_stencil {
-                    Some(s) => wgpu::LoadOp::Clear(s),
-                    None => wgpu::LoadOp::Load,
-                },
-                store: wgpu::StoreOp::Store,
-            };
-            let depth_attachment = wgpu::RenderPassDepthStencilAttachment {
-                view: &depth_res.view,
-                depth_ops: Some(depth_ops),
-                stencil_ops: Some(stencil_ops),
-            };
             let mut rp = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("dpr-vk-frame-pass"),
                 color_attachments: &[Some(color_attachment)],
-                depth_stencil_attachment: Some(depth_attachment),
+                depth_stencil_attachment: None,
                 timestamp_writes: None,
                 occlusion_query_set: None,
             });
@@ -877,7 +757,6 @@ impl GraphicsContext {
                     None => (0, 0, tw, th),
                 };
                 rp.set_pipeline(&pd.pipeline);
-                rp.set_stencil_reference(pd.stencil_reference);
                 rp.set_viewport(vp.0 as f32, vp.1 as f32, vp.2 as f32, vp.3 as f32, 0.0, 1.0);
                 if let Some((x, y, w, h)) = sc {
                     rp.set_scissor_rect(x, y, w, h);
@@ -994,36 +873,20 @@ impl GraphicsContext {
         {
             self.configure_surface(w, h);
         }
-        let frame = {
-            let mut retried = false;
-            loop {
-                let result = match self.surface.as_ref() {
-                    Some(surface) => surface.get_current_texture(),
-                    None => return,
-                };
-                match result {
-                    Ok(f) => break f,
-                    Err(err) => {
-                        eprintln!("[wgpu] get_current_texture failed: {err:?}");
-                        if !retried
-                            && matches!(
-                                err,
-                                wgpu::SurfaceError::Lost | wgpu::SurfaceError::Outdated
-                            )
-                        {
-                            retried = true;
-                            self.configure_surface(w, h);
-                            if self.surface.is_none() {
-                                return;
-                            }
-                            continue;
-                        }
-                        // Timeout / 第二次 Lost/Outdated 等：本帧跳过，至少留下日志，
-                        // 避免静默黑屏。
-                        return;
-                    }
+        let surface = match self.surface.as_ref() {
+            Some(s) => s,
+            None => return,
+        };
+        let frame = match surface.get_current_texture() {
+            Ok(f) => f,
+            Err(wgpu::SurfaceError::Lost) | Err(wgpu::SurfaceError::Outdated) => {
+                self.configure_surface(w, h);
+                match self.surface.as_ref().unwrap().get_current_texture() {
+                    Ok(f) => f,
+                    Err(_) => return,
                 }
             }
+            Err(_) => return,
         };
         let def = self.vk_default_texture();
         let bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -1129,54 +992,6 @@ impl GraphicsContext {
         if cx { write_mask |= wgpu::ColorWrites::GREEN; }
         if cy { write_mask |= wgpu::ColorWrites::BLUE; }
         if cz { write_mask |= wgpu::ColorWrites::ALPHA; }
-        // GL 后端只有在 depth_write 开启时才启用深度测试；深度比较函数用
-        // depth_test。这里保持同样语义，否则默认的 depth_test=Less 会导致
-        // 2D 绘制被未初始化的深度值裁掉。
-        let depth_compare = if params.depth_write {
-            map_comparison(params.depth_test)
-        } else {
-            wgpu::CompareFunction::Always
-        };
-        let stencil = match params.stencil_test {
-            Some(st) => wgpu::StencilState {
-                front: map_stencil_face(st.front),
-                back: map_stencil_face(st.back),
-                // wgpu 的读写掩码不区分正反面；取并集覆盖两面用到的位。
-                read_mask: st.front.test_mask | st.back.test_mask,
-                write_mask: st.front.write_mask | st.back.write_mask,
-            },
-            None => wgpu::StencilState {
-                front: wgpu::StencilFaceState {
-                    compare: wgpu::CompareFunction::Always,
-                    fail_op: wgpu::StencilOperation::Keep,
-                    depth_fail_op: wgpu::StencilOperation::Keep,
-                    pass_op: wgpu::StencilOperation::Keep,
-                },
-                back: wgpu::StencilFaceState {
-                    compare: wgpu::CompareFunction::Always,
-                    fail_op: wgpu::StencilOperation::Keep,
-                    depth_fail_op: wgpu::StencilOperation::Keep,
-                    pass_op: wgpu::StencilOperation::Keep,
-                },
-                read_mask: 0,
-                write_mask: 0,
-            },
-        };
-        let bias = match params.depth_write_offset {
-            Some((factor, units)) => wgpu::DepthBiasState {
-                constant: units.round() as i32,
-                slope_scale: factor,
-                clamp: 0.0,
-            },
-            None => wgpu::DepthBiasState::default(),
-        };
-        let depth_stencil = Some(wgpu::DepthStencilState {
-            format: DEPTH_STENCIL_FORMAT,
-            depth_write_enabled: params.depth_write,
-            depth_compare,
-            stencil,
-            bias,
-        });
         let descriptor = wgpu::RenderPipelineDescriptor {
             label: Some("dpr-vk-pipeline"),
             layout: Some(&pr.pipeline_layout),
@@ -1195,7 +1010,7 @@ impl GraphicsContext {
                 polygon_mode: wgpu::PolygonMode::Fill,
                 conservative: false,
             },
-            depth_stencil,
+            depth_stencil: None,
             multisample: wgpu::MultisampleState {
                 count: samples.max(1),
                 mask: !0,
@@ -1291,54 +1106,6 @@ fn blend_component(s: BlendState) -> wgpu::BlendComponent {
         operation: map_equation(s.equation),
         src_factor: map_blend_factor(s.sfactor),
         dst_factor: map_blend_factor(s.dfactor),
-    }
-}
-
-fn map_comparison(c: Comparison) -> wgpu::CompareFunction {
-    match c {
-        Comparison::Never => wgpu::CompareFunction::Never,
-        Comparison::Always => wgpu::CompareFunction::Always,
-        Comparison::Less => wgpu::CompareFunction::Less,
-        Comparison::Equal => wgpu::CompareFunction::Equal,
-        Comparison::LessOrEqual => wgpu::CompareFunction::LessEqual,
-        Comparison::Greater => wgpu::CompareFunction::Greater,
-        Comparison::NotEqual => wgpu::CompareFunction::NotEqual,
-        Comparison::GreaterOrEqual => wgpu::CompareFunction::GreaterEqual,
-    }
-}
-
-fn map_compare_func(c: CompareFunc) -> wgpu::CompareFunction {
-    match c {
-        CompareFunc::Never => wgpu::CompareFunction::Never,
-        CompareFunc::Always => wgpu::CompareFunction::Always,
-        CompareFunc::Less => wgpu::CompareFunction::Less,
-        CompareFunc::Equal => wgpu::CompareFunction::Equal,
-        CompareFunc::LessOrEqual => wgpu::CompareFunction::LessEqual,
-        CompareFunc::Greater => wgpu::CompareFunction::Greater,
-        CompareFunc::NotEqual => wgpu::CompareFunction::NotEqual,
-        CompareFunc::GreaterOrEqual => wgpu::CompareFunction::GreaterEqual,
-    }
-}
-
-fn map_stencil_op(op: StencilOp) -> wgpu::StencilOperation {
-    match op {
-        StencilOp::Keep => wgpu::StencilOperation::Keep,
-        StencilOp::Zero => wgpu::StencilOperation::Zero,
-        StencilOp::Replace => wgpu::StencilOperation::Replace,
-        StencilOp::IncrementClamp => wgpu::StencilOperation::IncrementClamp,
-        StencilOp::DecrementClamp => wgpu::StencilOperation::DecrementClamp,
-        StencilOp::Invert => wgpu::StencilOperation::Invert,
-        StencilOp::IncrementWrap => wgpu::StencilOperation::IncrementWrap,
-        StencilOp::DecrementWrap => wgpu::StencilOperation::DecrementWrap,
-    }
-}
-
-fn map_stencil_face(face: super::StencilFaceState) -> wgpu::StencilFaceState {
-    wgpu::StencilFaceState {
-        compare: map_compare_func(face.test_func),
-        fail_op: map_stencil_op(face.fail_op),
-        depth_fail_op: map_stencil_op(face.depth_fail_op),
-        pass_op: map_stencil_op(face.pass_op),
     }
 }
 
@@ -1533,10 +1300,9 @@ impl RenderPass {
     pub fn from_raw(ctx: &mut GraphicsContext, _gl_fb: u32, dummy_texture: Texture) -> Self {
         let res = texture::lookup_texture(dummy_texture.texture);
         let (w, h) = match &res {
-            Some(r) => (r.width.max(1), r.height.max(1)),
+            Some(r) => (r.width, r.height),
             None => (1, 1),
         };
-        let depth = create_depth_res(&ctx.device, &ctx.queue, w, h, 1);
         ctx.passes.push(RenderPassRes {
             texture: dummy_texture,
             msaa: None,
@@ -1544,7 +1310,6 @@ impl RenderPass {
             height: h,
             samples: 1,
             depth_texture: None,
-            depth: Some(depth),
         });
         Self(ctx.passes.len() - 1)
     }
@@ -1586,7 +1351,6 @@ impl RenderPass {
         } else {
             None
         };
-        let depth = create_depth_res(&ctx.device, &ctx.queue, res.width, res.height, samples.max(1));
         ctx.passes.push(RenderPassRes {
             texture: color_img,
             msaa,
@@ -1594,7 +1358,6 @@ impl RenderPass {
             height: res.height,
             samples: samples.max(1),
             depth_texture: depth_img.into(),
-            depth: Some(depth),
         });
         Self(ctx.passes.len() - 1)
     }
@@ -1612,11 +1375,10 @@ impl RenderPass {
             return;
         }
         let texture = ctx.passes[self.0].texture;
-        let depth_texture = ctx.passes[self.0].depth_texture;
+        let depth = ctx.passes[self.0].depth_texture;
         ctx.passes[self.0].msaa = None;
-        ctx.passes[self.0].depth = None;
         texture.delete();
-        if let Some(d) = depth_texture {
+        if let Some(d) = depth {
             d.delete();
         }
     }

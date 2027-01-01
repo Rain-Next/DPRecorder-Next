@@ -1,5 +1,5 @@
 //! wgpu rendering backend for miniquad: Vulkan on Windows/Linux/Android and
-//! Metal on macOS/iOS. WASM/OHOS keep the original GL backend.
+//! Metal on macOS. iOS/WASM/OHOS keep the original GL backend.
 //! All offscreen textures use the GL memory layout (row 0 = bottom) by rendering
 //! with an unflipped viewport; the default framebuffer is an offscreen texture
 //! too and is vertically flipped while presenting to the swapchain.
@@ -7,7 +7,6 @@
 pub mod texture;
 mod shader;
 mod draw;
-use draw::{create_depth_res, DepthRes};
 
 use raw_window_handle::RawDisplayHandle;
 use std::collections::HashMap;
@@ -531,10 +530,6 @@ struct RenderPassRes {
     height: u32,
     samples: u32,
     depth_texture: Option<Texture>,
-    /// 自动创建的 Depth24PlusStencil8 附件（与 color attachment 同尺寸/采样数）。
-    /// 现有的 `depth_img` API 参数在 wgpu 后端无法直接当深度模板格式使用，因此
-    /// 总是由后端按目标尺寸维护一份真实深度模板纹理。
-    depth: Option<Arc<DepthRes>>,
 }
 
 struct BufferRes {
@@ -590,8 +585,6 @@ struct DrawCmd {
 struct ActivePass {
     target: Option<usize>,
     clear: Option<[f64; 4]>,
-    clear_depth: Option<f32>,
-    clear_stencil: Option<u32>,
     cmds: Vec<DrawCmd>,
 }
 
@@ -627,8 +620,6 @@ pub struct GraphicsContext {
     raw_display: Option<RawDisplayHandle>,
     default_tex: Option<Arc<TextureRes>>,
     default_size: (u32, u32),
-    default_depth: Option<Arc<DepthRes>>,
-    default_depth_size: (u32, u32),
     fallback_tex: Arc<TextureRes>,
     present_pipeline: wgpu::RenderPipeline,
     present_bgl: wgpu::BindGroupLayout,
@@ -720,19 +711,6 @@ impl GraphicsContext {
             self.default_size = (w, h);
         }
         self.default_tex.clone().unwrap()
-    }
-
-    pub(crate) fn vk_default_depth(&mut self, width: u32, height: u32) -> Arc<DepthRes> {
-        let w = width.max(1);
-        let h = height.max(1);
-        if self.default_depth.is_none() || self.default_depth_size != (w, h) {
-            let depth = create_depth_res(&self.device, &self.queue, w, h, 1);
-            self.default_depth = Some(depth.clone());
-            self.default_depth_size = (w, h);
-            depth
-        } else {
-            self.default_depth.clone().unwrap()
-        }
     }
 
     pub(crate) fn vk_generate_mipmaps(&mut self, res: &TextureRes) {

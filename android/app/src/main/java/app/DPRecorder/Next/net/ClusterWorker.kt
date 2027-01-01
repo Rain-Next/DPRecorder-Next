@@ -137,16 +137,13 @@ object ClusterWorker {
                 processTask(context, base, nodeId, taskId, taskName, chartUrl, stop)
                 status = tr("已完成：{0}", taskName)
             } catch (e: Exception) {
-                // 用户主动停止节点：不上报 /fail，保留 stopLocked() 设置好的「已停止」。
-                if (!stop.get()) {
-                    val msg = e.message ?: e.javaClass.simpleName
-                    status = tr("失败：{0}", msg)
-                    runCatching {
-                        httpJson(
-                            "$base/api/cluster/fail?task_id=$taskId&worker_id=$nodeId",
-                            JSONObject().put("error", msg).toString(),
-                        )
-                    }
+                val msg = e.message ?: e.javaClass.simpleName
+                status = tr("失败：{0}", msg)
+                runCatching {
+                    httpJson(
+                        "$base/api/cluster/fail?task_id=$taskId&worker_id=$nodeId",
+                        JSONObject().put("error", msg).toString(),
+                    )
                 }
             }
             currentTask = ""

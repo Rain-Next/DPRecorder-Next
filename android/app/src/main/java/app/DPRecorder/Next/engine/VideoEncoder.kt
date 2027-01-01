@@ -32,7 +32,7 @@ class VideoEncoder(
     private val codecName: String = "",
     /** RAM 后端的 MemoryFile fd；非空时 MediaMuxer 直接往内存写，不走文件路径。 */
     private val outputFd: java.io.FileDescriptor? = null,
-) : ExportVideoEncoder {
+) {
     companion object {
         private const val TAG = "VideoEncoder"
 
@@ -56,11 +56,10 @@ class VideoEncoder(
     private var droppedFrames = 0L
 
     /** 本次导出因编码器超时丢弃的帧数（供界面提示）。 */
-    override val dropped: Long get() = droppedFrames
+    val dropped: Long get() = droppedFrames
 
     /** 封装/编码阶段的致命错误（非空表示本次导出的临时视频不可用）。 */
-    @Volatile
-    override var failure: String? = null
+    var failure: String? = null
         private set
 
     private fun recordFailure(stage: String, t: Throwable) {
@@ -74,7 +73,7 @@ class VideoEncoder(
     private var colorFormat = MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible
 
     /** 实际用上的 mime —— 用户选的编码器不可用时会退回到 H.264。 */
-    override var usedMime: String = mime
+    var usedMime: String = mime
         private set
 
     /** 平面布局时复用的两个半平面缓冲，避免每帧新建。 */
@@ -90,7 +89,7 @@ class VideoEncoder(
     private var uvShared: Boolean? = null
 
     /** 启动编码器。失败抛异常。 */
-    override fun start() {
+    fun start() {
         val (codec, format) = openEncoder()
         encoder = codec
         output.parentFile?.mkdirs()
@@ -217,7 +216,7 @@ class VideoEncoder(
      * 以前 `dequeueInputBuffer` 返回 -1 就直接 return false 把这一帧扔掉，PTS 又是按帧号算的，
      * 结果「掉帧 = 视频比音乐短」，导出越忙音画越不同步。
      */
-    override fun feedFrame(yuv: ByteBuffer, frameIndex: Int): Boolean {
+    fun feedFrame(yuv: ByteBuffer, frameIndex: Int): Boolean {
         // 这个回调是从 Rust 经 JNI 进来的：任何 Java 异常穿出 JNI 边界都会被 ART 判成
         // JNI DETECTED ERROR 并 SIGABRT（整个进程闪退、导出报废）。所以**整个函数体**
         // 都要兜住，不只是写缓冲那一段 —— queueInputBuffer / drainEncoder
@@ -246,11 +245,7 @@ class VideoEncoder(
             drainEncoder(endOfStream = false)
             if (inIdx < 0 && SystemClock.elapsedRealtime() >= deadline) {
                 droppedFrames++
-                val msg = "编码器 ${FEED_TIMEOUT_MS}ms 没腾出输入缓冲，第 $frameIndex 帧无法送入（累计 $droppedFrames）"
-                Log.e(TAG, msg)
-                // 不能静默丢帧：PTS 由帧号决定，丢帧会让成片出现跳帧/时长变短，
-                // 而且导出结束时界面还会显示成功。记录失败让收尾明确报错。
-                recordFailure("feedFrame", IllegalStateException(msg))
+                Log.w(TAG, "编码器 ${FEED_TIMEOUT_MS}ms 没腾出输入缓冲，丢掉第 $frameIndex 帧（累计 $droppedFrames）")
                 return false
             }
         }
@@ -280,9 +275,7 @@ class VideoEncoder(
                         writeFrame(image, yuv, width, height)
                         yuv.remaining()
                     } else {
-                        // 拿不到 Image 时按实际兜底布局写：只支持 I420 的 Flexible 编码器
-                        // 直接灌 NV12 会造成 U/V 错位（整体发紫/绿）。
-                        putContiguous(enc, inIdx, fallbackBytes(yuv))
+                        putContiguous(enc, inIdx, yuv)
                     }
                 }
             }
@@ -300,7 +293,7 @@ class VideoEncoder(
     }
 
     /** 写完所有帧后调用，刷新编码器尾部并封口（循环等到真正的输出 EOS，避免截断尾帧）。 */
-    override fun finish() {
+    fun finish() {
         try {
             finishUnchecked()
         } catch (t: Throwable) {
@@ -351,7 +344,7 @@ class VideoEncoder(
     }
 
     /** 出错 / 取消时释放资源，可能写出不完整文件。 */
-    override fun release() {
+    fun release() {
         releaseResources()
     }
 

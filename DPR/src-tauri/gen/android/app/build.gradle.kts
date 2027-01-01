@@ -91,10 +91,7 @@ android {
 
     packaging {
         jniLibs {
-            // 随包 FFmpeg 以 libffmpeg.so 的形式放在 jniLibs/<abi>/；它实际是可执行文件，
-            // 必须解压到 nativeLibraryDir（而不是压缩在 APK 里）才能被 exec 启动。
-            // 与旧版 Android 工程的 jniLibs.useLegacyPackaging = true 保持一致。
-            useLegacyPackaging = true
+            useLegacyPackaging = false
         }
     }
 

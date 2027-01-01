@@ -1,12 +1,8 @@
 name: ios
 
-# iOS（仅设备 arm64 / aarch64-apple-ios）打包：独立 DPS Metal 工程 DPRecorder.xcodeproj → 未签名 IPA。
-# 注意：这里不再构建 Tauri 2 WebView 壳（Tauri iOS 依赖 current_exe() 子进程做预览/导出，
-# 在 iOS 沙盒内不可用）；ios.yml 直接 xcodebuild 仓库根目录的 DPRecorder.xcodeproj，
-# 走 wgpu/Metal + CAMetalLayer + CADisplayLink 的原生渲染链路。
-# 无 Apple 开发者证书时关闭签名，生成的 IPA 需自行重签后安装。
+# iOS（仅设备 arm64 / aarch64-apple-ios）打包：Tauri 2 + DPS Metal → 未签名 IPA。
+# 无 Apple 开发者证书时使用 --no-sign，生成的 IPA 需自行重签后安装。
 # 由 debug.yml（debug）与 release.yml（release）以 reusable workflow 调用，也可手动运行。
-# 使用 Intel 的 macos-26-intel 交叉编译到 aarch64-apple-ios（arm64 runner 容量紧张、长期排队）。
 on:
   workflow_dispatch:
     inputs:
@@ -31,10 +27,11 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-26-intel
+    runs-on: macos-26
     timeout-minutes: 120
     env:
       CI: 'true'
+      HOMEBREW_NO_AUTO_UPDATE: '1'
       PROFILE: ${{ inputs.profile || 'release' }}
     steps:
       - name: Checkout
@@ -48,8 +45,18 @@ jobs:
       - name: Rust 缓存
         uses: Swatinem/rust-cache@v2
         with:
-          key: ios-metal-${{ inputs.profile || 'release' }}
+          key: ios-aarch64-${{ inputs.profile || 'release' }}
           workspaces: '. -> target'
+
+      - name: Node 22
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+
+      - name: pnpm
+        uses: pnpm/action-setup@v6
+        with:
+          version: 9
 
       - name: FFmpeg 静态库（prpr-avc）
         shell: bash
@@ -64,62 +71,52 @@ jobs:
           find /tmp/fflibs -type f \( -name '*.a' -o -name '*.lib' \) -exec cp {} "$DEST"/ \;
           ls -la "$DEST"
 
-      - name: Xcode 检查
+      - name: iOS 构建依赖
         shell: bash
         run: |
           set -euo pipefail
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-path
-          xcodebuild -project DPRecorder.xcodeproj -list
+          command -v xcodegen >/dev/null 2>&1 || brew install xcodegen
+          command -v pod >/dev/null 2>&1 || brew install cocoapods
+          command -v ios-deploy >/dev/null 2>&1 || brew install ios-deploy
+          command -v idevicesyslog >/dev/null 2>&1 || brew install libimobiledevice
 
-      - name: 构建 Metal 应用（xcodebuild）
+      - name: 安装前端依赖
+        working-directory: DPR
+        run: pnpm install --frozen-lockfile
+
+      - name: 构建前端与分享页
+        working-directory: DPR
+        run: node scripts/build-before-tauri.mjs
+
+      - name: 初始化 iOS 工程
+        working-directory: DPR
         shell: bash
         run: |
           set -euo pipefail
-          export PATH="$HOME/.cargo/bin:$PATH"
-          CONFIG=Release
-          if [ "$PROFILE" = "debug" ]; then
-            CONFIG=Debug
-          fi
-          DERIVED="$PWD/target/ios-xcodebuild"
-          rm -rf "$DERIVED" build/DPRecorder-Next
-          xcodebuild \
-            -project DPRecorder.xcodeproj \
-            -scheme DPRecorder \
-            -configuration "$CONFIG" \
-            -sdk iphoneos \
-            -destination 'generic/platform=iOS' \
-            -derivedDataPath "$DERIVED" \
-            CODE_SIGNING_ALLOWED=NO \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY="" \
-            build
+          rm -rf src-tauri/gen/apple/build
+          pnpm exec tauri ios init --ci
 
-      - name: 整理产物（未签名 IPA）
+      - name: 打包（tauri ios build）
+        working-directory: DPR
         shell: bash
         run: |
           set -euo pipefail
-          CONFIG=Release
+          FLAGS="--target aarch64 --no-sign --ci"
           if [ "$PROFILE" = "debug" ]; then
-            CONFIG=Debug
+            FLAGS="--debug $FLAGS"
           fi
-          DERIVED="$PWD/target/ios-xcodebuild"
-          APP="$DERIVED/Build/Products/${CONFIG}-iphoneos/DPRecorder-Next.app"
-          if [ ! -d "$APP" ]; then
-            echo "找不到 $APP，构建产物如下：" >&2
-            find "$DERIVED/Build/Products" -maxdepth 3 -print >&2 || true
-            exit 1
-          fi
-          [ -x "$APP/DPRecorder-Next" ] || { echo "app 内缺少可执行文件 DPRecorder-Next" >&2; exit 1; }
-          [ -d "$APP/assets" ] || { echo "app 内缺少 assets 资源目录" >&2; exit 1; }
-          lipo -archs "$APP/DPRecorder-Next" | grep -qx arm64
+          pnpm exec tauri ios build $FLAGS
+
+      - name: 整理产物
+        shell: bash
+        run: |
+          set -euo pipefail
           mkdir -p dist-out
-          ROOT="$PWD"
-          STAGE="$(mktemp -d)"
-          trap 'rm -rf "$STAGE"' EXIT
-          mkdir -p "$STAGE/Payload"
-          cp -R "$APP" "$STAGE/Payload/"
-          (cd "$STAGE" && zip -qry "$ROOT/dist-out/DPRecorder-Next-ios-arm64.ipa" Payload)
+          IPA="$(find DPR/src-tauri/gen/apple/build -type f -name '*.ipa' | head -1)"
+          [ -n "$IPA" ] || { echo "找不到 iOS IPA" >&2; find DPR/src-tauri/gen/apple -maxdepth 4 -type f | sort >&2; exit 1; }
+          cp "$IPA" "dist-out/DPRecorder-Next-ios-arm64.ipa"
           ls -lh dist-out
           shasum -a 256 dist-out/*
 

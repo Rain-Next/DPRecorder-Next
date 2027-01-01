@@ -350,8 +350,7 @@ object AudioMuxMedia {
     private fun createEncoder(): MediaCodec {
         val af = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, RATE, CHANNELS)
         af.setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
-        // 与桌面 ffmpeg 导出（-c:a aac -b:a 320k）保持一致。
-        af.setInteger(MediaFormat.KEY_BIT_RATE, 320_000)
+        af.setInteger(MediaFormat.KEY_BIT_RATE, 192_000)
         val enc = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
         try {
             enc.configure(af, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)

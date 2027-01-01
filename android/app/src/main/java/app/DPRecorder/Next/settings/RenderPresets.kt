@@ -65,8 +65,6 @@ object RenderPresets {
                 }
             }
         }
-        RenderConfigData.values["antiAliasing"] =
-            RenderConfigData.normalizeAntiAliasing(RenderConfigData.values["antiAliasing"])
         RenderConfigData.save(context)
     }
 

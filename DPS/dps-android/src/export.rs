@@ -4,13 +4,11 @@
 //! - GL 线程只做「渲染 → glReadPixels → 投递」，并按角色钉在最高频核心；
 //! - 多个转换 worker 各钉一颗大核，并行把整帧 RGBA → NV12（不再嵌套 rayon，
 //!   避免与噪域栅格化抢同一个线程池）；
-//! - 独立的编码线程钉在小核上，按帧序把 NV12 经 JNI 交给编码器（优先 FFmpeg 子进程，
-//!   缺 ffmpeg 时兜底 MediaCodec），让「颜色转换」与「编码器阻塞 / 拷贝」完全重叠。
+//! - 独立的编码线程钉在小核上，按帧序把 NV12 经 JNI 交给 MediaCodec，
+//!   让「颜色转换」与「编码器阻塞 / 拷贝」完全重叠。
 //!
 //! 帧乱序完成、有序交付：转换结果按 seq 放进 BTreeMap，编码线程只取 `next_seq`，
 //! 因此 PTS 与帧序严格不变；有界通道 + 复用缓冲池保证显存/内存不会随帧数涨。
-//! 队列满时**阻塞等待**而不是丢帧：编码（尤其 FFmpeg/libx264 软件编码）慢于渲染时，
-//! 背压传回 GL 线程，宁可导出慢也不丢帧、不让成片比音乐短。
 //!
 //! 输出格式是 **NV12**（Y 平面 + 交错的 UV），不是 I420：Android 的 MediaCodec
 //! 配 `COLOR_FormatYUV420Flexible` 之后绝大多数编码器要的就是半平面布局，
@@ -48,8 +46,9 @@ struct ReadyFrame {
 
 /// 有序交付队列 + NV12 缓冲池。
 ///
-/// `frames` 的值保留 `Option<ReadyFrame>` 结构以兼容编码线程按 `next_seq` 严格取帧；
-/// 正常流程不再主动丢帧，队列满时由 worker 在条件变量上等待编码线程消费。
+/// `frames` 的值是 `Option<ReadyFrame>`：`Some` 是转换好的帧，`None` 是**墓碑** ——
+/// 表示这个帧号被主动丢掉了（投递通道满 / 就绪队列满）。编码线程严格按 `next_seq`
+/// 取帧，没有墓碑就不知道这个空洞，会一直等一个永远不会来的帧。
 struct OrderedFrames {
     frames: BTreeMap<u32, Option<ReadyFrame>>,
     yuv_pool: Vec<Vec<u8>>,
@@ -138,6 +137,7 @@ impl ExportState {
             let remaining = Arc::clone(&remaining);
             let conv_us = Arc::clone(&conv_us);
             let conv_frames = Arc::clone(&conv_frames);
+            let dropped = Arc::clone(&dropped);
             let buf_tx = buf_tx.clone();
             let core = cores.get(i % cores.len().max(1)).copied();
             workers.push(
@@ -156,19 +156,24 @@ impl ExportState {
                             let Some(ConvertJob { rgba, seq, total, width, height }) = job else { break };
                             let mut yuv = {
                                 let mut q = ready.0.lock().unwrap();
-                                // 就绪队列满时等待编码线程消费，而不是丢帧：
-                                // FFmpeg 软件编码可能慢于 GL 渲染，丢帧会让成片音画错位/缺帧。
-                                // 背压通过「ready 满 → worker 等 → job 通道满 → GL 线程等」
-                                // 自然传回渲染线程，离线导出只变慢，不丢帧。
-                                // 注意：正在等 `next_seq` 的那一帧永远允许入队，否则会死锁——
-                                // 队列满时全是更大的乱序帧，编码线程等 next_seq，而持有
-                                // next_seq 的 worker 又在这里等它们被消费，双方永久互等。
-                                while seq != q.next_seq
-                                    && (q.frames.len() >= max_ready_frames
-                                        || (!q.frames.is_empty()
-                                            && q.ready_bytes + yuv_len > ready_budget))
+                                // 就绪队列已满：丢掉这一帧，不等待编码线程。
+                                // 渲染线程因此不会被编码器拖慢，内存也有硬上限；
+                                // PTS 按帧号计算，跳帧后视频时长依然与音频对齐。
+                                // 只数真帧：墓碑不吃就绪预算，否则一个慢 worker 拖住 next_seq 时，
+                                // 墓碑会把队列"撑满"，后面本来来得及的帧也会被误丢。
+                                let buffered = q.frames.values().filter(|f| f.is_some()).count();
+                                if buffered >= max_ready_frames
+                                    || (!q.frames.is_empty()
+                                        && q.ready_bytes + yuv_len > ready_budget)
                                 {
-                                    q = ready.1.wait(q).unwrap();
+                                    // 丢帧也要留墓碑：编码线程按 next_seq 严格等帧，
+                                    // 少了这一条它会永远停在这个帧号上（后面的帧全被憋住）。
+                                    q.frames.insert(seq, None);
+                                    // 持锁通知，避免编码线程恰好在解锁与 notify 之间进入 wait 丢唤醒。
+                                    ready.1.notify_all();
+                                    dropped.fetch_add(1, Ordering::Relaxed);
+                                    let _ = buf_tx.try_send(rgba);
+                                    continue;
                                 }
                                 q.yuv_pool.pop().unwrap_or_else(|| vec![0u8; yuv_len])
                             };
@@ -328,16 +333,28 @@ impl ExportState {
         std::mem::swap(&mut self.rgba_buf, &mut recycled);
         let rgba = recycled;
         if let Some(tx) = &self.job_tx {
-            // 阻塞发送：在途帧满时等转换 worker 取走任务；整条管线满时最终会等编码器，
-            // 避免软件编码慢时静默丢帧。通道断开只在导出收尾发生，此时丢弃即可。
-            if tx.send(ConvertJob {
+            match tx.try_send(ConvertJob {
                 rgba,
                 seq: self.frame,
                 total: self.total_frames,
                 width: self.width,
                 height: self.height,
-            }).is_err() {
-                // 收尾阶段通道已关闭：不递增 frame 以外的状态，继续让调用方走完循环。
+            }) {
+                Ok(()) => {}
+                Err(mpsc::TrySendError::Full(job)) => {
+                    // 在途 RGBA 已满：丢掉这一帧，两块缓冲都留着循环复用，
+                    // GL 渲染线程永不阻塞；PTS 由帧号决定，跳帧不会让成片变短。
+                    // 丢掉的帧号在就绪队列里留墓碑，否则编码线程会卡在这个 seq 上等不到帧。
+                    {
+                        let mut q = self.ready.0.lock().unwrap();
+                        q.frames.insert(job.seq, None);
+                        self.ready.1.notify_all();
+                    }
+                    let idle = std::mem::replace(&mut self.rgba_buf, job.rgba);
+                    self.idle_rgba = Some(idle);
+                    self.dropped.fetch_add(1, Ordering::Relaxed);
+                }
+                Err(mpsc::TrySendError::Disconnected(_)) => {}
             }
         }
         self.frame += 1;

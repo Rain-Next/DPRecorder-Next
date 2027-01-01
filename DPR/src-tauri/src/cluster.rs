@@ -1450,18 +1450,6 @@ fn worker_loop(
                 }
                 Err(e) => {
                     let msg = format!("{e:#}");
-                    if stop.load(Ordering::Relaxed) {
-                        // 用户主动停止节点：任务并未真正失败，不上报 /fail，避免主节点扣重试次数。
-                        tracing::info!("[集群渲染] 工作节点已停止，跳过任务 {task_name} 的失败上报");
-                        {
-                            let mut i = lock_inner(&inner);
-                            i.worker_task = None;
-                            i.worker_progress = 0.0;
-                            i.worker_message = "已停止".into();
-                        }
-                        emit_view(&inner, &app);
-                        break;
-                    }
                     tracing::warn!("[集群渲染] 任务 {task_name} 失败：{msg}");
                     let _ = http_post_json(
                         &host,

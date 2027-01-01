@@ -99,39 +99,29 @@ pub const NOISE_ON_FILES: &[&str] = &["noise_on.png", "noise_on.gif"];
 pub const NOISE_OFF_FILES: &[&str] = &["noise_off.png", "noise_off.gif"];
 
 
-/// 移动端的「用户数据根目录」：
-/// - Android：Java 侧传 `getExternalFilesDir(null)`，即
-///   `/sdcard/Android/data/<包名>/files`，由 `QuadNative.setDataPath()` 灌进来
-///   （见 `dps-android/src/lib.rs`）。
-/// - iOS：应用沙盒的 `Documents/`，由 `dps-ui` 在启动时从
-///   `NSSearchPathForDirectoriesInDomains` 取得后登记。
+/// Android 上的「用户数据根目录」（Java 侧传 `getExternalFilesDir(null)`，
+/// 即 `/sdcard/Android/data/<包名>/files`），由 `QuadNative.setDataPath()` 灌进来
+/// （见 `dps-android/src/lib.rs`）。
 ///
-/// 移动端没有可写的程序目录 —— `current_exe()` 指向只读的 app bundle 或
-/// `/system/bin/*`，用它在沙箱里连建目录都会失败，所以这里单独记一份真实可写根。
-#[cfg(any(target_os = "android", target_os = "ios"))]
+/// 安卓没有可写的程序目录 —— `current_exe()` 指向 `/system/bin/*` 之类的只读位置，
+/// 用它在沙箱里连建目录都会失败，所以这里单独记一份真实可写根。
+#[cfg(target_os = "android")]
 static DATA_ROOT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 
-/// 登记移动端的数据根目录（Android `setDataPath` / iOS 启动时调用一次）。
-/// 重复调用无副作用。
-#[cfg(any(target_os = "android", target_os = "ios"))]
+/// 登记 Android 的数据根目录（`setDataPath` 时调用一次）。重复调用无副作用。
+#[cfg(target_os = "android")]
 pub fn set_data_root(root: impl Into<PathBuf>) {
     let _ = DATA_ROOT.set(root.into());
 }
 
-/// 已登记的移动端数据根目录；桌面端未单独登记时返回 `None`。
-#[cfg(any(target_os = "android", target_os = "ios"))]
-pub fn data_root() -> Option<PathBuf> {
-    DATA_ROOT.get().cloned()
-}
-
 /// `appendant/` 的绝对路径。取不到程序路径时返回 `None`。
 pub fn dir() -> Option<PathBuf> {
-    // 移动端：`<data_root>/appendant`，由用户通过文件 App / 数据目录放 zip。
-    #[cfg(any(target_os = "android", target_os = "ios"))]
+    // 安卓：`<files>/appendant`，由用户自己把 zip 放进去（见 android/README.md）。
+    #[cfg(target_os = "android")]
     {
         DATA_ROOT.get().map(|root| root.join(APPENDANT_DIR))
     }
-    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[cfg(not(target_os = "android"))]
     {
         let exe = std::env::current_exe().ok()?;
         Some(exe.parent()?.join(APPENDANT_DIR))

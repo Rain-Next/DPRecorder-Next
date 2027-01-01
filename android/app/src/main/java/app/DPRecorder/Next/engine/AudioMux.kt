@@ -9,22 +9,21 @@ import java.io.File
 /**
  * 给导出的**无声视频**配回声音。
  *
- * 导出视频由 [FfmpegVideoEncoder] 用随包 ffmpeg 编码；这里同样优先用 ffmpeg 完成混音
- * （`-c:v copy` 只重编音频），与桌面端共用一套 FFmpeg 管线。只有 APK 里没有可用 ffmpeg
- * （或 RAM fd 路径不支持文件路径）时才退回 [AudioMuxMedia]（MediaCodec/MediaMuxer）。
+ * 为什么不在编码时就塞音轨：MediaCodec 那条路要自己解音乐（ogg/vorbis、mp3、m4a…）再编 aac，
+ * 等于把 ffmpeg 干的事重写一遍；而 ffmpeg 本来就在包里。这里视频是 stream copy（`-c:v copy`），
+ * 只重编音频，1080p 一分钟的片子通常两三秒就收工。
  *
  * 两条音轨都要混：
  * * **音乐** —— 谱面里的 `music.ogg/mp3`，按 `startSec` 裁（视频第 0 秒对应文件第几秒）；
  * * **打击音** —— 引擎在开渲前按谱面音头离线合成的一条 wav（`Cmd::Export` 的 `sfx_wav`）。
  *   导出是静音渲染，引擎自己不出声，所以这条轨只能事后混进去；少了它成片就没有「点击音」。
  *
- * 兼容性：仓库历史版本里随包的 ffmpeg 是 3.3.2（见 [Ffmpeg]），所以滤镜写法避免依赖
- * 新版才有的选项（例如不用 `amix normalize=0`，改用 `volume=N` 还原旧版 amix 的 1/N 缩放）。
+ * **包里的 ffmpeg 是 3.3.2**（见 [Ffmpeg]）。滤镜命令必须按它写，不能按现在的文档抄 ——
+ * 3.3 不认 `amix` 的 `normalize`，遇到未知选项是直接报错退出、不是忽略。
  */
 object AudioMux {
 
     private const val TAG = "AudioMux"
-    private const val SAMPLE_RATE = 48_000
 
     /**
      * 把音乐与打击音混进 [video]，写到 [out]。
@@ -56,64 +55,26 @@ object AudioMux {
         sfxRight: Float = 1f,
         limitThreshold: Float = 0.5f,
         forceLimit: Boolean = true,
-        loudnessEqualization: Boolean = false,
     ): String? {
         if (videoFd == null && (!video.isFile || video.length() == 0L)) return tr("视频文件是空的")
         val musicFile = music?.takeIf { it.isFile }
         val sfxFile = sfx?.takeIf { it.isFile && it.length() > 44 }
-
+        // 两样都没有：直接把无声视频搬过去，不要因为「没声音」让整条导出白跑。
+        // RAM 后端（videoFd/outFd 非空）不能用路径读写，交给 MediaMuxer 走 fd 纯视频复制。
+        if (musicFile == null && sfxFile == null && videoFd == null && outFd == null) {
+            val msg = tr("谱面没有可用音轨，输出为无声视频")
+            Log.w(TAG, "$msg（music=${music?.absolutePath}, sfx=${sfx?.absolutePath}）")
+            onWarning?.invoke(msg)
+            return copy(video, out)
+        }
+        // 用 Android 原生 MediaCodec / MediaMuxer 混音（APK 里没有打包 ffmpeg 二进制，
+        // Ffmpeg.ensure 会 FileNotFoundException，导致导出收尾失败）。
+        // 依次退让：完整混音 → 只混音乐 → 只混打击音，任何一条成功就用它。
         val order = mutableListOf<Pair<File?, File?>>()
         if (musicFile != null && sfxFile != null) order += musicFile to sfxFile
         if (musicFile != null) order += musicFile to null
         if (sfxFile != null) order += null to sfxFile
 
-        // 两样都没有：直接把无声视频搬过去，不要因为「没声音」让整条导出白跑。
-        // RAM 后端（videoFd/outFd 非空）不能用路径读写，交给 MediaMuxer 走 fd 纯视频复制。
-        if (order.isEmpty()) {
-            if (videoFd == null && outFd == null) {
-                val msg = tr("谱面没有可用音轨，输出为无声视频")
-                Log.w(TAG, "$msg（music=${music?.absolutePath}, sfx=${sfx?.absolutePath}）")
-                onWarning?.invoke(msg)
-                return copy(video, out)
-            }
-            val err = AudioMuxMedia.mux(
-                video, null, null, startSec, durationSec, volume, out, videoFd, outFd,
-                musicLeft, musicRight, sfxLeft, sfxRight, limitThreshold, forceLimit,
-            )
-            if (err == null) return null
-            onWarning?.invoke(tr("谱面没有可用音轨，且无声视频封装失败：{0}", err))
-            return err
-        }
-
-        // 统一 FFmpeg 路径：只在有随包 ffmpeg + aac 编码器、且输入输出都是真实文件时使用。
-        val ffmpeg = Ffmpeg.ensure(context)?.takeIf { Ffmpeg.hasEncoder(it, "aac") }
-        if (ffmpeg != null && videoFd == null && outFd == null) {
-            var last = ""
-            for ((index, pair) in order.withIndex()) {
-                val (m, s) = pair
-                val err = muxOnce(
-                    ffmpeg, video, m, s, startSec, durationSec, volume, out,
-                    musicLeft, musicRight, sfxLeft, sfxRight,
-                    limitThreshold, forceLimit, loudnessEqualization,
-                )
-                if (err == null) {
-                    Log.i(TAG, "ffmpeg mux ok: music=${m?.name ?: "-"} sfx=${s?.name ?: "-"}")
-                    if (index > 0) {
-                        val missing = if (s == null) tr("打击音") else tr("背景音乐")
-                        onWarning?.invoke(tr("混音降级：{0} 混入失败，成片缺少该音轨（{1}）", missing, last))
-                    }
-                    return null
-                }
-                last = err
-                Log.e(TAG, "ffmpeg mux(music=${m?.name ?: "-"}, sfx=${s?.name ?: "-"}) failed: $err")
-                out.delete()
-            }
-            Log.e(TAG, "ffmpeg 所有混音组合都失败（$last），退回无声视频")
-            onWarning?.invoke(tr("所有音轨混入失败，成片为无声视频：{0}", last))
-            return copy(video, out)
-        }
-
-        // 兜底：没有可用 ffmpeg（或 RAM fd 后端）时继续用 MediaCodec / MediaMuxer 混音。
         var last = ""
         for ((index, pair) in order.withIndex()) {
             val (m, s) = pair
@@ -122,7 +83,7 @@ object AudioMux {
                 musicLeft, musicRight, sfxLeft, sfxRight, limitThreshold, forceLimit,
             )
             if (err == null) {
-                Log.i(TAG, "MediaCodec mux ok: music=${m?.name ?: "-"} sfx=${s?.name ?: "-"}")
+                Log.i(TAG, "mux ok: music=${m?.name ?: "-"} sfx=${s?.name ?: "-"}")
                 if (index > 0) {
                     val missing = if (s == null) tr("打击音") else tr("背景音乐")
                     onWarning?.invoke(tr("混音降级：{0} 混入失败，成片缺少该音轨（{1}）", missing, last))
@@ -130,7 +91,7 @@ object AudioMux {
                 return null
             }
             last = err
-            Log.e(TAG, "MediaCodec mux(music=${m?.name ?: "-"}, sfx=${s?.name ?: "-"}) failed: $err")
+            Log.e(TAG, "mux(music=${m?.name ?: "-"}, sfx=${s?.name ?: "-"}) failed: $err")
             out.delete()
         }
         // 音频出了问题不该让整条导出失败：退回无声视频，但必须明确警告（R17）。
@@ -139,7 +100,7 @@ object AudioMux {
         return copy(video, out)
     }
 
-    /** 跑一次 ffmpeg 混音。`music` / `sfx` 传 null 表示这一轨不参与。 */
+    /** 跑一次 ffmpeg。`music` / `sfx` 传 null 表示这一轨不参与。 */
     private fun muxOnce(
         ffmpeg: String,
         video: File,
@@ -149,13 +110,6 @@ object AudioMux {
         durationSec: Double,
         volume: Float,
         out: File,
-        musicLeft: Float,
-        musicRight: Float,
-        sfxLeft: Float,
-        sfxRight: Float,
-        limitThreshold: Float,
-        forceLimit: Boolean,
-        loudnessEqualization: Boolean,
     ): String? {
         val args = mutableListOf<String>()
         args += listOf("-i", video.absolutePath)
@@ -176,66 +130,43 @@ object AudioMux {
         }
 
         val chains = mutableListOf<String>()
-        val labels = mutableListOf<String>()
+        val heads = mutableListOf<String>()
+        val tracks = (if (musicIdx >= 0) 1 else 0) + (if (sfxIdx >= 0) 1 else 0)
+        // 只有一条轨时不用 amix，直接给这条链起名 `[a]`。
+        fun tail(name: String) = if (tracks == 1) "[a]" else "[$name]"
 
         if (musicIdx >= 0) {
             val parts = mutableListOf<String>()
-            // 先统一成立体声：后面 adelay/pan 的双声道参数才能在单声道音乐上成立。
-            parts += "aformat=channel_layouts=stereo"
-            if (startSec < -0.001) {
-                val leadMs = (-startSec * 1000).toLong().coerceAtLeast(0L)
+            if (startSec < 0) {
+                val leadMs = (-startSec * 1000).toLong()
                 parts += "adelay=$leadMs|$leadMs"
             }
-            if (loudnessEqualization) {
-                // LRA 上限 20（ffmpeg 的 loudnorm 合法区间 1..20；写 24 会直接报
-                // "Value 24.000000 for parameter 'LRA' out of range"，整条混音失败）。
-                parts += "loudnorm=I=-16:LRA=20:TP=-1"
-            }
-            parts += "aresample=$SAMPLE_RATE:resampler=swr"
-            parts += "volume=${fmt(volume.toDouble().coerceAtLeast(0.0))}"
-            val left = musicLeft.coerceAtLeast(0f)
-            val right = musicRight.coerceAtLeast(0f)
-            if (left != 1f || right != 1f) {
-                parts += "pan=stereo|c0=${fmt(left.toDouble())}*c0|c1=${fmt(right.toDouble())}*c1"
-            }
+            if (volume <= 0.001f) parts += "volume=0"
+            else if (volume < 0.999f) parts += "volume=${fmt(volume.toDouble())}"
             parts += "apad" // 音乐比画面短时补静音，配合 -t 裁齐
-            chains += "[$musicIdx:a]${parts.joinToString(",")}[am]"
-            labels += "[am]"
+            chains += "[$musicIdx:a]${parts.joinToString(",")}${tail("am")}"
+            heads += "[am]"
         }
         if (sfxIdx >= 0) {
-            val parts = mutableListOf<String>()
-            // 打击音音量已经由引擎合成时按音效音量处理过，这里不再乘一次。
-            parts += "volume=1"
-            parts += "aformat=channel_layouts=stereo"
-            val left = sfxLeft.coerceAtLeast(0f)
-            val right = sfxRight.coerceAtLeast(0f)
-            if (left != 1f || right != 1f) {
-                parts += "pan=stereo|c0=${fmt(left.toDouble())}*c0|c1=${fmt(right.toDouble())}*c1"
-            }
-            if (forceLimit) {
-                // alimiter 的 limit 只收 0.0625 ~ 1，老预设/谱面配置越界时先收一下。
-                val lim = limitThreshold.coerceIn(0.0625f, 1f)
-                parts += "alimiter=limit=${fmt(lim.toDouble())}:level=false:attack=0.1:release=1"
-            }
-            parts += "apad"
-            chains += "[$sfxIdx:a]${parts.joinToString(",")}[as]"
-            labels += "[as]"
+            chains += "[$sfxIdx:a]apad${tail("as")}"
+            heads += "[as]"
         }
-
-        // 3.3.2 的 amix 没有 normalize 选项（4.1 才加），固定把每路乘 1/输入数；
-        // 后面补 volume=N 还原（新版 ffmpeg 默认 normalize=1 同样是 1/N，行为一致）。
-        if (labels.size == 2) {
-            chains += "[am][as]amix=inputs=2:duration=longest,volume=2[a_mix]"
+        val label = if (tracks == 1) {
+            chains[0]
         } else {
-            chains += "${labels[0]}anull[a_mix]"
+            // 3.3.2 的 amix **没有** `normalize` 选项（那是 4.1 才加的）。写成
+            // `amix=...:normalize=0` 这台 ffmpeg 会直接报 `Option 'normalize' not found`
+            // 并退出，整条混音失败 —— 成片就是「画面正常但一点声音都没有」。
+            // 3.3 的 amix 固定把每路乘 1/输入数，所以后面补一个 `volume=N` 就把音量还原，
+            // 效果等价于新版 ffmpeg 的 `normalize=0`。
+            chains.joinToString(";") +
+                ";${heads.joinToString("")}amix=inputs=${heads.size}:duration=longest,volume=${heads.size}[a]"
         }
-        chains += "[a_mix]alimiter=limit=1.0:level=false:attack=0.1:release=1[a]"
-        val filter = chains.joinToString(";")
 
         args += listOf("-map", "0:v:0", "-map", "[a]")
         args += listOf("-c:v", "copy")
         args += listOf("-c:a", "aac", "-b:a", "320k")
-        args += listOf("-filter_complex", filter)
+        args += listOf("-filter_complex", label)
         if (durationSec > 0.05) {
             // apad 是无限长的，不截会一直写下去。音频按视频长度裁齐。
             args += listOf("-t", fmt(durationSec))
@@ -247,7 +178,7 @@ object AudioMux {
         args += listOf("-movflags", "+faststart")
         args += listOf("-f", "mp4", out.absolutePath)
 
-        Log.i(TAG, "ffmpeg mux: ${args.joinToString(" ")}")
+        Log.i(TAG, "mux: ${args.joinToString(" ")}")
         return Ffmpeg.run(ffmpeg, args)
     }
 

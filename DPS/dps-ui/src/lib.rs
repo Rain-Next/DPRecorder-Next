@@ -60,23 +60,6 @@ static DATA_PATH: Mutex<Option<String>> = Mutex::new(None);
 static CACHE_DIR: Mutex<Option<String>> = Mutex::new(None);
 pub static mut DATA: Option<Data> = None;
 
-#[cfg(target_os = "ios")]
-const IOS_LIFECYCLE_ACTIVE: u8 = 1;
-#[cfg(target_os = "ios")]
-const IOS_LIFECYCLE_PAUSED: u8 = 2;
-/// iOS 生命周期回调直接同步到主线程上的 Main；这里记录最近一次请求的状态，
-/// 0 = 未知、1 = active、2 = paused。用 AtomicU8 让 ObjC 回调与帧循环无锁共享。
-#[cfg(target_os = "ios")]
-static IOS_LIFECYCLE_STATE: std::sync::atomic::AtomicU8 =
-    std::sync::atomic::AtomicU8::new(0);
-
-#[cfg(target_os = "ios")]
-std::thread_local! {
-    /// 只在主线程读写；指向 Box 里的 Main，Box 地址稳定，异步 future 移动也不失效。
-    static MAIN_FOR_LIFECYCLE: std::cell::Cell<*mut Main> =
-        std::cell::Cell::new(std::ptr::null_mut());
-}
-
 #[cfg(feature = "closed")]
 pub async fn load_res(name: &str) -> Vec<u8> {
     let bytes = load_file(name).await.unwrap();
@@ -347,11 +330,6 @@ async fn the_main() -> Result<()> {
         let directories = NSSearchPathForDirectoriesInDomains(5, 1, true);
         let first: &mut NSString = msg_send![directories, firstObject];
         let path = first.as_str().to_owned();
-        // iOS 沙盒内 current_exe() 在只读的 .app bundle 里，appendant/、日志都必须
-        // 落在可写的 Documents 下（Info.plist 已开启 UIFileSharingEnabled）。
-        let log_dir = std::path::Path::new(&path).join("logs");
-        let _ = dps::log::init_log_file(&log_dir, "dps");
-        dps::core::appendant::set_data_root(&path);
         *DATA_PATH.lock().unwrap() = Some(path);
         *CACHE_DIR.lock().unwrap() = Some("Caches".to_owned());
     }
@@ -405,16 +383,7 @@ async fn the_main() -> Result<()> {
     #[cfg(target_os = "android")]
     android_log("font loaded");
 
-    let mut main = Box::new(Main::new(Box::new(MainScene::new().await?), TimeManager::default(), None).await?);
-    #[cfg(target_os = "ios")]
-    {
-        MAIN_FOR_LIFECYCLE.with(|slot| slot.set(&mut *main as *mut Main));
-        if IOS_LIFECYCLE_STATE.load(std::sync::atomic::Ordering::SeqCst) == IOS_LIFECYCLE_PAUSED {
-            if let Err(err) = main.pause() {
-                error!("iOS initial pause failed: {err:?}");
-            }
-        }
-    }
+    let mut main = Main::new(Box::new(MainScene::new().await?), TimeManager::default(), None).await?;
     #[cfg(target_os = "android")]
     android_log("Main::new done");
 
@@ -429,24 +398,21 @@ async fn the_main() -> Result<()> {
     'app: loop {
         let frame_start = tm.real_time();
         let res = || -> Result<()> {
-            // 先消费暂停/焦点消息再 update/render：旧代码放在 render 之后，
-            // 恢复后的第一帧会先带着旧时间轴/音频状态画出去。
-            while let Ok(paused) = activity_lifecycle.try_recv() {
+            main.update()?;
+            main.render(&mut painter)?;
+            if let Ok(paused) = activity_lifecycle.try_recv() {
                 if paused {
                     main.pause()?;
                 } else {
                     main.resume()?;
                 }
-            }
-            while let Ok(paused) = activity_foucus.try_recv() {
+            } else if let Ok(paused) = activity_foucus.try_recv() {
                 if paused {
                     main.foucus_pause()?;
                 } else {
                     main.foucus_resume()?;
                 }
             }
-            main.update()?;
-            main.render(&mut painter)?;
             Ok(())
         }();
         if let Err(err) = res {
@@ -533,8 +499,6 @@ async fn the_main() -> Result<()> {
             debug!("| AVG: {}|{} NOW: {}|{}, MIN: {}", real_fps, avg_fps, real_now_fps, now_fps, min_fps);
         }
     }
-    #[cfg(target_os = "ios")]
-    MAIN_FOR_LIFECYCLE.with(|slot| slot.set(std::ptr::null_mut()));
     Ok(())
 }
 
@@ -583,33 +547,6 @@ pub extern "C" fn quad_main() {
     });
 }
 
-#[cfg(target_os = "ios")]
-fn on_pause_resume(pause: bool) {
-    use std::sync::atomic::Ordering;
-    let wanted = if pause {
-        IOS_LIFECYCLE_PAUSED
-    } else {
-        IOS_LIFECYCLE_ACTIVE
-    };
-    if IOS_LIFECYCLE_STATE.swap(wanted, Ordering::SeqCst) == wanted {
-        return;
-    }
-    // iOS 的 UIKit 回调与 CADisplayLink 都在主线程：这里直接同步暂停/恢复
-    // Main（而不是投递 mpsc 等下一帧），后台没有帧时也能立刻停 BGM/冻结时间轴。
-    MAIN_FOR_LIFECYCLE.with(|slot| {
-        let ptr = slot.get();
-        if ptr.is_null() {
-            return;
-        }
-        let main = unsafe { &mut *ptr };
-        let res = if pause { main.pause() } else { main.resume() };
-        if let Err(err) = res {
-            error!("iOS lifecycle pause={pause} failed: {err:?}");
-        }
-    });
-}
-
-#[cfg(not(target_os = "ios"))]
 fn on_pause_resume(pause: bool) {
     if let Some(tx) = ACTIVITY_LIFECYCLE.lock().unwrap().as_mut() {
         let _ = tx.send(pause);

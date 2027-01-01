@@ -13,7 +13,7 @@
 //!   `POST /api/localsend/v2/upload`、`POST /api/localsend/v2/cancel`、`GET /api/localsend/v2/info`；
 //! - UDP 组播 224.0.0.167:53317 监听 LocalSend 的 announce 并回 register，让对方发现本机；
 //! - 收到的谱面文件交给 `DPRecorder-Next --render` 子进程渲染（与 CLI 同一条链路），
-//!   渲染完成后用 reqwest 流式上传，按 LocalSend 协议回传给发送设备的服务端。
+//!   渲染完成后用 reqwest（接受自签名证书）按 LocalSend 协议回传给发送设备的服务端。
 
 use crate::render::RenderConfig;
 use anyhow::{anyhow, bail, Context, Result};
@@ -54,8 +54,6 @@ static ACTIVE_CONNECTIONS: AtomicU64 = AtomicU64::new(0);
 const MAX_ACTIVE_TASKS: usize = 8;
 /// 单个渲染子进程的最长运行时间（秒），超时强制结束。
 const RENDER_TIMEOUT_SECS: u64 = 10 * 60;
-/// 链接分享的大文件上传 / 成片下载期间单次读写的空闲超时（秒）。
-const SHARE_TRANSFER_TIMEOUT_SECS: u64 = 600;
 
 /// 同一时刻只跑一个渲染子进程（DPRecorder-Next 的渲染引擎独占 GL 上下文 / 音频设备）。
 static RENDER_LOCK: Mutex<()> = Mutex::new(());
@@ -172,6 +170,7 @@ pub struct NetRenderView {
 struct Sender {
     ip: String,
     port: u16,
+    info: Value,
 }
 
 struct SessionFile {
@@ -306,7 +305,7 @@ fn view_of(inner: &Arc<Mutex<Inner>>) -> NetRenderView {
     let addresses = local_ips();
     let share_urls = addresses
         .iter()
-        .map(|ip| format!("http://{ip}:{}/s/{share_token}/", config.port))
+        .map(|ip| format!("http://{ip}:{}/s/{share_token}", config.port))
         .collect();
     NetRenderView {
         running,
@@ -490,12 +489,6 @@ fn start_server(state: &NetRenderState, app: AppHandle) -> Result<()> {
         while !stop2.load(Ordering::Relaxed) {
             match listener.accept() {
                 Ok((mut stream, peer)) => {
-                    // Windows 上 accept 出来的 socket 会继承监听 socket 的非阻塞模式；
-                    // 若不显式切回阻塞，上传到一半 read_exact 会立即返回 10035 (WSAEWOULDBLOCK)。
-                    if let Err(e) = stream.set_nonblocking(false) {
-                        tracing::warn!("[网上渲染] 连接 {} 切换阻塞模式失败：{e}", peer);
-                        continue;
-                    }
                     if ACTIVE_CONNECTIONS.fetch_add(1, Ordering::AcqRel) >= MAX_CONNECTIONS {
                         ACTIVE_CONNECTIONS.fetch_sub(1, Ordering::AcqRel);
                         let _ = stream.set_write_timeout(Some(Duration::from_millis(500)));
@@ -812,15 +805,6 @@ fn respond_json(stream: &mut TcpStream, status: u16, value: &Value) -> Result<()
     write_response(stream, status, reason, "application/json", &body)
 }
 
-fn write_redirect(stream: &mut TcpStream, location: &str) -> Result<()> {
-    let head = format!(
-        "HTTP/1.1 301 Moved Permanently\r\nLocation: {location}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-    );
-    stream.write_all(head.as_bytes())?;
-    stream.flush()?;
-    Ok(())
-}
-
 fn hex_val(b: u8) -> Option<u8> {
     match b {
         b'0'..=b'9' => Some(b - b'0'),
@@ -1098,6 +1082,7 @@ fn handle_upload(
             Sender {
                 ip: sender_ip.clone(),
                 port,
+                info: sender_info.clone(),
             },
         );
         let auto_render = i.config.auto_render;
@@ -1148,8 +1133,6 @@ fn stream_to_file(
         let mut file = File::create(&tmp)?;
         let mut total: u64 = 0;
         let mut last_emit = Instant::now() - Duration::from_secs(1);
-        // chunked 上传没有 Content-Length，无法计算百分比：进度保持 0，完成后再置 100%。
-        let size_known = size > 0;
         let total_hint = size.max(1);
         // 实际上限：不超过声明的 size（声明为 0 时不按声明限制），同时绝不超过单文件上限。
         let limit = if size > 0 { size.min(MAX_FILE_BYTES) } else { MAX_FILE_BYTES };
@@ -1161,11 +1144,7 @@ fn stream_to_file(
                     let mut i = lock_inner(inner);
                     if let Some(t) = i.tasks.iter_mut().find(|t| t.id == task_id) {
                         t.received = total;
-                        t.progress = if size_known {
-                            ((total as f64 / total_hint as f64) * 100.0).clamp(0.0, 99.0)
-                        } else {
-                            0.0
-                        };
+                        t.progress = ((total as f64 / total_hint as f64) * 100.0).clamp(0.0, 99.0);
                         t.updated_at = now_ms();
                     }
                 }
@@ -1224,14 +1203,6 @@ fn stream_to_file(
             let _ = fs::remove_file(path);
         }
         fs::rename(&tmp, path).with_context(|| format!("重命名到 {} 失败", path.display()))?;
-        {
-            let mut i = lock_inner(inner);
-            if let Some(t) = i.tasks.iter_mut().find(|t| t.id == task_id) {
-                t.size = total;
-                t.received = total;
-                t.updated_at = now_ms();
-            }
-        }
         Ok(())
     })();
     if result.is_err() {
@@ -1501,6 +1472,7 @@ fn spawn_send_back(inner: Arc<Mutex<Inner>>, app: AppHandle, task_id: String) {
             our_info,
             sender.ip.clone(),
             sender.port,
+            sender.info.clone(),
             PathBuf::from(&output),
         )) {
             Ok(()) => {
@@ -1550,6 +1522,7 @@ async fn send_back_async(
     our_info: Value,
     ip: String,
     port: u16,
+    sender_info: Value,
     file: PathBuf,
 ) -> Result<()> {
     let meta = fs::metadata(&file).with_context(|| format!("读不到成片 {}", file.display()))?;
@@ -1566,10 +1539,15 @@ async fn send_back_async(
     } else {
         "video/mp4"
     };
-    // 本机对 LocalSend 声明的是 http，回传也只走局域网明文 HTTP；不再信任对方 info 里的
-    // protocol 拼 https，也就无需忽略证书校验。
-    let base = format!("http://{ip}:{port}");
+    let proto = sender_info
+        .get("protocol")
+        .and_then(|v| v.as_str())
+        .unwrap_or("http")
+        .to_string();
+    let base = format!("{proto}://{ip}:{port}");
+    // 本机对 LocalSend 声明的是 http，这里也把本机描述成 http。
     let client = reqwest::Client::builder()
+        .danger_accept_invalid_certs(true)
         .timeout(Duration::from_secs(600))
         .build()
         .context("创建 HTTP 客户端失败")?;
@@ -1613,18 +1591,14 @@ async fn send_back_async(
         .ok_or_else(|| anyhow!("发送方没有返回文件 token"))?
         .to_string();
 
-    // 大文件流式上传，避免整段读进内存；显式 Content-Length 让接收端仍能校验完整性。
-    let upload_file = tokio::fs::File::open(&file)
-        .await
-        .with_context(|| format!("读取成片失败：{}", file.display()))?;
+    let bytes = fs::read(&file).with_context(|| format!("读取成片失败：{}", file.display()))?;
     let upload_url = format!(
         "{base}/api/localsend/v2/upload?sessionId={session}&fileId={file_id}&token={token}"
     );
     let resp = client
         .post(upload_url)
         .header(reqwest::header::CONTENT_TYPE, "application/octet-stream")
-        .header(reqwest::header::CONTENT_LENGTH, size.to_string())
-        .body(reqwest::Body::from(upload_file))
+        .body(bytes)
         .send()
         .await
         .context("上传成片失败")?;
@@ -1689,13 +1663,7 @@ fn serve_share_static(stream: &mut TcpStream, asset: &str) -> Result<()> {
                 return write_response(stream, 200, "OK", share_mime(rel), &data);
             }
         }
-        // 静态资源（目录下的文件）缺失时不能拿 index.html 顶着 MIME 返回；只给
-        // 无扩展名的前端路由（如 `/s/<token>/`）走 index.html 兜底。
-        let is_asset_path = rel.starts_with("assets/") || rel.rsplit('/').next().unwrap_or(rel).contains('.');
-        if is_asset_path && rel != "index.html" {
-            return write_response(stream, 404, "Not Found", "text/plain; charset=utf-8", b"asset not found");
-        }
-        // SPA 兜底：未找到的页面路由回 index.html
+        // SPA 兜底：未找到的资源回 index.html
         if let Ok(data) = fs::read(dir.join("index.html")) {
             return write_response(stream, 200, "OK", "text/html; charset=utf-8", &data);
         }
@@ -1706,7 +1674,6 @@ fn serve_share_static(stream: &mut TcpStream, asset: &str) -> Result<()> {
 }
 
 fn write_file_response(stream: &mut TcpStream, path: &Path) -> Result<()> {
-    let _ = stream.set_write_timeout(Some(Duration::from_secs(SHARE_TRANSFER_TIMEOUT_SECS)));
     let len = fs::metadata(path)?.len();
     let head = format!(
         "HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\nContent-Length: {len}\r\nConnection: close\r\n\r\n"
@@ -1733,9 +1700,7 @@ fn handle_share_upload(
     if !share_token_ok(inner, query) {
         return respond_json(stream, 403, &json!({"message": "分享链接已失效，请刷新链接"}));
     }
-    let _ = stream.set_read_timeout(Some(Duration::from_secs(SHARE_TRANSFER_TIMEOUT_SECS)));
-    let _ = stream.set_write_timeout(Some(Duration::from_secs(SHARE_TRANSFER_TIMEOUT_SECS)));
-    let raw_name = query_get(query, "name").unwrap_or_default();
+    let raw_name = percent_decode(&query_get(query, "name").unwrap_or_default());
     let name = safe_file_name(&raw_name);
     if !is_chart_file(&name) {
         return respond_json(stream, 400, &json!({"message": "只接受 .pez / .zip / .json / .pec 谱面文件"}));
@@ -1813,6 +1778,8 @@ fn handle_share(
     if method == "GET" && path == "/api/share/config" {
         let view = view_of(inner);
         return respond_json(stream, 200, &json!({
+            "token": view.share_token,
+            "urls": view.share_urls,
             "port": view.port,
             "autoRender": view.config.auto_render,
             "maxBytes": MAX_FILE_BYTES,
@@ -1862,24 +1829,14 @@ fn handle_share(
     }
     if method == "GET" && path.starts_with("/s/") {
         let rest = path.trim_start_matches("/s/");
-        // `/s/<token>` 301 到 `/s/<token>/`，否则浏览器以 `/s/<token>` 为基址解析 `./assets/...`
-        // 会请求到 `/s/assets/...` 而丢失 token；`/s/<token>/assets/...` 提供静态资源。
-        let (token, asset, has_slash) = match rest.split_once('/') {
-            Some((t, a)) => (t, a, true),
-            None => (rest, "", false),
+        // `/s/<token>` 展示分享页；`/s/<token>/assets/...` 提供静态资源
+        let (token, asset) = match rest.split_once('/') {
+            Some((t, a)) => (t, a),
+            None => (rest, ""),
         };
         let expected = lock_inner(inner).share_token.clone();
         if token != expected {
             return write_response(stream, 404, "Not Found", "text/plain; charset=utf-8", b"link expired").map(|_| true);
-        }
-        if !has_slash {
-            let mut location = format!("/s/{token}/");
-            if !query.is_empty() {
-                location.push('?');
-                location.push_str(query);
-            }
-            write_redirect(stream, &location)?;
-            return Ok(true);
         }
         serve_share_static(stream, asset)?;
         return Ok(true);

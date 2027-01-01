@@ -14,7 +14,7 @@
   - `DPR/src/` 桌面界面（Render / Editor / Extender 三部分），`DPR/src/android/` Android 移动界面，`DPR/share/` 浏览器分享页（`build:share` → `dist-share`）；
   - `DPR/src-tauri/` Rust 壳（crate `dpr`，`netrender.rs`、`cluster.rs`、`render/`、`dpe/` 等）；`DPR/src-tauri/gen/android/` 为 Android Tauri 宿主工程（`MainActivity` / `PlayActivity` / `DprBridge` / `DprBridgePlugin`）；
 - **Android Kotlin 后端**（`android/` + `DPS/dps-android/`）：JNI 宿主、导出队列、MediaCodec 编码、音频混音、SAF / 存储、CLI、网络（LocalSend 发送端、分享服务、集群 worker）、编辑器导出；旧 Compose 界面已删除；
-- **iOS / iPadOS**：`ios.yml` 用 `xcodebuild` 构建独立 Xcode 工程 `DPRecorder.xcodeproj`（参考 Phira-Pro，构建 `dps-main` 的 DPS 游玩 / 预览，wgpu + Metal）；旧 Tauri iOS 壳已停用（其 `desktop.rs` 依赖 `current_exe()` 子进程，在沙盒内不可用）。
+- **iOS / iPadOS**：`DPR/src-tauri/gen/apple`（由 `ios.yml` 从 Tauri 生成，未入库）与独立 Xcode 工程 `DPRecorder.xcodeproj`（参考 Phira-Pro，构建 `dps-main` 的 DPS 游玩 / 预览）。
 
 ## 2. 仓库地图
 
@@ -101,9 +101,9 @@ cd DPR && cargo tauri build     # 出安装包 → target/release/bundle/
 
 ### iOS / iPadOS
 
-- **`ios.yml`**：在 macOS runner 上直接 `xcodebuild -project DPRecorder.xcodeproj -scheme DPRecorder`（关闭签名），把 `.app` 打成 `Payload/` 下的未签名 IPA。不要再把 `ios.yml` 改回 `tauri ios build`：Tauri iOS 壳复用桌面 `desktop.rs`，预览/导出依赖 `std::env::current_exe()` 子进程，在 iOS 沙盒内不可用；`DPR/src-tauri/src/lib.rs` 在 iOS 目标上会 `compile_error!` 防误出包。
-- **独立 Xcode 工程**：`DPRecorder.xcodeproj` 的构建阶段执行 `cargo build -p dps-main --bin DPRecorder-Next --target aarch64-apple-ios`，把产物与根 `assets/` 拷进 `.app`；`Info.plist` 已含 `CADisableMinimumFrameDurationOnPhone`、`UIFileSharingEnabled`、后台音频。
-- **iOS 原生层**：`DPS/vendor/prpr-miniquad/src/native/ios.rs` 使用 wgpu Metal 后端：`UIView` 由 `CAMetalLayer` 承载画面，`CADisplayLink` 在主线程驱动帧循环，`raw-window-handle` 提供 `UiKitWindowHandle`；屏幕/触摸坐标统一为物理像素（`dpi_scale = 1.0`、`high_dpi = true`），不要再乘一次 `UIScreen.scale`。`load_file` 相对 NSBundle `resourcePath` 拼接（支持 `assets/...` 子目录），`dps-ui` 启动时把 Documents 登记为 `appendant` 数据根并写 `Documents/logs`。进入后台先同步暂停 `Main`（停 BGM、冻结时间轴）再暂停 `CADisplayLink`，回前台先恢复显示链路再同步恢复 `Main`；`UIPasteboard` 剪贴板、120Hz 请求保持 Phira-Pro 的处理。本机若无 Xcode 不要臆造可编译结论，改动需交 CI 验证。
+- **Tauri iOS 壳**：`.github/workflows/ios.yml` 在 macOS runner 上 `pnpm tauri ios init --ci` → `pnpm exec tauri ios build --target aarch64 --no-sign --ci`，产物在 `DPR/src-tauri/gen/apple/build`，打包为未签名 IPA。
+- **独立 Xcode 工程**：`DPRecorder.xcodeproj` 的构建阶段执行 `cargo build -p dps-main --bin DPRecorder-Next --target aarch64-apple-ios`，把产物与根 `assets/` 拷进 `.app`；`Info.plist` 已含 `CADisableMinimumFrameDurationOnPhone`。
+- **iOS 原生层**：`DPS/vendor/prpr-miniquad/src/native/ios.rs` 已迁移到 wgpu Metal 后端：`UIView` 由 `CAMetalLayer` 承载画面，`CADisplayLink` 在主线程驱动帧循环，`raw-window-handle` 提供 `UiKitWindowHandle`；生命周期处理沿用 Phira-Pro 的修复（`UIPasteboard` 剪贴板、后台暂停、回前台恢复并请求 120Hz）。本机若无 Xcode 不要臆造可编译结论，改动需交 CI 验证。
 
 ### 检查清单
 

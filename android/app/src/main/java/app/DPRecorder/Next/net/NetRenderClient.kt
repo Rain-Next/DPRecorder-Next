@@ -21,8 +21,6 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
-private const val MAX_VIDEO_BYTES = 2L * 1024 * 1024 * 1024
-
 /** 局域网里发现到的 / 手动填写的电脑端「网上渲染」设备。 */
 data class NetDevice(
     val alias: String,
@@ -283,25 +281,7 @@ object NetRenderClient {
                         respond(out, 403, JSONObject().put("message", "token 无效"))
                         return
                     }
-                    val chunked = headers["transfer-encoding"]?.lowercase()?.contains("chunked") == true
-                    if (chunked || len < 0L) {
-                        respond(out, 411, JSONObject().put("message", "上传缺少 Content-Length，暂不支持 chunked 上传"))
-                        return
-                    }
-                    if (len == 0L) {
-                        respond(out, 400, JSONObject().put("message", "上传文件为空"))
-                        return
-                    }
-                    if (len > MAX_VIDEO_BYTES) {
-                        respond(out, 413, JSONObject().put("message", "成片超过大小上限"))
-                        return
-                    }
-                    val file = try {
-                        receiveToFile(input, len, pending.name)
-                    } catch (e: Exception) {
-                        respond(out, 500, JSONObject().put("message", "接收失败：${e.message ?: e.javaClass.simpleName}"))
-                        return
-                    }
+                    val file = receiveToFile(input, len, pending.name)
                     pending.done = true
                     respond(out, 200, JSONObject())
                     onReceived(NetReceived(file, peerIp))
@@ -328,16 +308,14 @@ object NetRenderClient {
                 var remaining = contentLength
                 java.io.FileOutputStream(tmp).use { fos ->
                     val buf = ByteArray(64 * 1024)
-                    while (remaining > 0L) {
-                        val want = minOf(remaining, buf.size.toLong()).toInt()
+                    while (remaining != 0L) {
+                        val want = if (remaining < 0) buf.size else minOf(remaining, buf.size.toLong()).toInt()
                         val n = input.read(buf, 0, want)
                         if (n < 0) break
-                        if (n == 0) continue
                         fos.write(buf, 0, n)
-                        remaining -= n
+                        if (remaining > 0) remaining -= n
                     }
                 }
-                if (remaining != 0L) throw java.io.IOException("成片接收不完整，缺少 $remaining 字节")
                 if (target.exists()) target.delete()
                 if (!tmp.renameTo(target)) {
                     tmp.copyTo(target, overwrite = true)
@@ -407,10 +385,6 @@ object NetRenderClient {
                 400 -> "Bad Request"
                 403 -> "Forbidden"
                 404 -> "Not Found"
-                411 -> "Length Required"
-                413 -> "Payload Too Large"
-                429 -> "Too Many Requests"
-                500 -> "Internal Server Error"
                 else -> "Error"
             }
             val head = "HTTP/1.1 $code $reason\r\nContent-Type: application/json\r\n" +

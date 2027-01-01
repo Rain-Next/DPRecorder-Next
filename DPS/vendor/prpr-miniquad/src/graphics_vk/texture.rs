@@ -378,7 +378,7 @@ pub(crate) fn read_texture_rgba(
     texture: &wgpu::Texture,
     width: u32,
     height: u32,
-) -> Option<Vec<u8>> {
+) -> Vec<u8> {
     let w = width.max(1);
     let h = height.max(1);
     let padded = super::align256(w as usize * 4) as u32;
@@ -419,24 +419,7 @@ pub(crate) fn read_texture_rgba(
         let _ = tx.send(r);
     });
     let _ = device.poll(wgpu::Maintain::Wait);
-    let mapped = match rx.recv_timeout(std::time::Duration::from_secs(5)) {
-        Ok(Ok(())) => true,
-        Ok(Err(err)) => {
-            eprintln!("[wgpu] texture readback map failed: {err:?}");
-            false
-        }
-        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
-            eprintln!("[wgpu] texture readback timed out after 5s");
-            false
-        }
-        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => {
-            eprintln!("[wgpu] texture readback callback dropped");
-            false
-        }
-    };
-    if !mapped {
-        return None;
-    }
+    let _ = rx.recv();
     let data = slice.get_mapped_range();
     let mut out = vec![0u8; (w * h * 4) as usize];
     for y in 0..h as usize {
@@ -446,7 +429,7 @@ pub(crate) fn read_texture_rgba(
     }
     drop(data);
     buffer.unmap();
-    Some(out)
+    out
 }
 
 /// Read a rectangular region of a texture as tightly packed RGBA8 rows.
@@ -468,7 +451,7 @@ pub(crate) fn read_texture_region_rgba(
     if x + w > width || y + h > height {
         return None;
     }
-    let full = read_texture_rgba(device, queue, texture, width, height)?;
+    let full = read_texture_rgba(device, queue, texture, width, height);
     let mut out = vec![0u8; (w * h * 4) as usize];
     for row in 0..h as usize {
         let src = ((y as usize + row) * width as usize + x as usize) * 4;
@@ -691,11 +674,7 @@ impl Texture {
             unimplemented!("read_pixels is not implement for Alpha and LuminanceAlpha textures");
         }
         let res = lookup_texture(self.texture).expect("read_pixels on unknown texture");
-        let Some(rgba) =
-            read_texture_rgba(&res.device, &res.queue, &res.texture, self.width, self.height)
-        else {
-            return;
-        };
+        let rgba = read_texture_rgba(&res.device, &res.queue, &res.texture, self.width, self.height);
         match self.format {
             TextureFormat::RGBA8 => {
                 bytes[..rgba.len()].copy_from_slice(&rgba);
