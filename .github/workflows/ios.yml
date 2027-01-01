@@ -86,6 +86,10 @@ jobs:
         working-directory: DPR
         run: pnpm install --frozen-lockfile
 
+      - name: 构建前端与分享页
+        working-directory: DPR
+        run: node scripts/build-before-tauri.mjs
+
       - name: 初始化 iOS 工程
         working-directory: DPR
         shell: bash
