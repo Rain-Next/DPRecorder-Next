@@ -761,8 +761,7 @@ fn safe_file_name(raw: &str) -> String {
 
 fn handle_conn(mut stream: TcpStream, inner: Arc<Mutex<Inner>>, app: AppHandle) -> Result<()> {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(30)));
-    let _ = stream.set_write_timeout(Some(Duration::from_secs(30)));
-    let (method, path, query, headers) = read_request(&mut stream)?;
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(30)));    let (method, path, query, headers) = read_request(&mut stream)?;
 
     // 上传成片走流式写文件，不能先读进内存。
     if method == "POST" && path == "/api/cluster/result" {
@@ -915,8 +914,20 @@ fn handle_conn(mut stream: TcpStream, inner: Arc<Mutex<Inner>>, app: AppHandle) 
         let head = format!(
             "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: {len}\r\nConnection: close\r\n\r\n"
         );
+        // 谱面可能很大（含视频/多难度），手机端在 WiFi 上接收可能远超 30 秒；
+        // 30 秒写超时会让拷贝中途失败，而错误被吞掉后客户端只会收到半截响应
+        // （Android OkHttp 报 "unexpected end of stream"）。给传输单独放宽超时并记录失败。
+        let _ = stream.set_write_timeout(Some(Duration::from_secs(600)));
         stream.write_all(head.as_bytes())?;
-        let _ = std::io::copy(&mut file, &mut stream);
+        match std::io::copy(&mut file, &mut stream) {
+            Ok(n) if n != len => {
+                tracing::warn!("[集群渲染] 谱面 {} 只发送了 {n}/{len} 字节", chart_path.display());
+            }
+            Ok(_) => {}
+            Err(e) => {
+                tracing::warn!("[集群渲染] 发送谱面 {} 中断：{e}", chart_path.display());
+            }
+        }
         let _ = stream.flush();
         return Ok(());
     }
@@ -983,6 +994,9 @@ fn handle_result(
     inner: Arc<Mutex<Inner>>,
     app: AppHandle,
 ) -> Result<()> {
+    // 成片可能有几十上百 MB，手机在 WiFi 上边读相册边上传可能很慢：放宽读超时，避免
+    // 读请求体超时后连接被直接关闭、客户端只看到 "unexpected end of stream"。
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(600)));
     let task_id = query_get(query, "task_id").unwrap_or_default();
     let worker_id = query_get(query, "worker_id").unwrap_or_default();
     let (chart_name, out_dir) = {
@@ -1239,8 +1253,10 @@ fn http_post_json(host: &str, port: u16, path: &str, value: &Value) -> Result<Va
     Ok(serde_json::from_slice(&resp).unwrap_or(Value::Null))
 }
 
-fn http_download(host: &str, port: u16, path: &str, dest: &Path) -> Result<u64> {
+fn http_download(host: &str, port: u16, path: &str, dest: &Path, worker_id: &str, task_id: &str) -> Result<u64> {
     let mut stream = http_connect(host, port)?;
+    // 谱面传输期间也要续心跳：大谱面在慢网络上可能超过 30 秒，主节点会误判节点失联并重排任务。
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(600)));
     let hh = host_header(host, port);
     let req = format!("GET {path} HTTP/1.1\r\nHost: {hh}\r\nConnection: close\r\n\r\n");
     stream.write_all(req.as_bytes())?;
@@ -1250,12 +1266,14 @@ fn http_download(host: &str, port: u16, path: &str, dest: &Path) -> Result<u64> 
         let body = read_response_body(&mut stream, &headers)?;
         bail!("HTTP {status}: {}", String::from_utf8_lossy(&body));
     }
+    let expected = headers.get("content-length").and_then(|v| v.parse::<u64>().ok());
     if let Some(parent) = dest.parent() {
         let _ = fs::create_dir_all(parent);
     }
     let mut file = File::create(dest)?;
     let mut total = 0u64;
     let mut buf = [0u8; 64 * 1024];
+    let mut last_beat = Instant::now();
     loop {
         let n = stream.read(&mut buf)?;
         if n == 0 {
@@ -1266,28 +1284,66 @@ fn http_download(host: &str, port: u16, path: &str, dest: &Path) -> Result<u64> 
             bail!("谱面超过大小上限");
         }
         file.write_all(&buf[..n])?;
+        if last_beat.elapsed() >= Duration::from_secs(4) {
+            last_beat = Instant::now();
+            let _ = http_post_json(
+                host,
+                port,
+                "/api/cluster/heartbeat",
+                &json!({"id": worker_id, "taskId": task_id, "progress": 0.0}),
+            );
+        }
     }
     file.flush()?;
+    if let Some(expected) = expected {
+        if total != expected {
+            let _ = fs::remove_file(dest);
+            bail!("谱面下载不完整：{total}/{expected} 字节");
+        }
+    }
     Ok(total)
 }
 
-fn http_upload(host: &str, port: u16, path: &str, file: &Path) -> Result<Value> {
+fn http_upload(host: &str, port: u16, path: &str, file: &Path, worker_id: &str, task_id: &str) -> Result<Value> {
     let mut f = File::open(file)?;
     let len = f.metadata()?.len();
     let mut stream = http_connect(host, port)?;
     let hh = host_header(host, port);
-    let req = format!(
-        "POST {path} HTTP/1.1\r\nHost: {hh}\r\nContent-Type: application/octet-stream\r\nContent-Length: {len}\r\nConnection: close\r\n\r\n"
-    );
-    stream.write_all(req.as_bytes())?;
-    std::io::copy(&mut f, &mut stream)?;
-    stream.flush()?;
-    let (status, headers) = read_response_head(&mut stream)?;
-    let resp = read_response_body(&mut stream, &headers)?;
-    if status != 200 {
-        bail!("HTTP {status}: {}", String::from_utf8_lossy(&resp));
-    }
-    Ok(serde_json::from_slice(&resp).unwrap_or(Value::Null))
+    // 成片可能很大：上传期间继续发心跳，避免主节点按 30 秒心跳超时把节点踢掉、把任务重排。
+    let beat_stop = Arc::new(AtomicBool::new(false));
+    let beat_stop2 = beat_stop.clone();
+    let (bh, bw, bt) = (host.to_string(), worker_id.to_string(), task_id.to_string());
+    let beat = thread::spawn(move || {
+        while !beat_stop2.load(Ordering::Relaxed) {
+            thread::sleep(Duration::from_secs(4));
+            if beat_stop2.load(Ordering::Relaxed) {
+                break;
+            }
+            let _ = http_post_json(
+                &bh,
+                port,
+                "/api/cluster/heartbeat",
+                &json!({"id": &bw, "taskId": &bt, "progress": 100.0}),
+            );
+        }
+    });
+    let result = (|| -> Result<Value> {
+        let req = format!(
+            "POST {path} HTTP/1.1\r\nHost: {hh}\r\nContent-Type: application/octet-stream\r\nContent-Length: {len}\r\nConnection: close\r\n\r\n"
+        );
+        stream.write_all(req.as_bytes())?;
+        std::io::copy(&mut f, &mut stream)?;
+        stream.flush()?;
+        let (status, headers) = read_response_head(&mut stream)?;
+        let resp = read_response_body(&mut stream, &headers)?;
+        if status != 200 {
+            bail!("HTTP {status}: {}", String::from_utf8_lossy(&resp));
+        }
+        Ok(serde_json::from_slice(&resp).unwrap_or(Value::Null))
+    })();
+    beat_stop.store(true, Ordering::Relaxed);
+    let _ = beat.join();
+    result
 }
 
 // ───────────────────────────── 工作节点主循环 ─────────────────────────────
@@ -1449,7 +1505,7 @@ fn process_task(
     let work_dir = std::env::temp_dir().join("dpr-cluster").join(task_id);
     let _ = fs::create_dir_all(&work_dir);
     let chart_path = work_dir.join(safe_file_name(task_name));
-    http_download(host, port, chart_url, &chart_path).context("下载谱面失败")?;
+    http_download(host, port, chart_url, &chart_path, worker_id, task_id).context("下载谱面失败")?;
 
     {
         let mut i = lock_inner(inner);
@@ -1627,6 +1683,8 @@ fn process_task(
         port,
         &format!("/api/cluster/result?task_id={task_id}&worker_id={worker_id}"),
         &out_path,
+        worker_id,
+        task_id,
     )
     .context("上传成片失败")?;
 

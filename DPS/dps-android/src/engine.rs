@@ -130,7 +130,7 @@ fn set_time(t: f64) {
 ///     报一次 `exited` 给宿主。
 struct HostRoot {
     entered: bool,
-    /// 上一次回到这里是加载失败（已经报过 `failed`）：别再误报成 `exited`（那会让宿主以为用户自己退了）。
+    /// 上一次回到这里是加载失败（已经报过 `error`）：别再误报成 `exited`（那会让宿主以为用户自己退了）。
     failed: bool,
 }
 
@@ -152,7 +152,7 @@ impl Scene for HostRoot {
         if let Some(err) = result.downcast_ref::<anyhow::Error>() {
             let msg = format!("{err:#}");
             crate::log_error(&format!("game load failed: {msg}"));
-            report(format!(r#"{{"type":"failed","message":{}}}"#, json_str(&msg)));
+            report(format!(r#"{{"type":"error","message":{}}}"#, json_str(&msg)));
             self.failed = true;
         }
         Ok(())

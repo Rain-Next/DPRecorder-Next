@@ -174,7 +174,7 @@ class PlayActivity : ComponentActivity(), SensorEventListener {
     }
 
     private fun renderOverlay(time: Float = 0f, combo: Int = 0, score: Int = 0) {
-        if (loading && !shell && !started) {
+        if (failed != null || (loading && !shell && !started)) {
             overlay.visibility = android.view.View.VISIBLE
             overlay.text = if (failed != null) {
                 "${tr("加载失败")}\n${failed}\n\n${tr("按返回键退出")}"

@@ -1,0 +1,6 @@
+// 复制为 xcode/LocalSigning.xcconfig（已被 .gitignore 排除）并填写自己的 Apple 账号信息，
+// 供 Xcode 本机签名 / 真机安装使用；CI 产出的未签名 IPA 不需要它。
+LOCAL_DEVELOPMENT_TEAM = ABCDE12345
+LOCAL_CODE_SIGN_STYLE = Automatic
+LOCAL_CODE_SIGN_IDENTITY = Apple Development
+LOCAL_PROVISIONING_PROFILE_SPECIFIER =

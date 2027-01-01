@@ -59,6 +59,13 @@ impl GraphicsContext {
         // available and clamp MSAA samples to what Rgba8Unorm actually supports.
         let adapter_features = adapter.features();
         let mut required_features = wgpu::Features::empty();
+        // GL 允许顶点着色器输出片元着色器没用到的 varying（大量 GLSL ES 100 皮肤/特效
+        // 着色器如此），wgpu 默认会按 Vulkan 严格规则报
+        // "Location[N] is provided by the previous stage output but is not consumed"。
+        // Vulkan/Metal/GLES 后端都支持该特性，打开后跳过这条校验。
+        if adapter_features.contains(wgpu::Features::SHADER_UNUSED_VERTEX_OUTPUT) {
+            required_features |= wgpu::Features::SHADER_UNUSED_VERTEX_OUTPUT;
+        }
         let max_msaa_samples = if adapter_features
             .contains(wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES)
         {

@@ -549,6 +549,11 @@ object RenderConfigData {
         // 非法 / 留空回退默认 1080P60（不强制覆盖用户选过的合法分辨率 / 帧率）。
         values["resolution"] = normalizeResolution(values["resolution"]?.toString())
         values["fps"] = normalizeFps(values["fps"]?.toString())
+        // 旧版把桌面配置里的 `null` 原样存成了字符串 "null"：下发到引擎会被当成
+        // 相对路径 `null` 去打开，导致谱面加载时报「资源包不存在」。这里统一归默认。
+        if (isDefaultResPackPath(values["resPackPath"]?.toString().orEmpty())) {
+            values["resPackPath"] = "[默认]"
+        }
         // v3 迁移：早期调试时把「渲染结束时间」写成了 6 秒并持久化了，导致导出只有 6 秒。
         //
         // v2 那次只把内存里的值清了、却顺手把 schema 标成了 2，JSON 里的 6 还留在盘上；
@@ -664,6 +669,12 @@ object RenderConfigData {
         values["resolution"] = format.resolution
         values["fps"] = format.fps.toString()
         save(context)
+    }
+
+    /** 资源包路径是否等于「默认」：空串、界面占位文案或旧版误存的字符串 `null`。 */
+    private fun isDefaultResPackPath(raw: String): Boolean {
+        val path = raw.trim()
+        return path.isEmpty() || path == "[默认]" || path == "默认" || path.equals("null", ignoreCase = true)
     }
 
     /** 生成引擎 `Config` JSON。UI 槽位键做一次换算，颜色字符串换成 [r,g,b]。 */
@@ -807,10 +818,11 @@ object RenderConfigData {
         out.put("speed", speedRaw.toDoubleOrNull() ?: base.optDouble("speed", 1.0))
         // 引擎的 `resPackPath: Option<String>` 只有 null 才走内置皮肤。UI 上「[默认]」
         // 必须翻译成 JSON null，否则会去找一个叫「[默认]」的目录，谱面直接加载失败。
+        // 旧配置里残留的字符串 "null" 也要按默认处理（否则会被当作相对路径打开）。
         val respack = values["resPackPath"]?.toString()?.trim().orEmpty()
         out.put(
             "resPackPath",
-            if (respack.isEmpty() || respack == "[默认]" || respack == "默认") JSONObject.NULL else respack,
+            if (isDefaultResPackPath(respack)) JSONObject.NULL else respack,
         )
         return out.toString()
     }

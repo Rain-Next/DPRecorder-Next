@@ -4,6 +4,7 @@ import app.DPRecorder.Next.i18n.tr
 
 import android.content.Context
 import android.net.Uri
+import android.provider.OpenableColumns
 import app.DPRecorder.Next.chart.ChartRepository
 import app.DPRecorder.Next.engine.EngineHost
 import app.DPRecorder.Next.engine.ExportSpec
@@ -155,7 +156,10 @@ object ClusterWorker {
         dir.mkdirs()
         val safeName = taskName.replace(Regex("[\\\\/:*?\"<>|]"), "_").ifBlank { "chart.pez" }
         val chartFile = File(dir, safeName)
-        download("$base$chartUrl", chartFile)
+        download("$base$chartUrl", chartFile) {
+            // 大谱面下载可能超过主节点 30 秒心跳超时，下载过程中持续续命。
+            runCatching { heartbeat(base, nodeId, taskId, 0f) }
+        }
 
         val queue = EngineHost.queueIfReady() ?: throw IllegalStateException(tr("引擎尚未就绪，请先打开一次应用"))
         val entry = ChartRepository(context).probe(chartFile)
@@ -203,23 +207,68 @@ object ClusterWorker {
     private fun uploadResult(context: Context, base: String, nodeId: String, taskId: String, outputUri: String) {
         if (outputUri.isBlank()) throw IllegalStateException(tr("没有成片可上传"))
         val uri = Uri.parse(outputUri)
-        val conn = (URL("$base/api/cluster/result?task_id=$taskId&worker_id=$nodeId").openConnection() as HttpURLConnection)
-        conn.requestMethod = "POST"
-        conn.connectTimeout = 15000
-        conn.readTimeout = 120000
-        conn.doOutput = true
-        conn.setChunkedStreamingMode(64 * 1024)
-        conn.setRequestProperty("Content-Type", "application/octet-stream")
-        val input = context.contentResolver.openInputStream(uri) ?: throw IllegalStateException(tr("读不到成片文件"))
-        input.use { src ->
-            conn.outputStream.use { out -> src.copyTo(out, 64 * 1024) }
+        // 大视频上传可能超过主节点 30 秒心跳超时：上传期间单独发心跳，避免任务被重排 / 踢掉。
+        val beatStop = AtomicBoolean(false)
+        val beatThread = Thread({
+            while (!beatStop.get()) {
+                try {
+                    Thread.sleep(4000)
+                } catch (_: InterruptedException) {
+                    break
+                }
+                if (!beatStop.get()) runCatching { heartbeat(base, nodeId, taskId, 100f) }
+            }
+        }, "cluster-upload-hb")
+        beatThread.isDaemon = true
+        beatThread.start()
+        try {
+            val conn = (URL("$base/api/cluster/result?task_id=$taskId&worker_id=$nodeId").openConnection() as HttpURLConnection)
+            conn.requestMethod = "POST"
+            conn.connectTimeout = 15000
+            conn.readTimeout = 300000
+            conn.doOutput = true
+            conn.setRequestProperty("Content-Type", "application/octet-stream")
+            conn.setRequestProperty("Accept-Encoding", "identity")
+            // 能拿到大小就用定长流（主节点按 Content-Length 读取最稳）；拿不到再退回 chunked。
+            val size = contentSize(context, uri)
+            if (size >= 0) conn.setFixedLengthStreamingMode(size) else conn.setChunkedStreamingMode(64 * 1024)
+            val input = context.contentResolver.openInputStream(uri) ?: throw IllegalStateException(tr("读不到成片文件"))
+            input.use { src ->
+                conn.outputStream.use { out -> src.copyTo(out, 64 * 1024) }
+            }
+            val code = conn.responseCode
+            if (code != 200) {
+                val err = runCatching { conn.errorStream?.bufferedReader()?.readText() }.getOrNull().orEmpty()
+                throw IllegalStateException("HTTP $code $err".take(200))
+            }
+            conn.disconnect()
+        } finally {
+            beatStop.set(true)
+            beatThread.interrupt()
         }
-        val code = conn.responseCode
-        if (code != 200) {
-            val err = runCatching { conn.errorStream?.bufferedReader()?.readText() }.getOrNull().orEmpty()
-            throw IllegalStateException("HTTP $code $err".take(200))
+    }
+
+    /** 成片内容 URI 的大小（拿不到 / 未知返回 -1）。 */
+    private fun contentSize(context: Context, uri: Uri): Long {
+        var size = -1L
+        runCatching {
+            context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { fd ->
+                if (fd.length >= 0) size = fd.length
+            }
         }
-        conn.disconnect()
+        if (size >= 0) return size
+        runCatching {
+            context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    val idx = c.getColumnIndex(OpenableColumns.SIZE)
+                    if (idx >= 0 && !c.isNull(idx)) {
+                        val v = c.getLong(idx)
+                        if (v >= 0) size = v
+                    }
+                }
+            }
+        }
+        return size
     }
 
     private fun httpJson(url: String, body: String?): JSONObject {
@@ -227,6 +276,7 @@ object ClusterWorker {
         conn.connectTimeout = 8000
         conn.readTimeout = 15000
         conn.requestMethod = if (body != null) "POST" else "GET"
+        conn.setRequestProperty("Accept-Encoding", "identity")
         if (body != null) {
             conn.doOutput = true
             conn.setRequestProperty("Content-Type", "application/json")
@@ -239,17 +289,59 @@ object ClusterWorker {
         return if (text.isBlank()) JSONObject() else JSONObject(text)
     }
 
-    private fun download(url: String, dest: File) {
-        val conn = (URL(url).openConnection() as HttpURLConnection)
-        conn.connectTimeout = 8000
-        conn.readTimeout = 60000
-        val code = conn.responseCode
-        if (code != 200) {
-            conn.disconnect()
-            throw IllegalStateException(tr("下载谱面失败：HTTP {0}", code))
+    private fun download(url: String, dest: File, onProgress: () -> Unit = {}) {
+        val tmp = File(dest.parentFile, dest.name + ".part")
+        var lastErr: Exception? = null
+        for (attempt in 0 until 3) {
+            try {
+                tmp.delete()
+                val conn = (URL(url).openConnection() as HttpURLConnection)
+                conn.connectTimeout = 10000
+                conn.readTimeout = 120000
+                // 禁止透明 gzip / 重定向，保证按原始字节长度校验完整性。
+                conn.instanceFollowRedirects = false
+                conn.setRequestProperty("Accept-Encoding", "identity")
+                try {
+                    val code = conn.responseCode
+                    if (code != 200) throw IllegalStateException(tr("下载谱面失败：HTTP {0}", code))
+                    val expected = conn.contentLengthLong
+                    var total = 0L
+                    var lastBeat = System.currentTimeMillis()
+                    conn.inputStream.use { input ->
+                        tmp.outputStream().use { out ->
+                            val buf = ByteArray(64 * 1024)
+                            while (true) {
+                                val n = input.read(buf)
+                                if (n < 0) break
+                                out.write(buf, 0, n)
+                                total += n
+                                val now = System.currentTimeMillis()
+                                if (now - lastBeat >= 4000) {
+                                    lastBeat = now
+                                    onProgress()
+                                }
+                            }
+                            out.flush()
+                        }
+                    }
+                    if (expected >= 0 && total != expected) {
+                        throw IllegalStateException(tr("谱面下载不完整：{0}/{1} 字节", total, expected))
+                    }
+                    if (!tmp.renameTo(dest)) {
+                        tmp.copyTo(dest, overwrite = true)
+                        tmp.delete()
+                    }
+                    return
+                } finally {
+                    conn.disconnect()
+                }
+            } catch (e: Exception) {
+                lastErr = e
+                tmp.delete()
+                if (attempt < 2) sleep(1000L * (attempt + 1))
+            }
         }
-        conn.inputStream.use { input -> dest.outputStream().use { out -> input.copyTo(out, 64 * 1024) } }
-        conn.disconnect()
+        throw lastErr ?: IllegalStateException(tr("下载谱面失败"))
     }
 
     private fun sleep(ms: Long) {

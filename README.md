@@ -31,6 +31,7 @@
   - Linux x64：`DPRecorder-Next-linux-x64`（deb / rpm / AppImage / tar.gz / Arch pacman `.pkg.tar.zst`）
   - macOS（仅 Apple Silicon）：`DPRecorder-Next-macos-arm64`（dmg）
   - Windows x64：`DPRecorder-Next-windows-x64`（NSIS 安装包）
+  - iOS / iPadOS（arm64）：`DPRecorder-Next-ios-arm64`（未签名 IPA，需自行重签；由 `ios.yml` / `release` 构建）
 
 ## 目录
 
@@ -40,7 +41,8 @@
 | `DPR/` | 桌面端与 Android 共用（Tauri 2 + Vue 3 + Vuetify）：`DPR/src/` 为桌面界面，`DPR/src/android/` 为 Android 移动界面，`DPR/src-tauri/` 为 Rust 壳；`DPR/src-tauri/gen/android/` 为 Android Tauri 工程 |
 | `android/` | Android Kotlin 后端（包 `app.DPRecorder.Next`：引擎宿主 / 导出队列 / MediaCodec / SAF / CLI / 网络 / 工具 / 编辑器导出）与引擎原生库产出目录；旧 Compose 界面已删除 |
 | `command/` | 命令行说明（桌面端 `DPRecorder-Next` 的 command 模式 + Android `dpr` 脚本），见 [`command/README.md`](command/README.md) |
-| `assets/` | 运行资源真源（Android 构建时由 Gradle 任务 `syncEngineAssets` 平铺进 APK） |
+| `assets/` | 运行资源真源（Android 构建时由 Gradle 任务 `syncEngineAssets` 平铺进 APK；iOS 以 folder reference 打进 `.app`） |
+| `DPRecorder.xcodeproj`、`DPRecorder.app/Info.plist`、`xcode/` | iOS / iPadOS 工程（GLKView + OpenGL ES，DPS 游玩/预览）；`xcode/LocalSigning.xcconfig` 本机签名配置不入库 |
 | `docs/` | [`docs/AGENT.md`](docs/AGENT.md)（贡献者指南）、[`docs/rpen-rendering.md`](docs/rpen-rendering.md)（RPEN 噪域与渲染） |
 | `NOTICE`、`LICENSES/` | 代码谱系、第三方出处、许可与致谢 |
 
@@ -89,6 +91,25 @@ pnpm exec tauri build                                   # 本机平台
 pnpm exec tauri build --target aarch64-apple-darwin --bundles app,dmg    # macOS arm64
 pnpm exec tauri build --target x86_64-unknown-linux-gnu --bundles deb,appimage
 pnpm exec tauri build --target x86_64-pc-windows-msvc --bundles nsis
+```
+
+- **下载 / 产物**：`ios.yml`（可手动或由 `release.yml` 调用）→ `DPRecorder-Next-ios-arm64`（`DPRecorder-Next-ios-arm64.ipa`，未签名，自行用 AltStore / Sideloadly 等重签安装）；`debug` 时为 `DPRecorder-Next-ios-arm64-debug`。
+- **iOS / iPadOS**：
+  - `.github/workflows/ios.yml` 在 macOS runner 上走 Tauri 2 iOS：`pnpm tauri ios init --ci` → `pnpm tauri ios build --target aarch64 --no-sign --ci`（需要 Xcode + xcodegen / cocoapods），IPA 输出到 `DPR/src-tauri/gen/apple/build`。
+  - 另附独立 `DPRecorder.xcodeproj`（参考 [Phira-Pro](https://github.com/Phira-Pro/Phira-Pro) 的 Xcode 工程，编译 `dps-main` 的 DPS 游玩/预览：scheme `DPRecorder`，`TARGETED_DEVICE_FAMILY = 1,2`，`DPRecorder.app/Info.plist` 横屏 / 后台音频 / 文件共享 / `CADisableMinimumFrameDurationOnPhone`，`xcode/` 为 xcconfig 与 LaunchScreen）。
+  - 引擎 iOS 生命周期按 Phira-Pro 修复（`DPS/vendor/prpr-miniquad/src/native/ios.rs`）：`UIPasteboard` 剪贴板、进后台暂停 `GLKViewController`、回前台恢复并重新请求 120Hz。
+- **iOS 本地构建**（需要 macOS + Xcode + pnpm）：
+
+```bash
+# 1) FFmpeg 静态库（iOS arm64）
+TARGET=aarch64-apple-ios; DEST="DPS/prpr-avc/static-lib/$TARGET"; mkdir -p "$DEST" /tmp/fflibs
+curl -fsSL -o /tmp/fflibs/ff.tar.gz "https://github.com/TeamFlos/prpr-avc-ffmpeg/releases/latest/download/${TARGET}.tar.gz"
+tar -xzf /tmp/fflibs/ff.tar.gz -C /tmp/fflibs
+find /tmp/fflibs -type f \( -name '*.a' -o -name '*.lib' \) -exec cp {} "$DEST"/ \;
+rustup target add aarch64-apple-ios
+# 2) Tauri iOS 未签名构建（与 ios.yml 相同）
+cd DPR && pnpm install --frozen-lockfile && node scripts/build-before-tauri.mjs
+pnpm exec tauri ios init --ci && pnpm exec tauri ios build --target aarch64 --no-sign --ci
 ```
 
 - **运行时 FFmpeg**：渲染成片需要 ffmpeg 可执行文件；Windows 可在设置页一键下载，macOS / Linux 请自行安装（`brew install ffmpeg` / `apt install ffmpeg`）或放到程序目录旁。

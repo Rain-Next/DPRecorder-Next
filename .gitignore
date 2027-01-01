@@ -70,3 +70,14 @@ DPR/src-tauri/pez-icon/pez_icon.dll
 
 # ── CLI 打包产物（由 cli/build.sh 生成）──
 cli/dist/
+
+# ── iOS / iPadOS（Xcode 工程）──────────────────────────────────────────────
+# 本机签名配置（模板见 xcode/LocalSigning.xcconfig.example），不入库
+xcode/LocalSigning.xcconfig
+# Xcode 构建中间产物
+/build/
+/out/
+DPRecorder.xcodeproj/project.xcworkspace/xcuserdata/
+DPRecorder.xcodeproj/xcuserdata/
+*.ipa
+*.xcresult
