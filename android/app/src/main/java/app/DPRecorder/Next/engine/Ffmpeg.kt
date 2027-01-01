@@ -3,11 +3,13 @@ package app.DPRecorder.Next.engine
 import app.DPRecorder.Next.i18n.tr
 
 import android.content.Context
+import android.media.MediaFormat
 import android.os.Build
 import android.util.Log
 import java.io.File
 import java.io.RandomAccessFile
 import java.nio.channels.FileLock
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 /**
@@ -44,6 +46,13 @@ object Ffmpeg {
      */
     private const val VERSION = "full-20180731"
 
+    /** 已确认可用的 ffmpeg 路径（进程级缓存；每条 ABI 的 nativeLibraryDir 在进程内不会变）。 */
+    @Volatile
+    private var cachedPath: String? = null
+
+    /** `ffmpeg -encoders` 结果缓存：按可执行文件路径分组，只探测一次。 */
+    private val encoderCache = ConcurrentHashMap<String, Set<String>>()
+
     /**
      * 解出来的路径；解不出来返回 null（原因打到 logcat，tag [TAG]）。
      *
@@ -52,9 +61,29 @@ object Ffmpeg {
      */
     @Synchronized
     fun ensure(context: Context): String? {
+        cachedPath?.let { path ->
+            val f = File(path)
+            if (f.isFile && f.length() > 1_000_000 && f.canExecute()) return f.absolutePath
+            cachedPath = null
+        }
+        // 1. 随包 native 库：把 ffmpeg 可执行文件命名为 libffmpeg.so 放进 jniLibs/<abi>/，
+        //    useLegacyPackaging=true 会把它解压到 nativeLibraryDir 并保留可执行位。
+        //    这条路不依赖 targetSdk<=28 的私有目录 exec 宽松限制，也能覆盖 x86。
+        val native = File(context.applicationInfo.nativeLibraryDir, "libffmpeg.so")
+        if (native.isFile && native.length() > 1_000_000) {
+            if (!native.canExecute()) runCatching { native.setExecutable(true) }
+            if (native.canExecute()) {
+                cachedPath = native.absolutePath
+                Log.i(TAG, "ffmpeg 就绪（jniLibs）：${native.absolutePath}（${native.length()} 字节）")
+                return native.absolutePath
+            }
+            Log.w(TAG, "libffmpeg.so 存在但不可执行：${native.absolutePath}")
+        }
+        // 2. 旧版 assets/ffmpeg/<abi>/ffmpeg：历史本地构建曾把 ffmpeg 放这里，
+        //    继续保留兼容；解到 filesDir 再 exec。
         val abi = Build.SUPPORTED_ABIS.firstOrNull { it == "arm64-v8a" || it == "armeabi-v7a" }
             ?: run {
-                Log.e(TAG, "不支持的 ABI：${Build.SUPPORTED_ABIS.joinToString()}")
+                Log.e(TAG, "不支持的 ABI：${Build.SUPPORTED_ABIS.joinToString()}（且 APK 无 libffmpeg.so）")
                 return null
             }
         val assetPath = "ffmpeg/$abi/ffmpeg"
@@ -62,6 +91,7 @@ object Ffmpeg {
         val target = File(dir, "ffmpeg-$VERSION-$abi")
         // 1 MB 是个下限判断：真实文件 16~18 MB，只要没被截断就没问题。
         if (target.isFile && target.length() > 1_000_000 && target.canExecute()) {
+            cachedPath = target.absolutePath
             return target.absolutePath
         }
         // 跨进程文件锁 + 临时文件原子替换：双进程同时 ensure 不会写到同一个正在执行的二进制（R23）。
@@ -70,6 +100,7 @@ object Ffmpeg {
                 val lock: FileLock? = lockFile.channel.lock()
                 try {
                     if (target.isFile && target.length() > 1_000_000 && target.canExecute()) {
+                        cachedPath = target.absolutePath
                         return target.absolutePath
                     }
                     val tmp = File(dir, "${target.name}.tmp")
@@ -88,6 +119,7 @@ object Ffmpeg {
                     }
                     // 旧版本（或上次没拷完的）那份删掉，别在私有目录里留几十 MB 垃圾。
                     dir.listFiles()?.forEach { if (it.name != target.name && it.name != "ffmpeg.lock") it.delete() }
+                    cachedPath = target.absolutePath
                     Log.i(TAG, "ffmpeg 就绪：$assetPath -> ${target.absolutePath}（$copied 字节）")
                     target.absolutePath
                 } finally {
@@ -98,6 +130,65 @@ object Ffmpeg {
             Log.e(TAG, "解不出 ffmpeg（$assetPath）", err)
             null
         }
+    }
+
+    /**
+     * 解析并缓存 `ffmpeg -encoders` 的编码器名字集合。
+     *
+     * `ffmpeg -encoders` 每行形如 ` V..... libx264 ...`，第一列 6 个字符是能力标志、
+     * 第二列是编码器名。解析失败返回空集合（调用方会退回 MediaCodec）。
+     */
+    fun encoders(program: String): Set<String> = encoderCache.getOrPut(program) {
+        runCatching {
+            val p = ProcessBuilder(program, "-hide_banner", "-encoders")
+                .redirectErrorStream(true)
+                .start()
+            val text = p.inputStream.bufferedReader().readText()
+            if (!p.waitFor(15, TimeUnit.SECONDS)) {
+                p.destroyForcibly()
+                return@runCatching emptySet<String>()
+            }
+            if (p.exitValue() != 0) return@runCatching emptySet<String>()
+            text.lineSequence().mapNotNull { line ->
+                val parts = line.trim().split(Regex("\\s+"))
+                val flags = parts.firstOrNull() ?: return@mapNotNull null
+                if (parts.size >= 2 && flags.length == 6 && flags[0] in "VAS") parts[1] else null
+            }.toSet()
+        }.getOrElse {
+            Log.w(TAG, "读取 ffmpeg 编码器列表失败：${it.message}")
+            emptySet<String>()
+        }
+    }
+
+    fun hasEncoder(program: String, name: String): Boolean = name in encoders(program)
+
+    /**
+     * 为 Android 导出选择 FFmpeg 视频编码器，返回 `(encoder, 实际 mime)`；不可用时返回 null。
+     *
+     * 与桌面端一致优先软件编码：AVC→libx264，HEVC→libx265（没有则退回 libx264），
+     * MPEG4→mpeg4。
+     */
+    fun videoEncoderFor(program: String, mime: String): Pair<String, String>? {
+        val set = encoders(program)
+        return when (mime) {
+            MediaFormat.MIMETYPE_VIDEO_HEVC -> when {
+                "libx265" in set -> "libx265" to mime
+                "libx264" in set -> "libx264" to MediaFormat.MIMETYPE_VIDEO_AVC
+                else -> null
+            }
+            MediaFormat.MIMETYPE_VIDEO_MPEG4 -> when {
+                "mpeg4" in set -> "mpeg4" to mime
+                "libx264" in set -> "libx264" to MediaFormat.MIMETYPE_VIDEO_AVC
+                else -> null
+            }
+            else -> if ("libx264" in set) "libx264" to MediaFormat.MIMETYPE_VIDEO_AVC else null
+        }
+    }
+
+    /** 收尾混音是否走随包 ffmpeg：有可执行文件且带原生 aac 编码器。 */
+    fun audioMuxReady(context: Context): Boolean {
+        val path = ensure(context) ?: return false
+        return hasEncoder(path, "aac")
     }
 
     /** 调试用：跑一次 `-version`，确认二进制在这台机器上真能起来。 */

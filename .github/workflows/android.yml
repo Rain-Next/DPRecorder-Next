@@ -158,6 +158,16 @@ jobs:
           "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --install "platform-tools" >/dev/null 2>&1 || true
           ls "$ANDROID_HOME/ndk" "$ANDROID_HOME/platforms"
 
+      - name: 构建随包 FFmpeg（${{ matrix.abi }}）
+        env:
+          FFMPEG_BUILD_DIR: ${{ github.workspace }}/.ffmpeg-build/${{ matrix.abi }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y nasm pkg-config
+          bash android/build-ffmpeg.sh "${{ matrix.abi }}" "android/app/src/main/jniLibs/${{ matrix.abi }}/libffmpeg.so"
+          ls -lh "android/app/src/main/jniLibs/${{ matrix.abi }}/libffmpeg.so"
+
       - name: Node + pnpm
         uses: pnpm/action-setup@v6
         with:
@@ -236,12 +246,14 @@ jobs:
           LIST=/tmp/apk-contents.txt
           PATHS=/tmp/apk-paths.txt
           unzip -l "$APK" > "$LIST"
-          grep -E "lib/(arm64-v8a|armeabi-v7a|x86)/lib(dps_engine|dpr_lib|c\+\+_shared)\.so|assets/(font\.ttf|config\.toml)|AndroidManifest.xml" "$LIST" | sed -n '1,30p' || true
+          grep -E "lib/(arm64-v8a|armeabi-v7a|x86)/lib(dps_engine|dpr_lib|c\+\+_shared|ffmpeg)\.so|assets/(font\.ttf|config\.toml)|AndroidManifest.xml" "$LIST" | sed -n '1,30p' || true
 
           # 单 ABI 包校验：必须包含目标 ABI 的引擎库与 Tauri 库，且不能混入其他 ABI。
           awk '{print $NF}' "$LIST" > "$PATHS"
           grep -qx "lib/${{ matrix.abi }}/libdpr_lib.so" "$PATHS"
           grep -qx "lib/${{ matrix.abi }}/libdps_engine.so" "$PATHS"
+          # 随包 FFmpeg CLI（伪装成 libffmpeg.so，useLegacyPackaging=true 解压到 nativeLibraryDir 后可执行）
+          grep -qx "lib/${{ matrix.abi }}/libffmpeg.so" "$PATHS"
           OTHER_ABI="$(grep -E '^lib/(arm64-v8a|armeabi-v7a|x86)/' "$PATHS" | grep -v "^lib/${{ matrix.abi }}/" || true)"
           if [ -n "$OTHER_ABI" ]; then
             echo "APK 中混入了非目标 ABI 的 .so：" >&2

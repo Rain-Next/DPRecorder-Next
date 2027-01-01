@@ -6,7 +6,6 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 
 interface ShareConfig {
-  token: string;
   port: number;
   autoRender: boolean;
   maxBytes: number;
@@ -54,7 +53,6 @@ async function loadConfig() {
     const r = await fetch('/api/share/config');
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     config.value = await r.json();
-    if (!token.value) token.value = config.value.token;
   } catch (e) {
     error.value = `取不到分享服务配置：${(e as Error).message}`;
   }

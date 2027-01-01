@@ -317,7 +317,10 @@ class ExportQueue(private val host: ExportHost, private val context: Context) {
         val dir = exportDir.apply { mkdirs() }
         // 中间无声视频优先放 RAM（MemoryFile/ashmem）；码率或时长超出安全预算时
         // 自动回退内部 cacheDir，避免反过来把整机挤进低内存。
-        val videoRam = RamTempStore.allocate(
+        // 统一 FFmpeg 编码后，ffmpeg 子进程只认真实文件路径，不支持 ashmem fd；
+        // 只要随包 ffmpeg 能编这个 mime，就不分配 RAM 视频文件，直接写 cacheDir 里的临时文件。
+        val ffmpegVideo = Ffmpeg.ensure(context)?.let { Ffmpeg.videoEncoderFor(it, task.spec.mime) }
+        val videoRam = if (ffmpegVideo != null) null else RamTempStore.allocate(
             "${task.id}.mp4", estimateVideoBytes(task.spec, durationSec), context,
         )
         val video = videoRam?.file ?: java.io.File(dir, "${task.id}.mp4")
@@ -491,7 +494,9 @@ class ExportQueue(private val host: ExportHost, private val context: Context) {
             return OutputResult(null, tr("视频临时文件不见了"))
         }
         // 混音结果也优先放 RAM；装不下则回退内部 cacheDir。
-        val finalRam = RamTempStore.allocate(
+        // 只要混音走 ffmpeg（有可执行文件 + aac 编码器）且视频不是 RAM fd，就必须落成真实临时文件。
+        val useFfmpegMux = videoRam == null && Ffmpeg.audioMuxReady(context)
+        val finalRam = if (useFfmpegMux) null else RamTempStore.allocate(
             "${task.id}.final.mp4", estimateVideoBytes(task.spec, task.durationSec.toFloat()), context,
         )
         val finalFile = finalRam?.file ?: java.io.File(exportDir, "${task.id}.final.mp4")
@@ -509,6 +514,8 @@ class ExportQueue(private val host: ExportHost, private val context: Context) {
         val sfxRight = num("sfxRightGain", 1f)
         val limitThreshold = num("limitThreshold", 0.5f)
         val forceLimit = app.DPRecorder.Next.settings.RenderConfigData.get("forceLimit") != false
+        val loudnessEqualization =
+            app.DPRecorder.Next.settings.RenderConfigData.get("loudnessEqualization") == true
         // 混音这一层的参数全打出来：一旦成片又没声音，先看这行就知道是
         // 音乐路径丢了、打击音没写出来，还是 offset/时长不对。
         Log.i(
@@ -538,6 +545,7 @@ class ExportQueue(private val host: ExportHost, private val context: Context) {
                 sfxRight = sfxRight,
                 limitThreshold = limitThreshold,
                 forceLimit = forceLimit,
+                loudnessEqualization = loudnessEqualization,
             )
             if (err != null) {
                 cleanupTemp(task)

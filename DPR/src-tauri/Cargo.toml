@@ -65,8 +65,8 @@ humantime = "2.2.0"
 rand = "0.9.1"
 tauri-plugin-opener = "2"
 rustc-hash = "2.1.2"
-# 网上渲染：回传成片到发送方（LocalSend 服务端可能是自签名 HTTPS，需忽略证书校验）
-reqwest = { version = "0.12.28", default-features = false, features = ["rustls-tls", "json"] }
+# 网上渲染：回传成片到发送方（局域网明文 HTTP；大文件走流式上传）
+reqwest = { version = "0.12.28", default-features = false, features = ["rustls-tls", "json", "stream"] }
 # 歌词文件的编码不一定是 UTF-8（LRC 里 GBK 很常见）：chardetng 猜、encoding_rs 解
 chardetng = "0.1.17"
 encoding_rs = "0.8.42"

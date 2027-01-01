@@ -1,7 +1,7 @@
 name: debug
 
-# 推送 main / 手动触发：构建四个平台的 debug 版本并上传 artifact。
-# 平台构建逻辑复用 android.yml / windows.yml / linux.yml / macos.yml（reusable workflow）。
+# 推送 main / 手动触发：构建五个平台的 debug 版本并上传 artifact。
+# 平台构建逻辑复用 android.yml / windows.yml / linux.yml / macos.yml / ios.yml（reusable workflow）。
 on:
   workflow_dispatch:
   push:
@@ -39,5 +39,9 @@ jobs:
       profile: debug
   macos:
     uses: ./.github/workflows/macos.yml
+    with:
+      profile: debug
+  ios:
+    uses: ./.github/workflows/ios.yml
     with:
       profile: debug
