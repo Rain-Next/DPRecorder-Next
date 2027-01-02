@@ -498,8 +498,12 @@ pub fn wasm_audio_native() -> bool {
 /// 混音命令留在队列里没人消费，而谱面时间来自 `TimeManager` 的
 /// `performance.now()`，所以静音不影响判定、动画与进度。
 /// 只有在拿不到 WebAudio 设备（`create_audio_manger` 里的 cpal 分支失败）时才会用到它。
-#[cfg(target_arch = "wasm32")]
-mod wasm_audio {
+/// 浏览器端 / iOS 台前调度副窗口的空音频后端。
+///
+/// 混音命令留在队列里没人消费，而谱面时间来自 `TimeManager`，所以静音不影响
+/// 判定、动画与画面同步；副窗口因此不会和主窗口叠成重音。
+#[cfg(any(target_arch = "wasm32", target_os = "ios"))]
+pub mod silent_audio {
     use sasa::backend::{Backend, BackendSetup};
 
     struct SilentBackend;
@@ -519,11 +523,18 @@ mod wasm_audio {
     }
 
     pub fn create_audio_manger() -> sasa::AudioManager {
-        sasa::AudioManager::new(SilentBackend).expect("wasm 空音频后端不该失败")
+        sasa::AudioManager::new(SilentBackend).expect("silent audio backend should not fail")
     }
 }
 
 pub fn create_audio_manger(config: &Config) -> Result<AudioManager> {
+    #[cfg(target_os = "ios")]
+    {
+        // 台前调度副窗口只负责画面：声音由主窗口放，两个都放会叠成重音。
+        if miniquad::native::ios::current_scene_slot() != 0 {
+            return Ok(silent_audio::create_audio_manger());
+        }
+    }
     #[cfg(target_arch = "wasm32")]
     {
         // 浏览器里用 cpal 的 WebAudio 后端：cpal 自己建 AudioContext、自己喂 `AudioBufferSourceNode`，
@@ -539,7 +550,7 @@ pub fn create_audio_manger(config: &Config) -> Result<AudioManager> {
             }
             Err(err) => {
                 tracing::warn!("[audio] wasm 上拿不到音频设备，退回静音：{err:?}");
-                Ok(wasm_audio::create_audio_manger())
+                Ok(silent_audio::create_audio_manger())
             }
         };
     }

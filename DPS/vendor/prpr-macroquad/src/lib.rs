@@ -402,15 +402,96 @@ impl Context {
     }
 }
 
+/// iPadOS 台前调度：同一进程内可以有多个 UIWindowScene，每个 Scene 都需要
+/// 独立的 macroquad `Context`（QuadGl / 字体图集 / 纹理缓存都与 wgpu device 绑定，
+/// 不能跨 Scene 共用）。用固定槽位表 + 当前活动槽位把原来的全局单例扩成多实例，
+/// 其余平台保持单槽位不变。
+#[cfg(target_os = "ios")]
+pub const MAX_IOS_SCENES: usize = 4;
+
+#[cfg(target_os = "ios")]
+static mut CONTEXTS: [Option<Context>; MAX_IOS_SCENES] = [None, None, None, None];
+#[cfg(target_os = "ios")]
+static mut QUAD_CONTEXTS: [*mut miniquad::Context; MAX_IOS_SCENES] = [std::ptr::null_mut(); MAX_IOS_SCENES];
+#[cfg(target_os = "ios")]
+static mut MAIN_FUTURES: [Option<Pin<Box<dyn Future<Output = ()>>>>; MAX_IOS_SCENES] = [None, None, None, None];
+/// 每个 UIWindowScene 在独立线程上跑 CADisplayLink，槽位用线程局部保存，
+/// 既让 dps/dps-ui 的 thread_local! 天然按窗口隔离，又保留原来的静态 mut 访问方式。
+#[cfg(target_os = "ios")]
+std::thread_local! {
+    static ACTIVE_IOS_SCENE: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(target_os = "ios")]
+fn ios_active_scene() -> usize {
+    ACTIVE_IOS_SCENE.with(|it| it.get())
+}
+
+#[cfg(not(target_os = "ios"))]
 #[no_mangle]
 static mut CONTEXT: Option<Context> = None;
-
+#[cfg(not(target_os = "ios"))]
 static mut QUAD_CONTEXT: *mut miniquad::Context = std::ptr::null_mut();
 
 // this is very very bad
 // trust me, macroquad will get rid of this!
 fn set_quad_context(ctx: &mut miniquad::Context) {
-    unsafe { QUAD_CONTEXT = std::mem::transmute(ctx) };
+    unsafe {
+        #[cfg(target_os = "ios")]
+        {
+            let slot = ios_active_scene();
+            QUAD_CONTEXTS[slot] = std::mem::transmute(ctx);
+        }
+        #[cfg(not(target_os = "ios"))]
+        {
+            QUAD_CONTEXT = std::mem::transmute(ctx);
+        }
+    }
+}
+
+/// 由 miniquad 的 iOS Scene 回调在每次事件/绘制前切换当前槽位。
+#[cfg(target_os = "ios")]
+pub fn ios_activate_scene(slot: usize) {
+    if slot < MAX_IOS_SCENES {
+        ACTIVE_IOS_SCENE.with(|it| it.set(slot));
+    }
+}
+
+/// 为一个新的 UIWindowScene 建立独立的 macroquad Context 与主 future。
+#[cfg(target_os = "ios")]
+pub unsafe fn ios_init_scene(
+    slot: usize,
+    ctx: &mut miniquad::Context,
+    future: Pin<Box<dyn Future<Output = ()> + 'static>>,
+) -> bool {
+    if slot >= MAX_IOS_SCENES || CONTEXTS[slot].is_some() {
+        return false;
+    }
+    CONTEXTS[slot] = Some(Context::new(ctx));
+    QUAD_CONTEXTS[slot] = std::mem::transmute(ctx);
+    MAIN_FUTURES[slot] = Some(future);
+    true
+}
+
+/// Scene 断开（台前调度里关掉一个窗口）时释放它自己的上下文。
+#[cfg(target_os = "ios")]
+pub unsafe fn ios_remove_scene(slot: usize) {
+    if slot < MAX_IOS_SCENES {
+        MAIN_FUTURES[slot] = None;
+        CONTEXTS[slot] = None;
+        QUAD_CONTEXTS[slot] = std::ptr::null_mut();
+    }
+}
+
+#[cfg(target_os = "ios")]
+pub unsafe fn ios_scene_active(slot: usize) -> bool {
+    slot < MAX_IOS_SCENES && CONTEXTS[slot].is_some()
+}
+
+#[cfg(target_os = "ios")]
+fn active_main_future() -> Option<&'static mut Pin<Box<dyn Future<Output = ()>>>> {
+    let slot = ios_active_scene();
+    unsafe { MAIN_FUTURES[slot].as_mut() }
 }
 
 // This is required for #[macroquad::test]
@@ -424,17 +505,36 @@ pub mod test {
 }
 
 fn get_context() -> &'static mut Context {
-    unsafe { CONTEXT.as_mut().unwrap_or_else(|| panic!()) }
+    unsafe {
+        #[cfg(target_os = "ios")]
+        {
+            let slot = ios_active_scene();
+            CONTEXTS[slot].as_mut().unwrap_or_else(|| panic!("ios scene {slot} context missing"))
+        }
+        #[cfg(not(target_os = "ios"))]
+        {
+            CONTEXT.as_mut().unwrap_or_else(|| panic!())
+        }
+    }
 }
 
 fn get_quad_context() -> &'static mut QuadContext {
     unsafe {
-        assert!(!QUAD_CONTEXT.is_null());
+        #[cfg(target_os = "ios")]
+        {
+            let slot = ios_active_scene();
+            assert!(!QUAD_CONTEXTS[slot].is_null(), "ios scene {slot} quad context missing");
+            &mut *QUAD_CONTEXTS[slot]
+        }
+        #[cfg(not(target_os = "ios"))]
+        {
+            assert!(!QUAD_CONTEXT.is_null());
+            &mut *QUAD_CONTEXT
+        }
     }
-
-    unsafe { &mut *QUAD_CONTEXT }
 }
 
+#[cfg(not(target_os = "ios"))]
 static mut MAIN_FUTURE: Option<Pin<Box<dyn Future<Output = ()>>>> = None;
 
 struct Stage {}
@@ -665,12 +765,24 @@ impl EventHandler for Stage {
             }
 
             let result = maybe_unwind(get_context().unwind, || {
-                if let Some(future) = unsafe { MAIN_FUTURE.as_mut() } {
+                #[cfg(target_os = "ios")]
+                let main_future = active_main_future();
+                #[cfg(not(target_os = "ios"))]
+                let main_future = unsafe { MAIN_FUTURE.as_mut() };
+                if let Some(future) = main_future {
                     let _z = telemetry::ZoneGuard::new("Event::draw user code");
 
                     if exec::resume(future).is_some() {
                         unsafe {
-                            MAIN_FUTURE = None;
+                            #[cfg(target_os = "ios")]
+                            {
+                                let slot = ios_active_scene();
+                                MAIN_FUTURES[slot] = None;
+                            }
+                            #[cfg(not(target_os = "ios"))]
+                            {
+                                MAIN_FUTURE = None;
+                            }
                         }
                         get_quad_context().quit();
                         return;
@@ -682,7 +794,15 @@ impl EventHandler for Stage {
             if result == false {
                 if let Some(recovery_future) = get_context().recovery_future.take() {
                     unsafe {
-                        MAIN_FUTURE = Some(recovery_future);
+                        #[cfg(target_os = "ios")]
+                        {
+                            let slot = ios_active_scene();
+                            MAIN_FUTURES[slot] = Some(recovery_future);
+                        }
+                        #[cfg(not(target_os = "ios"))]
+                        {
+                            MAIN_FUTURE = Some(recovery_future);
+                        }
                     }
                 }
             }
@@ -760,6 +880,30 @@ impl Window {
                     MAIN_FUTURE = Some(Box::pin(future));
                 }
                 unsafe { CONTEXT = Some(Context::new(ctx)) };
+                Box::new(Stage {})
+            },
+        );
+    }
+
+    /// iPadOS 台前调度入口：每个 UIWindowScene 都会回调 factory(slot)，
+    /// 由它给这个窗口建立独立的 `the_main` 循环与 macroquad Context。
+    #[cfg(target_os = "ios")]
+    pub fn ios_start(
+        config: conf::Conf,
+        factory: impl Fn(usize) -> Pin<Box<dyn Future<Output = ()> + 'static>> + Send + Sync + 'static,
+    ) {
+        static FACTORY: std::sync::OnceLock<
+            Box<dyn Fn(usize) -> Pin<Box<dyn Future<Output = ()> + 'static>> + Send + Sync>,
+        > = std::sync::OnceLock::new();
+        let _ = FACTORY.set(Box::new(factory));
+        miniquad::start_multi(
+            conf::Conf {
+                sample_count: 4,
+                ..config
+            },
+            |slot, ctx| {
+                let future = FACTORY.get().unwrap()(slot);
+                unsafe { ios_init_scene(slot, ctx, future) };
                 Box::new(Stage {})
             },
         );

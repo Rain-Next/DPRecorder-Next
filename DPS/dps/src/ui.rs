@@ -1322,6 +1322,12 @@ impl<'a> From<(Option<f32>, &'a mut f32)> for LoadingParams<'a> {
 }
 
 fn build_audio() -> AudioManager {
+    #[cfg(target_os = "ios")]
+    {
+        if miniquad::native::ios::current_scene_slot() != 0 {
+            return crate::ext::silent_audio::create_audio_manger();
+        }
+    }
     #[cfg(target_os = "android")]
     {
         use sasa::backend::oboe::*;

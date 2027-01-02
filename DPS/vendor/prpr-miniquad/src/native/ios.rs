@@ -2,12 +2,21 @@
 //! Makepad's platform implementation.
 //!
 //! Rendering uses wgpu's Metal backend through a `UIView` backed by
-//! `CAMetalLayer`; a `CADisplayLink` drives the event loop on the main thread.
+//! `CAMetalLayer`; a `CADisplayLink` drives the event loop.
 //!
+//! iPadOS 台前调度（Stage Manager）：`UIApplicationSceneManifest` 开启多 Scene，
+//! 每个 `UIWindowScene` 拥有独立 `UIWindow` / `QuadMetalView` / `GraphicsContext`
+//! 和独立的 NSThread + NSRunLoop + CADisplayLink。这样 dps/dps-ui 里所有
+//! `thread_local!` 状态（纹理、字体图集、UI 音频、上下文）天然按窗口隔离，
+//! 无需大改引擎单例；主/副窗口在 Rust 侧做进程内时刻同步。
+//!
+//! iPhone 刘海 / 灵动岛 / Home Indicator：Metal 视图被约束在根控制器的
+//! `safeAreaInsets` 内，窗口背景为黑色；渲染与触摸坐标都是安全区局部坐标。
+
 use {
     crate::{
         conf::Conf,
-        event::{EventHandler, MouseButton},
+        event::TouchPhase,
         fs,
         native::{
             apple::{
@@ -21,16 +30,76 @@ use {
     raw_window_handle::{
         RawDisplayHandle, RawWindowHandle, UiKitDisplayHandle, UiKitWindowHandle,
     },
-    std::{ffi::c_void, sync::Mutex},
+    std::{
+        ffi::c_void,
+        sync::{Arc, Mutex},
+    },
 };
 
+/// 与 `macroquad::MAX_IOS_SCENES` 保持一致：0 = 游玩主窗口，1 = 预览副窗口。
+pub const MAX_IOS_SCENES: usize = 4;
+pub const SCENE_ROLE_KEY: &str = "dpr_scene_role";
+
 pub static VIEW_CTRL_OBJ: Mutex<usize> = Mutex::new(0);
-static DISPLAY_LINK_OBJ: Mutex<usize> = Mutex::new(0);
+static VIEWS: Mutex<[usize; MAX_IOS_SCENES]> = Mutex::new([0; MAX_IOS_SCENES]);
+static VIEW_CTRLS: Mutex<[usize; MAX_IOS_SCENES]> = Mutex::new([0; MAX_IOS_SCENES]);
+static PAYLOADS: Mutex<[usize; MAX_IOS_SCENES]> = Mutex::new([0; MAX_IOS_SCENES]);
+static SAFE_SIZES: Mutex<[(i32, i32); MAX_IOS_SCENES]> = Mutex::new([(0, 0); MAX_IOS_SCENES]);
+static RUNNING: Mutex<[bool; MAX_IOS_SCENES]> = Mutex::new([false; MAX_IOS_SCENES]);
+static THREADS: Mutex<[usize; MAX_IOS_SCENES]> = Mutex::new([0; MAX_IOS_SCENES]);
+static SESSION_SLOTS: Mutex<std::collections::HashMap<usize, usize>> =
+    Mutex::new(std::collections::HashMap::new());
+static TOUCH_QUEUES: Mutex<[Vec<QueuedTouch>; MAX_IOS_SCENES]> =
+    Mutex::new([Vec::new(), Vec::new(), Vec::new(), Vec::new()]);
 static PAUSE_RESUME_LISTENER: Mutex<Option<fn(bool)>> = Mutex::new(None);
+static SET_ACTIVE_SCENE: Mutex<Option<fn(usize)>> = Mutex::new(None);
+static SCENE_REMOVER: Mutex<Option<fn(usize)>> = Mutex::new(None);
+static LAYOUT_HOOK: Mutex<Option<fn(usize)>> = Mutex::new(None);
+std::thread_local! {
+    static CURRENT_SLOT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+extern "C" {
+    fn CFRunLoopGetCurrent() -> *mut c_void;
+    fn CFRunLoopStop(rl: *mut c_void);
+}
+
+#[derive(Clone, Copy)]
+struct QueuedTouch {
+    phase: TouchPhase,
+    id: u64,
+    x: f32,
+    y: f32,
+    timestamp: f64,
+}
+
+#[repr(C)]
+#[derive(Copy, Clone, Debug, Default)]
+struct UIEdgeInsets {
+    top: f64,
+    left: f64,
+    bottom: f64,
+    right: f64,
+}
+
+unsafe impl Encode for UIEdgeInsets {
+    fn encode() -> Encoding {
+        unsafe {
+            Encoding::from_str(&format!(
+                "{{UIEdgeInsets={}{}{}{}}}",
+                f64::encode(),
+                f64::encode(),
+                f64::encode(),
+                f64::encode()
+            ))
+        }
+    }
+}
 
 struct IosDisplay {
     data: NativeDisplayData,
     scale: f64,
+    slot: usize,
 }
 
 impl crate::native::NativeDisplay for IosDisplay {
@@ -92,25 +161,67 @@ struct WindowPayload {
     display: IosDisplay,
     context: Option<GraphicsContext>,
     event_handler: Option<Box<dyn EventHandler>>,
-    f: Option<Box<dyn 'static + FnOnce(&mut crate::Context) -> Box<dyn EventHandler>>>,
+    f: Option<Arc<dyn Fn(usize, &mut crate::Context) -> Box<dyn EventHandler>>>,
 }
 impl WindowPayload {
     pub fn context(&mut self) -> Option<(&mut Context, &mut dyn EventHandler)> {
         let a = self.context.as_mut()?;
         let event_handler = self.event_handler.as_deref_mut()?;
-
         Some((a.with_display(&mut self.display), event_handler))
     }
 }
 
-fn get_window_payload(this: &Object) -> &mut WindowPayload {
-    unsafe {
-        let ptr: *mut c_void = *this.get_ivar("display_ptr");
-        &mut *(ptr as *mut WindowPayload)
+fn activate_scene(slot: usize) {
+    CURRENT_SLOT.with(|it| it.set(slot));
+    if let Some(func) = *SET_ACTIVE_SCENE.lock().unwrap() {
+        func(slot);
+    }
+}
+
+/// 仅在主线程调用：按 root 的 safeAreaInsets 把 Metal 视图缩到安全区，
+/// 记录物理像素尺寸供渲染线程做 resize_event。
+unsafe fn update_safe_area(slot: usize) {
+    let ctrl = VIEW_CTRLS.lock().unwrap()[slot] as ObjcId;
+    let view = VIEWS.lock().unwrap()[slot] as ObjcId;
+    if ctrl.is_null() || view.is_null() {
+        return;
+    }
+    let root: ObjcId = msg_send![ctrl, view];
+    let bounds: NSRect = msg_send![root, bounds];
+    let insets: UIEdgeInsets = msg_send![root, safeAreaInsets];
+    let x = bounds.origin.x + insets.left;
+    let y = bounds.origin.y + insets.top;
+    let w = (bounds.size.width - insets.left - insets.right).max(1.);
+    let h = (bounds.size.height - insets.top - insets.bottom).max(1.);
+    let cur: NSRect = msg_send![view, frame];
+    if (cur.origin.x - x).abs() > 0.01
+        || (cur.origin.y - y).abs() > 0.01
+        || (cur.size.width - w).abs() > 0.01
+        || (cur.size.height - h).abs() > 0.01
+    {
+        let safe = NSRect {
+            origin: NSPoint { x, y },
+            size: frameworks::NSSize { width: w, height: h },
+        };
+        let _: () = msg_send![view, setFrame: safe];
+    }
+    let scale = {
+        let payload = PAYLOADS.lock().unwrap()[slot] as *mut WindowPayload;
+        if payload.is_null() {
+            1.0
+        } else {
+            (*payload).display.scale
+        }
+    };
+    SAFE_SIZES.lock().unwrap()[slot] = ((w * scale) as i32, (h * scale) as i32);
+    if let Some(hook) = *LAYOUT_HOOK.lock().unwrap() {
+        hook(slot);
     }
 }
 
 unsafe fn setup_context(payload: &mut WindowPayload, view: ObjcId) {
+    let slot = payload.display.slot;
+    activate_scene(slot);
     let view_ptr = view as *mut c_void;
     let raw_window = RawWindowHandle::UiKit(UiKitWindowHandle::new(
         std::ptr::NonNull::new(view_ptr).unwrap(),
@@ -125,108 +236,67 @@ unsafe fn setup_context(payload: &mut WindowPayload, view: ObjcId) {
         height,
     ));
     let f = payload.f.take().unwrap();
-    payload.event_handler = Some(f(payload
-        .context
-        .as_mut()
-        .unwrap()
-        .with_display(&mut payload.display)));
+    payload.event_handler = Some(f(
+        slot,
+        payload
+            .context
+            .as_mut()
+            .unwrap()
+            .with_display(&mut payload.display),
+    ));
 }
 
 pub fn define_metal_view() -> *const Class {
     let superclass = class!(UIView);
     let mut decl = ClassDecl::new("QuadMetalView", superclass).unwrap();
 
-    use crate::event::TouchPhase;
-
     extern "C" fn layer_class(_: &Class, _: Sel) -> *const Class {
         class!(CAMetalLayer) as *const Class
     }
 
-    extern "C" fn draw_frame(this: &Object, _: Sel, _: ObjcId) {
-        let payload = get_window_payload(this);
+    fn push_touches(this: &Object, touches: ObjcId, phase: TouchPhase) {
+        let slot = unsafe { *this.get_ivar("scene_slot") };
+        let scale = unsafe {
+            let payload = PAYLOADS.lock().unwrap()[slot] as *mut WindowPayload;
+            if payload.is_null() { 1.0 } else { (*payload).display.scale }
+        };
         unsafe {
-            if payload.event_handler.is_none() {
-                setup_context(payload, this as *const Object as ObjcId);
-            }
-
-            let bounds: NSRect = msg_send![this, bounds];
-            let screen_width = (bounds.size.width * payload.display.scale) as i32;
-            let screen_height = (bounds.size.height * payload.display.scale) as i32;
-
-            if screen_width > 0
-                && screen_height > 0
-                && (payload.display.data.screen_width != screen_width
-                    || payload.display.data.screen_height != screen_height)
-            {
-                payload.display.data.screen_width = screen_width;
-                payload.display.data.screen_height = screen_height;
-                if let Some((context, event_handler)) = payload.context() {
-                    event_handler.resize_event(context, screen_width as _, screen_height as _);
-                }
-            }
-
-            if let Some((context, event_handler)) = payload.context() {
-                event_handler.update(context);
-                event_handler.draw(context);
-            }
-        }
-    }
-
-    fn process_event(this: &Object, touches: ObjcId, phase: TouchPhase) {
-        unsafe {
-            let payload = get_window_payload(this);
-
             let enumerator: ObjcId = msg_send![touches, objectEnumerator];
-
             let mut ios_touch: ObjcId;
-
             while {
                 ios_touch = msg_send![enumerator, nextObject];
                 ios_touch != nil
             } {
-                let mut ios_pos: NSPoint = msg_send![ios_touch, locationInView: this];
-
-                ios_pos.x *= payload.display.scale;
-                ios_pos.y *= payload.display.scale;
-                if let Some((context, event_handler)) = payload.context() {
-                    let timestamp: f64 = msg_send![ios_touch, timestamp];
-                    event_handler.touch_event(
-                        context,
-                        phase,
-                        ios_touch as _,
-                        ios_pos.x as _,
-                        ios_pos.y as _,
-                        timestamp,
-                    );
-                }
+                let pos: NSPoint = msg_send![ios_touch, locationInView: this];
+                let timestamp: f64 = msg_send![ios_touch, timestamp];
+                TOUCH_QUEUES.lock().unwrap()[slot].push(QueuedTouch {
+                    phase,
+                    id: ios_touch as u64,
+                    x: (pos.x * scale) as f32,
+                    y: (pos.y * scale) as f32,
+                    timestamp,
+                });
             }
         }
     }
 
     extern "C" fn touches_began(this: &Object, _: Sel, touches: ObjcId, _: ObjcId) {
-        process_event(this, touches, TouchPhase::Started);
+        push_touches(this, touches, TouchPhase::Started);
     }
-
     extern "C" fn touches_moved(this: &Object, _: Sel, touches: ObjcId, _: ObjcId) {
-        process_event(this, touches, TouchPhase::Moved);
+        push_touches(this, touches, TouchPhase::Moved);
     }
-
     extern "C" fn touches_ended(this: &Object, _: Sel, touches: ObjcId, _: ObjcId) {
-        process_event(this, touches, TouchPhase::Ended);
+        push_touches(this, touches, TouchPhase::Ended);
     }
-
     extern "C" fn touches_cancelled(this: &Object, _: Sel, touches: ObjcId, _: ObjcId) {
-        process_event(this, touches, TouchPhase::Cancelled);
+        push_touches(this, touches, TouchPhase::Cancelled);
     }
 
     unsafe {
         decl.add_class_method(
             sel!(layerClass),
             layer_class as extern "C" fn(&Class, Sel) -> *const Class,
-        );
-        decl.add_method(
-            sel!(drawFrame:),
-            draw_frame as extern "C" fn(&Object, Sel, ObjcId),
         );
         decl.add_method(sel!(isOpaque), yes as extern "C" fn(&Object, Sel) -> BOOL);
         decl.add_method(
@@ -247,7 +317,7 @@ pub fn define_metal_view() -> *const Class {
         );
     }
 
-    decl.add_ivar::<*mut c_void>("display_ptr");
+    decl.add_ivar::<usize>("scene_slot");
     return decl.register();
 }
 
@@ -267,7 +337,313 @@ pub fn define_view_controller() -> *const Class {
             gesture as extern "C" fn(&Object, Sel) -> i32,
         );
     }
+    return decl.register();
+}
 
+/// 主线程轻量 CADisplayLink：每帧同步安全区尺寸与旋转 / 台前调度缩放。
+fn define_layout_ticker() -> *const Class {
+    let superclass = class!(NSObject);
+    let mut decl = ClassDecl::new("QuadLayoutTicker", superclass).unwrap();
+    extern "C" fn tick(this: &Object, _: Sel, _: ObjcId) {
+        let slot = unsafe { *this.get_ivar("scene_slot") };
+        unsafe { update_safe_area(slot) };
+    }
+    unsafe {
+        decl.add_method(
+            sel!(tick:),
+            tick as extern "C" fn(&Object, Sel, ObjcId),
+        );
+    }
+    decl.add_ivar::<usize>("scene_slot");
+    return decl.register();
+}
+
+/// 每个 Scene 专属渲染线程：持有独立 NSRunLoop + CADisplayLink，
+/// 因此 Rust 的 thread_local! 与 macroquad 槽位都按窗口隔离。
+fn define_scene_runner() -> *const Class {
+    let superclass = class!(NSObject);
+    let mut decl = ClassDecl::new("QuadSceneRunner", superclass).unwrap();
+
+    extern "C" fn run_scene(this: &Object, _: Sel) {
+        let slot = unsafe { *this.get_ivar("scene_slot") };
+        activate_scene(slot);
+        unsafe {
+            let pool: ObjcId = msg_send![class!(NSAutoreleasePool), alloc];
+            let pool: ObjcId = msg_send![pool, init];
+            let view = VIEWS.lock().unwrap()[slot] as ObjcId;
+            let payload = PAYLOADS.lock().unwrap()[slot] as *mut WindowPayload;
+            if !payload.is_null() && (*payload).event_handler.is_none() {
+                setup_context(&mut *payload, view);
+            }
+            THREADS.lock().unwrap()[slot] =
+                msg_send![class!(NSThread), currentThread] as usize;
+            let link: ObjcId = msg_send![
+                class!(CADisplayLink),
+                displayLinkWithTarget: this as *const Object as ObjcId
+                selector: sel!(drawFrame:)
+            ];
+            let _: () = msg_send![link, setPreferredFramesPerSecond: 120];
+            let run_loop: ObjcId = msg_send![class!(NSRunLoop), currentRunLoop];
+            let _: () = msg_send![
+                link,
+                addToRunLoop: run_loop
+                forMode: frameworks::NSRunLoopCommonModes
+            ];
+            let _: () = msg_send![run_loop, run];
+            let _: () = msg_send![pool, release];
+            // 渲染线程退出后才释放 payload，避免 Scene 断开时的 use-after-free。
+            if let Some(remover) = *SCENE_REMOVER.lock().unwrap() {
+                remover(slot);
+            }
+            let ptr = PAYLOADS.lock().unwrap()[slot];
+            if ptr != 0 {
+                drop(Box::from_raw(ptr as *mut WindowPayload));
+                PAYLOADS.lock().unwrap()[slot] = 0;
+            }
+        }
+    }
+
+    extern "C" fn draw_frame(this: &Object, _: Sel, link: ObjcId) {
+        let slot = unsafe { *this.get_ivar("scene_slot") };
+        activate_scene(slot);
+        if !RUNNING.lock().unwrap()[slot] {
+            unsafe {
+                let _: () = msg_send![link, invalidate];
+                CFRunLoopStop(CFRunLoopGetCurrent());
+            }
+            return;
+        }
+        unsafe {
+            let payload = PAYLOADS.lock().unwrap()[slot] as *mut WindowPayload;
+            if payload.is_null() {
+                return;
+            }
+            let payload = &mut *payload;
+            let (screen_width, screen_height) = SAFE_SIZES.lock().unwrap()[slot];
+            if screen_width > 0
+                && screen_height > 0
+                && (payload.display.data.screen_width != screen_width
+                    || payload.display.data.screen_height != screen_height)
+            {
+                payload.display.data.screen_width = screen_width;
+                payload.display.data.screen_height = screen_height;
+                if let Some((context, event_handler)) = payload.context() {
+                    event_handler.resize_event(context, screen_width as _, screen_height as _);
+                }
+            }
+            let touches: Vec<QueuedTouch> = std::mem::take(&mut TOUCH_QUEUES.lock().unwrap()[slot]);
+            if let Some((context, event_handler)) = payload.context() {
+                for touch in touches {
+                    event_handler.touch_event(
+                        context,
+                        touch.phase,
+                        touch.id,
+                        touch.x,
+                        touch.y,
+                        touch.timestamp,
+                    );
+                }
+                event_handler.update(context);
+                event_handler.draw(context);
+            }
+        }
+    }
+
+    unsafe {
+        decl.add_method(sel!(runScene), run_scene as extern "C" fn(&Object, Sel));
+        decl.add_method(
+            sel!(drawFrame:),
+            draw_frame as extern "C" fn(&Object, Sel, ObjcId),
+        );
+    }
+    decl.add_ivar::<usize>("scene_slot");
+    return decl.register();
+}
+
+/// 为一个 UIScene 建立独立的 window / metal view / 渲染线程 / 主线程安全区同步。
+unsafe fn attach_scene(
+    scene: ObjcId,
+    session: ObjcId,
+    f: &Arc<dyn Fn(usize, &mut crate::Context) -> Box<dyn EventHandler>>,
+) -> usize {
+    let slot = (0..MAX_IOS_SCENES)
+        .find(|s| PAYLOADS.lock().unwrap()[*s] == 0)
+        .unwrap_or(1);
+
+    let window_obj: ObjcId = msg_send![class!(UIWindow), alloc];
+    let window_obj: ObjcId = msg_send![window_obj, initWithWindowScene: scene];
+    let window_rect: NSRect = msg_send![window_obj, bounds];
+    let main_screen: ObjcId = msg_send![class!(UIScreen), mainScreen];
+    let screen_scale: f64 = msg_send![main_screen, scale];
+
+    let container: ObjcId = msg_send![class!(UIView), alloc];
+    let container: ObjcId = msg_send![container, initWithFrame: window_rect];
+    let black: ObjcId = msg_send![class!(UIColor), blackColor];
+    let _: () = msg_send![container, setBackgroundColor: black];
+
+    let insets: UIEdgeInsets = msg_send![container, safeAreaInsets];
+    let safe_rect = NSRect {
+        origin: NSPoint {
+            x: window_rect.origin.x + insets.left,
+            y: window_rect.origin.y + insets.top,
+        },
+        size: frameworks::NSSize {
+            width: (window_rect.size.width - insets.left - insets.right).max(1.),
+            height: (window_rect.size.height - insets.top - insets.bottom).max(1.),
+        },
+    };
+    let (screen_width, screen_height) = (
+        (safe_rect.size.width * screen_scale) as i32,
+        (safe_rect.size.height * screen_scale) as i32,
+    );
+
+    let payload = Box::new(WindowPayload {
+        display: IosDisplay {
+            data: NativeDisplayData {
+                screen_width,
+                screen_height,
+                // iOS 始终按原生像素渲染：屏幕尺寸与触摸坐标都已经是物理像素，
+                // 坐标缩放必须是 1.0，不能再乘一次 UIScreen.scale。
+                dpi_scale: 1.0,
+                high_dpi: true,
+                ..Default::default()
+            },
+            scale: screen_scale,
+            slot,
+        },
+        f: Some(f.clone()),
+        event_handler: None,
+        context: None,
+    });
+    let payload_ptr = Box::into_raw(payload) as *mut c_void;
+    PAYLOADS.lock().unwrap()[slot] = payload_ptr as usize;
+    SAFE_SIZES.lock().unwrap()[slot] = (screen_width, screen_height);
+    RUNNING.lock().unwrap()[slot] = true;
+
+    let view_obj: ObjcId = msg_send![define_metal_view(), alloc];
+    let view_obj: ObjcId = msg_send![view_obj, initWithFrame: safe_rect];
+    (*view_obj).set_ivar("scene_slot", slot);
+    VIEWS.lock().unwrap()[slot] = view_obj as usize;
+
+    let _: () = msg_send![view_obj, setContentScaleFactor: screen_scale];
+    let _: () = msg_send![view_obj, setUserInteractionEnabled: YES];
+    let _: () = msg_send![view_obj, setMultipleTouchEnabled: YES];
+    let _: () = msg_send![view_obj, setOpaque: YES];
+    let layer: ObjcId = msg_send![view_obj, layer];
+    let _: () = msg_send![layer, setContentsScale: screen_scale];
+    let _: () = msg_send![container, addSubview: view_obj];
+
+    let view_ctrl_obj: ObjcId = msg_send![define_view_controller(), alloc];
+    let view_ctrl_obj: ObjcId = msg_send![view_ctrl_obj, init];
+    let _: () = msg_send![view_ctrl_obj, setView: container];
+    let _: () = msg_send![window_obj, setRootViewController: view_ctrl_obj];
+    let _: () = msg_send![window_obj, makeKeyAndVisible];
+    let _: () = msg_send![
+        view_ctrl_obj,
+        setNeedsUpdateOfScreenEdgesDeferringSystemGestures
+    ];
+    VIEW_CTRLS.lock().unwrap()[slot] = view_ctrl_obj as usize;
+    if !session.is_null() {
+        SESSION_SLOTS.lock().unwrap().insert(session as usize, slot);
+    }
+    if slot == 0 {
+        *VIEW_CTRL_OBJ.lock().unwrap() = view_ctrl_obj as usize;
+    }
+
+    // 主线程安全区同步（刘海、灵动岛、Home Indicator、台前调度缩放）。
+    let ticker: ObjcId = msg_send![define_layout_ticker(), alloc];
+    let ticker: ObjcId = msg_send![ticker, init];
+    (*ticker).set_ivar("scene_slot", slot);
+    let layout_link: ObjcId = msg_send![
+        class!(CADisplayLink),
+        displayLinkWithTarget: ticker
+        selector: sel!(tick:)
+    ];
+    let main_loop: ObjcId = msg_send![class!(NSRunLoop), mainRunLoop];
+    let _: () = msg_send![
+        layout_link,
+        addToRunLoop: main_loop
+        forMode: frameworks::NSRunLoopCommonModes
+    ];
+
+    // 渲染线程：拥有自己的 RunLoop 与 CADisplayLink。
+    let runner: ObjcId = msg_send![define_scene_runner(), alloc];
+    let runner: ObjcId = msg_send![runner, init];
+    (*runner).set_ivar("scene_slot", slot);
+    let _: () = msg_send![
+        class!(NSThread),
+        detachNewThreadSelector: sel!(runScene)
+        toTarget: runner
+        withObject: nil
+    ];
+    slot
+}
+
+pub fn define_scene_delegate() -> *const Class {
+    let superclass = class!(NSObject);
+    let mut decl = ClassDecl::new("QuadSceneDelegate", superclass).unwrap();
+
+    extern "C" fn will_connect_to_session(
+        _: &Object,
+        _: Sel,
+        scene: ObjcId,
+        session: ObjcId,
+        _: ObjcId,
+    ) {
+        unsafe {
+            let args = &*std::ptr::addr_of!(RUN_ARGS);
+            attach_scene(scene, session, &args.as_ref().unwrap().0);
+        }
+    }
+
+    extern "C" fn did_disconnect(_: &Object, _: Sel, scene: ObjcId) {
+        unsafe {
+            let session: ObjcId = msg_send![scene, session];
+            if let Some(slot) = SESSION_SLOTS.lock().unwrap().remove(&(session as usize)) {
+                // 只停这个 Scene 的渲染线程；上下文由该线程在退出时释放。
+                RUNNING.lock().unwrap()[slot] = false;
+                let thread = THREADS.lock().unwrap()[slot] as ObjcId;
+                if !thread.is_null() {
+                    let _: () = msg_send![thread, cancel];
+                }
+                VIEW_CTRLS.lock().unwrap()[slot] = 0;
+                VIEWS.lock().unwrap()[slot] = 0;
+                TOUCH_QUEUES.lock().unwrap()[slot].clear();
+            }
+        }
+    }
+
+    extern "C" fn did_become_active(_: &Object, _: Sel, _: ObjcId) {
+        if let Some(func) = *PAUSE_RESUME_LISTENER.lock().unwrap() {
+            func(false);
+        }
+    }
+
+    extern "C" fn will_resign_active(_: &Object, _: Sel, _: ObjcId) {
+        if let Some(func) = *PAUSE_RESUME_LISTENER.lock().unwrap() {
+            func(true);
+        }
+    }
+
+    unsafe {
+        decl.add_method(
+            sel!(scene: willConnectToSession: options:),
+            will_connect_to_session
+                as extern "C" fn(&Object, Sel, ObjcId, ObjcId, ObjcId),
+        );
+        decl.add_method(
+            sel!(sceneDidDisconnect:),
+            did_disconnect as extern "C" fn(&Object, Sel, ObjcId),
+        );
+        decl.add_method(
+            sel!(sceneDidBecomeActive:),
+            did_become_active as extern "C" fn(&Object, Sel, ObjcId),
+        );
+        decl.add_method(
+            sel!(sceneWillResignActive:),
+            will_resign_active as extern "C" fn(&Object, Sel, ObjcId),
+        );
+    }
     return decl.register();
 }
 
@@ -281,116 +657,33 @@ pub fn define_app_delegate() -> *const Class {
         _: ObjcId,
         _: ObjcId,
     ) -> BOOL {
-        unsafe {
-            let (f, _conf) = RUN_ARGS.take().unwrap();
-
-            let main_screen: ObjcId = msg_send![class!(UIScreen), mainScreen];
-            let screen_rect: NSRect = msg_send![main_screen, bounds];
-            let screen_scale: f64 = msg_send![main_screen, scale];
-
-            let (screen_width, screen_height) = (
-                (screen_rect.size.width * screen_scale) as i32,
-                (screen_rect.size.height * screen_scale) as i32,
-            );
-
-            let window_obj: ObjcId = msg_send![class!(UIWindow), alloc];
-            let window_obj: ObjcId = msg_send![window_obj, initWithFrame: screen_rect];
-
-            let payload = Box::new(WindowPayload {
-                display: IosDisplay {
-                    data: NativeDisplayData {
-                        screen_width,
-                        screen_height,
-                        // iOS 始终按原生像素渲染：屏幕尺寸与触摸坐标都已经是物理像素，
-                        // 所以坐标缩放必须是 1.0（与 Android 后端一致），不能再乘一次
-                        // UIScreen.scale，否则会出现二次放大。
-                        dpi_scale: 1.0,
-                        high_dpi: true,
-                        ..Default::default()
-                    },
-                    scale: screen_scale,
-                },
-                f: Some(Box::new(f)),
-                event_handler: None,
-                context: None,
-            });
-            let payload_ptr = Box::into_raw(payload) as *mut c_void;
-
-            let view_obj: ObjcId = msg_send![define_metal_view(), alloc];
-            let view_obj: ObjcId = msg_send![view_obj, initWithFrame: screen_rect];
-            (*view_obj).set_ivar("display_ptr", payload_ptr);
-
-            let _: () = msg_send![view_obj, setContentScaleFactor: screen_scale];
-            let _: () = msg_send![view_obj, setUserInteractionEnabled: YES];
-            let _: () = msg_send![view_obj, setMultipleTouchEnabled: YES];
-            let _: () = msg_send![view_obj, setOpaque: YES];
-            // layerClass 返回 CAMetalLayer；同步 contentsScale，保证 drawableSize
-            // 与 screen_width/screen_height（像素）一致。
-            let layer: ObjcId = msg_send![view_obj, layer];
-            let _: () = msg_send![layer, setContentsScale: screen_scale];
-
-            let _: () = msg_send![window_obj, addSubview: view_obj];
-
-            let view_ctrl_obj: ObjcId = msg_send![define_view_controller(), alloc];
-            let view_ctrl_obj: ObjcId = msg_send![view_ctrl_obj, init];
-
-            let _: () = msg_send![view_ctrl_obj, setView: view_obj];
-            let _: () = msg_send![window_obj, setRootViewController: view_ctrl_obj];
-            let _: () = msg_send![
-                view_ctrl_obj,
-                setNeedsUpdateOfScreenEdgesDeferringSystemGestures
-            ];
-
-            *VIEW_CTRL_OBJ.lock().unwrap() = view_ctrl_obj as _;
-
-            // CADisplayLink 替代 GLKViewController 的每帧回调，在主线程驱动
-            // wgpu/Metal 绘制与 present。
-            let display_link: ObjcId = msg_send![
-                class!(CADisplayLink),
-                displayLinkWithTarget: view_obj
-                selector: sel!(drawFrame:)
-            ];
-            let _: () = msg_send![display_link, setPreferredFramesPerSecond: 120];
-            let run_loop: ObjcId = msg_send![class!(NSRunLoop), mainRunLoop];
-            let _: () = msg_send![
-                display_link,
-                addToRunLoop: run_loop
-                forMode: frameworks::NSRunLoopCommonModes
-            ];
-            *DISPLAY_LINK_OBJ.lock().unwrap() = display_link as _;
-
-            let _: () = msg_send![window_obj, makeKeyAndVisible];
-        }
+        // Scene manifest 生效时，UIKit 会紧接着调用
+        // `application:configurationForConnectingSceneSession:options:`。
         YES
     }
 
-    extern "C" fn applicationWillResignActive(this: &Object, _: Sel, _: ObjcId) {
-        // 先让引擎同步暂停音频/时间轴，再停 CADisplayLink；否则后台没有帧循环，
-        // 暂停消息要拖到回前台才消费，期间 BGM 还会继续响。
-        if let Some(func) = *PAUSE_RESUME_LISTENER.lock().unwrap() {
-            func(true);
-        }
+    extern "C" fn configuration_for_connecting_scene_session(
+        _: &Object,
+        _: Sel,
+        _: ObjcId,
+        _: ObjcId,
+        options: ObjcId,
+    ) -> ObjcId {
         unsafe {
-            let link = *DISPLAY_LINK_OBJ.lock().unwrap() as ObjcId;
-            if !link.is_null() {
-                let _: () = msg_send![link, setPaused: YES];
-            }
+            let role: ObjcId = msg_send![options, sceneSessionRole];
+            let config: ObjcId = msg_send![class!(UISceneConfiguration), alloc];
+            let config: ObjcId = msg_send![
+                config,
+                initWithName: apple_util::str_to_nsstring("Default Configuration")
+                sessionRole: role
+            ];
+            let _: () = msg_send![config, setDelegateClass: define_scene_delegate()];
+            let _: () = msg_send![config, autorelease];
+            config
         }
     }
 
-    extern "C" fn applicationDidBecomeActive(this: &Object, _: Sel, _: ObjcId) {
-        unsafe {
-            let link = *DISPLAY_LINK_OBJ.lock().unwrap() as ObjcId;
-            if !link.is_null() {
-                let _: () = msg_send![link, setPreferredFramesPerSecond: 120];
-                let _: () = msg_send![link, setPaused: NO];
-            }
-        }
-        // 恢复显示链路之后再恢复引擎，第一帧就能在正确的时间基上继续。
-        if let Some(func) = *PAUSE_RESUME_LISTENER.lock().unwrap() {
-            func(false);
-        }
-    }
+    extern "C" fn did_discard_scene_sessions(_: &Object, _: Sel, _: ObjcId, _: ObjcId) {}
 
     unsafe {
         decl.add_method(
@@ -399,16 +692,104 @@ pub fn define_app_delegate() -> *const Class {
                 as extern "C" fn(&Object, Sel, ObjcId, ObjcId) -> BOOL,
         );
         decl.add_method(
-            sel!(applicationWillResignActive:),
-            applicationWillResignActive as extern "C" fn(&Object, Sel, ObjcId),
+            sel!(application: configurationForConnectingSceneSession: options:),
+            configuration_for_connecting_scene_session
+                as extern "C" fn(&Object, Sel, ObjcId, ObjcId, ObjcId) -> ObjcId,
         );
         decl.add_method(
-            sel!(applicationDidBecomeActive:),
-            applicationDidBecomeActive as extern "C" fn(&Object, Sel, ObjcId),
+            sel!(application: didDiscardSceneSessions:),
+            did_discard_scene_sessions as extern "C" fn(&Object, Sel, ObjcId, ObjcId),
         );
     }
 
     return decl.register();
+}
+
+/// 当前渲染线程所属的 Scene 槽位（0 = 游玩主窗口，1 = 预览副窗口）。
+pub fn current_scene_slot() -> usize {
+    CURRENT_SLOT.with(|it| it.get())
+}
+
+/// 在 iPadOS 台前调度里请求打开「预览副窗口」；iPhone 上系统不支持多 Scene，返回 false。
+pub fn request_secondary_scene() -> bool {
+    unsafe {
+        let app: ObjcId = msg_send![class!(UIApplication), sharedApplication];
+        if app.is_null() {
+            return false;
+        }
+        let activity: ObjcId = msg_send![class!(NSUserActivity), alloc];
+        let activity: ObjcId = msg_send![
+            activity,
+            initWithActivityType: apple_util::str_to_nsstring("app.DPRecorder.Next.preview")
+        ];
+        let dict: ObjcId = msg_send![
+            class!(NSDictionary),
+            dictionaryWithObject: apple_util::str_to_nsstring("secondary")
+            forKey: apple_util::str_to_nsstring(SCENE_ROLE_KEY)
+        ];
+        let _: () = msg_send![activity, setUserInfo: dict];
+        let ok: BOOL = msg_send![
+            app,
+            requestSceneSessionActivation: nil
+            userActivity: activity
+            options: nil
+            errorHandler: 0 as ObjcId
+        ];
+        ok == YES
+    }
+}
+
+/// 关掉预览副窗口（由主窗口的「关闭分屏」触发）。
+pub fn close_secondary_scene() {
+    unsafe {
+        let app: ObjcId = msg_send![class!(UIApplication), sharedApplication];
+        if app.is_null() {
+            return;
+        }
+        let sessions: ObjcId = msg_send![app, openSessions];
+        let count: usize = msg_send![sessions, count];
+        for i in 0..count {
+            let session: ObjcId = msg_send![sessions, objectAtIndex: i];
+            let activity: ObjcId = msg_send![session, userActivity];
+            if activity.is_null() {
+                continue;
+            }
+            let info: ObjcId = msg_send![activity, userInfo];
+            if info.is_null() {
+                continue;
+            }
+            let value: ObjcId =
+                msg_send![info, objectForKey: apple_util::str_to_nsstring(SCENE_ROLE_KEY)];
+            if value.is_null() {
+                continue;
+            }
+            if apple_util::nsstring_to_string(value) == "secondary" {
+                let _: () = msg_send![
+                    app,
+                    requestSceneSessionDestruction: session
+                    options: nil
+                    errorHandler: 0 as ObjcId
+                ];
+            }
+        }
+    }
+}
+
+pub fn set_scene_activator(func: fn(usize)) {
+    *SET_ACTIVE_SCENE.lock().unwrap() = Some(func);
+}
+
+pub fn set_scene_remover(func: fn(usize)) {
+    *SCENE_REMOVER.lock().unwrap() = Some(func);
+}
+
+/// 主线程安全区变化时回调，供原生工具按钮重排。
+pub fn set_layout_hook(func: fn(usize)) {
+    *LAYOUT_HOOK.lock().unwrap() = Some(func);
+}
+
+pub fn view_controller_for_slot(slot: usize) -> usize {
+    VIEW_CTRLS.lock().unwrap()[slot]
 }
 
 pub fn load_file<F: Fn(crate::fs::Response) + 'static>(path: &str, on_loaded: F) {
@@ -458,9 +839,8 @@ pub fn load_file<F: Fn(crate::fs::Response) + 'static>(path: &str, on_loaded: F)
 }
 
 // this is the way to pass argument to UiApplicationMain
-// this static will be used exactly once, to .take() the "run" arguments
 static mut RUN_ARGS: Option<(
-    Box<dyn FnOnce(&mut crate::Context) -> Box<dyn EventHandler>>,
+    Arc<dyn Fn(usize, &mut crate::Context) -> Box<dyn EventHandler>>,
     Conf,
 )> = None;
 
@@ -468,7 +848,22 @@ pub unsafe fn run<F>(conf: Conf, f: F)
 where
     F: 'static + FnOnce(&mut crate::Context) -> Box<dyn EventHandler>,
 {
-    RUN_ARGS = Some((Box::new(f), conf));
+    let f = Mutex::new(Some(f));
+    run_multi(
+        conf,
+        move |_slot, ctx| {
+            let mut guard = f.lock().unwrap();
+            guard.take().unwrap()(ctx)
+        },
+    );
+}
+
+/// 多 Scene 入口：`f(slot, ctx)` 在每次 UIWindowScene 连接时调用一次。
+pub unsafe fn run_multi<F>(conf: Conf, f: F)
+where
+    F: 'static + Fn(usize, &mut Context) -> Box<dyn EventHandler>,
+{
+    RUN_ARGS = Some((Arc::new(f), conf));
 
     std::panic::set_hook(Box::new(|info| {
         let nsstring = apple_util::str_to_nsstring(&format!("{:?}", info));

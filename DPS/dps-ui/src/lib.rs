@@ -9,6 +9,8 @@ mod data;
 mod icons;
 mod images;
 mod import;
+#[cfg(target_os = "ios")]
+mod ios_tools;
 mod login;
 mod mp;
 mod page;
@@ -64,18 +66,23 @@ pub static mut DATA: Option<Data> = None;
 const IOS_LIFECYCLE_ACTIVE: u8 = 1;
 #[cfg(target_os = "ios")]
 const IOS_LIFECYCLE_PAUSED: u8 = 2;
-/// iOS 生命周期回调直接同步到主线程上的 Main；这里记录最近一次请求的状态，
-/// 0 = 未知、1 = active、2 = paused。用 AtomicU8 让 ObjC 回调与帧循环无锁共享。
+/// 每个 UIWindowScene 的渲染线程独立消费自己的暂停状态；
+/// UIKit 生命周期回调在主线程写，0 = 未知、1 = active、2 = paused。
 #[cfg(target_os = "ios")]
-static IOS_LIFECYCLE_STATE: std::sync::atomic::AtomicU8 =
-    std::sync::atomic::AtomicU8::new(0);
+static IOS_LIFECYCLE_STATE: [std::sync::atomic::AtomicU8; macroquad::MAX_IOS_SCENES] = [
+    std::sync::atomic::AtomicU8::new(0),
+    std::sync::atomic::AtomicU8::new(0),
+    std::sync::atomic::AtomicU8::new(0),
+    std::sync::atomic::AtomicU8::new(0),
+];
 
+/// 台前调度分屏：主窗口每帧写播放时刻，副窗口每帧把时刻拨过去（等价桌面 split.rs 的 TCP 同步，
+/// 但同一进程内无需开本机端口）。
 #[cfg(target_os = "ios")]
-std::thread_local! {
-    /// 只在主线程读写；指向 Box 里的 Main，Box 地址稳定，异步 future 移动也不失效。
-    static MAIN_FOR_LIFECYCLE: std::cell::Cell<*mut Main> =
-        std::cell::Cell::new(std::ptr::null_mut());
-}
+static IOS_SPLIT_TIME: std::sync::Mutex<Option<f64>> = std::sync::Mutex::new(None);
+#[cfg(target_os = "ios")]
+static IOS_SPLIT_SECONDARY_OPEN: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 
 #[cfg(feature = "closed")]
 pub async fn load_res(name: &str) -> Vec<u8> {
@@ -306,7 +313,19 @@ fn init_log_file() -> String {
     "不可写".to_owned()
 }
 
+#[cfg(not(target_os = "ios"))]
 async fn the_main() -> Result<()> {
+    the_main_inner(0).await
+}
+
+/// 每个 UIWindowScene 在自己的渲染线程上跑一份 `the_main_inner`；
+/// `slot == 0` 是游玩主窗口，`slot == 1` 是台前调度的预览副窗口。
+#[cfg(target_os = "ios")]
+async fn the_main(slot: usize) -> Result<()> {
+    the_main_inner(slot).await
+}
+
+async fn the_main_inner(#[allow(unused_variables)] slot: usize) -> Result<()> {
     // 控制台先摆好：代码页切 UTF-8、开 ANSI 转义，再注册日志层 —— 第一条日志就该是彩色的。
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     log::init_console();
@@ -362,28 +381,39 @@ async fn the_main() -> Result<()> {
     {
         let _ = dps::log::init_log_file(std::path::Path::new(&dir), "dps");
     }
-    let mut data: Data = std::fs::read_to_string(format!("{dir}/data.json"))
-        .map_err(anyhow::Error::new)
-        .and_then(|s| Ok(serde_json::from_str(&s)?))
-        .unwrap_or_default();
-    data.init().await?;
-    set_data(data);
-    sync_data();
+    // 多 Scene 共享同一份全局 Data：只有第一个窗口初始化，其余窗口直接复用，
+    // 免得副窗口读旧 data.json 覆盖主窗口内存中的设置。
+    #[cfg(target_os = "ios")]
+    let data_loaded = unsafe { (*std::ptr::addr_of!(DATA)).is_some() };
+    #[cfg(not(target_os = "ios"))]
+    let data_loaded = false;
+    if !data_loaded {
+        let mut data: Data = std::fs::read_to_string(format!("{dir}/data.json"))
+            .map_err(anyhow::Error::new)
+            .and_then(|s| Ok(serde_json::from_str(&s)?))
+            .unwrap_or_default();
+        data.init().await?;
+        set_data(data);
+        sync_data();
+    }
     #[cfg(target_os = "android")]
     android_log(&format!("data loaded: dir={dir:?}"));
 
+    #[cfg(not(target_os = "ios"))]
     let activity_lifecycle = {
         let (tx, rx) = mpsc::channel();
         *ACTIVITY_LIFECYCLE.lock().unwrap() = Some(tx);
         rx
     };
 
+    #[cfg(not(target_os = "ios"))]
     let activity_foucus = {
         let (tx, rx) = mpsc::channel();
         *ACTIVITY_FOUCUS.lock().unwrap() = Some(tx);
         rx
     };
 
+    #[cfg(not(target_os = "ios"))]
     let anti_addiction_callback = {
         let (tx, rx) = mpsc::channel();
         *ANTI_ADDICTION_CALLBACK.lock().unwrap() = Some(tx);
@@ -395,6 +425,7 @@ async fn the_main() -> Result<()> {
         .display_mut()
         .set_pause_resume_listener(on_pause_resume);
 
+    #[cfg(not(target_os = "ios"))]
     if let Some(me) = &get_data().me {
         anti_addiction_action("startup", Some(format!("Phigros-{}", me.id)));
     }
@@ -407,12 +438,11 @@ async fn the_main() -> Result<()> {
 
     let mut main = Box::new(Main::new(Box::new(MainScene::new().await?), TimeManager::default(), None).await?);
     #[cfg(target_os = "ios")]
-    {
-        MAIN_FOR_LIFECYCLE.with(|slot| slot.set(&mut *main as *mut Main));
-        if IOS_LIFECYCLE_STATE.load(std::sync::atomic::Ordering::SeqCst) == IOS_LIFECYCLE_PAUSED {
-            if let Err(err) = main.pause() {
-                error!("iOS initial pause failed: {err:?}");
-            }
+    let mut last_ios_lifecycle = IOS_LIFECYCLE_STATE[slot].load(std::sync::atomic::Ordering::SeqCst);
+    #[cfg(target_os = "ios")]
+    if last_ios_lifecycle == IOS_LIFECYCLE_PAUSED {
+        if let Err(err) = main.pause() {
+            error!("iOS initial pause failed: {err:?}");
         }
     }
     #[cfg(target_os = "android")]
@@ -429,23 +459,50 @@ async fn the_main() -> Result<()> {
     'app: loop {
         let frame_start = tm.real_time();
         let res = || -> Result<()> {
-            // 先消费暂停/焦点消息再 update/render：旧代码放在 render 之后，
-            // 恢复后的第一帧会先带着旧时间轴/音频状态画出去。
-            while let Ok(paused) = activity_lifecycle.try_recv() {
-                if paused {
-                    main.pause()?;
-                } else {
-                    main.resume()?;
+            #[cfg(not(target_os = "ios"))]
+            {
+                // 先消费暂停/焦点消息再 update/render：旧代码放在 render 之后，
+                // 恢复后的第一帧会先带着旧时间轴/音频状态画出去。
+                while let Ok(paused) = activity_lifecycle.try_recv() {
+                    if paused {
+                        main.pause()?;
+                    } else {
+                        main.resume()?;
+                    }
+                }
+                while let Ok(paused) = activity_foucus.try_recv() {
+                    if paused {
+                        main.foucus_pause()?;
+                    } else {
+                        main.foucus_resume()?;
+                    }
                 }
             }
-            while let Ok(paused) = activity_foucus.try_recv() {
-                if paused {
-                    main.foucus_pause()?;
-                } else {
-                    main.foucus_resume()?;
+            #[cfg(target_os = "ios")]
+            {
+                let wanted = IOS_LIFECYCLE_STATE[slot].load(std::sync::atomic::Ordering::SeqCst);
+                if wanted != last_ios_lifecycle && wanted != 0 {
+                    if wanted == IOS_LIFECYCLE_PAUSED {
+                        main.pause()?;
+                    } else {
+                        main.resume()?;
+                    }
+                    last_ios_lifecycle = wanted;
                 }
             }
             main.update()?;
+            #[cfg(target_os = "ios")]
+            {
+                // 台前调度分屏同步：主窗口发时刻，副窗口把画面拨到同一时刻；
+                // 主窗口暂停时刻不再前进，副窗口自然跟着停住（同桌面 split.rs）。
+                if slot == 0 {
+                    *IOS_SPLIT_TIME.lock().unwrap() = Some(main.time());
+                } else if slot == 1 {
+                    if let Some(time) = *IOS_SPLIT_TIME.lock().unwrap() {
+                        main.seek_time(time);
+                    }
+                }
+            }
             main.render(&mut painter)?;
             Ok(())
         }();
@@ -460,6 +517,7 @@ async fn the_main() -> Result<()> {
             break 'app;
         }
 
+        #[cfg(not(target_os = "ios"))]
         if let Ok(code) = anti_addiction_callback.try_recv() {
             info!("anti addiction callback: {code}");
             match code {
@@ -533,8 +591,6 @@ async fn the_main() -> Result<()> {
             debug!("| AVG: {}|{} NOW: {}|{}, MIN: {}", real_fps, avg_fps, real_now_fps, now_fps, min_fps);
         }
     }
-    #[cfg(target_os = "ios")]
-    MAIN_FOR_LIFECYCLE.with(|slot| slot.set(std::ptr::null_mut()));
     Ok(())
 }
 
@@ -570,6 +626,16 @@ pub extern "C" fn quad_main() {
             android_log(&format!("panic: {info}\n{}", std::backtrace::Backtrace::force_capture()));
         }));
     }
+    #[cfg(target_os = "ios")]
+    {
+        ios_tools::install();
+        miniquad::native::ios::set_scene_activator(macroquad::ios_activate_scene);
+        miniquad::native::ios::set_scene_remover(macroquad::ios_remove_scene);
+        macroquad::Window::ios_start(build_global_window_conf(), |slot| {
+            Box::pin(the_main(slot))
+        });
+    }
+    #[cfg(not(target_os = "ios"))]
     macroquad::Window::from_config(build_global_window_conf(), async {
         #[cfg(target_os = "android")]
         android_log("window created, the_main start");
@@ -591,22 +657,10 @@ fn on_pause_resume(pause: bool) {
     } else {
         IOS_LIFECYCLE_ACTIVE
     };
-    if IOS_LIFECYCLE_STATE.swap(wanted, Ordering::SeqCst) == wanted {
-        return;
+    // 每个窗口的渲染线程在自己的帧循环里消费状态，避免跨线程访问 Main。
+    for state in &IOS_LIFECYCLE_STATE {
+        state.store(wanted, Ordering::SeqCst);
     }
-    // iOS 的 UIKit 回调与 CADisplayLink 都在主线程：这里直接同步暂停/恢复
-    // Main（而不是投递 mpsc 等下一帧），后台没有帧时也能立刻停 BGM/冻结时间轴。
-    MAIN_FOR_LIFECYCLE.with(|slot| {
-        let ptr = slot.get();
-        if ptr.is_null() {
-            return;
-        }
-        let main = unsafe { &mut *ptr };
-        let res = if pause { main.pause() } else { main.resume() };
-        if let Err(err) = res {
-            error!("iOS lifecycle pause={pause} failed: {err:?}");
-        }
-    });
 }
 
 #[cfg(not(target_os = "ios"))]

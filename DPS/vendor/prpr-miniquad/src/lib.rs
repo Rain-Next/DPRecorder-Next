@@ -255,6 +255,17 @@ where
     }
 }
 
+/// iPadOS 台前调度：为每个 UIWindowScene 调用一次 `f(slot, ctx)`。
+#[cfg(target_os = "ios")]
+pub fn start_multi<F>(conf: conf::Conf, f: F)
+where
+    F: 'static + Fn(usize, &mut Context) -> Box<dyn EventHandler>,
+{
+    unsafe {
+        native::ios::run_multi(conf, f);
+    }
+}
+
 #[cfg(target_env = "ohos")]
 extern "C" {
     fn quad_main();
