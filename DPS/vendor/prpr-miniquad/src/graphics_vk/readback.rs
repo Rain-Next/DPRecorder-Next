@@ -59,7 +59,7 @@ impl ReadbackRing {
     fn acquire(&mut self, device: &wgpu::Device, size: u64) -> Slot {
         // Best fit among reusable buffers to avoid pinning a huge 4K buffer
         // for a small snapshot.
-        let mut best = None;
+        let mut best: Option<usize> = None;
         for (i, slot) in self.free.iter().enumerate() {
             if slot.size >= size && best.map(|b| slot.size < self.free[b].size).unwrap_or(true) {
                 best = Some(i);

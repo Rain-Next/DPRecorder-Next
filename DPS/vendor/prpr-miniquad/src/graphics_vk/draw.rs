@@ -1,7 +1,7 @@
 //! Drawing, pass recording, resource creation and presentation for the wgpu
 //! backend (Vulkan on Windows/Linux/Android, Metal on macOS/iOS).
 
-use super::{copy_res_region, shader, texture, ActivePass, BindGroupKey, Bindings, BlendFactor, BlendState,
+use super::{copy_res_region, readback::ReadbackRing, shader, texture, ActivePass, BindGroupKey, Bindings, BlendFactor, BlendState,
             BlendValue, Buffer, BufferRes, BufferType, CompareFunc, Comparison, CullFace, DrawCmd,
             Equation, Features, FrontFaceOrder, GraphicsContext, IndexType, MsaaRes, Pipeline,
             PipelineParams, PipelineRes, PrimitiveType, RenderPass, RenderPassRes, Shader,
