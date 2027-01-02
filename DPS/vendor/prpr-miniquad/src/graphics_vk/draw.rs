@@ -1,7 +1,7 @@
 //! Drawing, pass recording, resource creation and presentation for the wgpu
 //! backend (Vulkan on Windows/Linux/Android, Metal on macOS/iOS).
 
-use super::{copy_res_region, shader, texture, ActivePass, Bindings, BlendFactor, BlendState,
+use super::{copy_res_region, shader, texture, ActivePass, BindGroupKey, Bindings, BlendFactor, BlendState,
             BlendValue, Buffer, BufferRes, BufferType, CompareFunc, Comparison, CullFace, DrawCmd,
             Equation, Features, FrontFaceOrder, GraphicsContext, IndexType, MsaaRes, Pipeline,
             PipelineParams, PipelineRes, PrimitiveType, RenderPass, RenderPassRes, Shader,
@@ -180,7 +180,11 @@ impl GraphicsContext {
             present_pipeline,
             present_bgl,
             present_sampler,
+            present_bg_cache: None,
             mip_pipeline_cache: std::sync::Mutex::new(HashMap::new()),
+            bind_group_cache: HashMap::new(),
+            bind_group_gen: 0,
+            readback: ReadbackRing::new(3),
             uniform_arena: None,
             uniform_arena_capacity: 0,
             max_msaa_samples,
@@ -467,6 +471,37 @@ impl GraphicsContext {
         copy_res_region(self, &sres, src_origin, &dres, dst_origin, size)
     }
 
+    /// Submit an async GPU -> CPU readback of a render target. Does not wait
+    /// for the GPU; pair with `take_ready_readback` to build a frame pipeline.
+    pub fn submit_render_target_readback(
+        &mut self,
+        id: u32,
+        x: i32,
+        y: i32,
+        w: i32,
+        h: i32,
+    ) -> bool {
+        self.flush_active_pass_keep();
+        let Some(res) = self.resolve_target_res(id) else { return false; };
+        self.readback.submit(&self.device, &self.queue, &res.texture, x, y, w, h)
+    }
+
+    /// Non-blocking poll of completed readbacks (only `Maintain::Poll`).
+    pub fn take_ready_readback(&mut self) -> Option<Vec<u8>> {
+        self.readback.take_ready(&self.device)
+    }
+
+    /// Non-blocking poll into a caller-owned recycled RGBA buffer (zero alloc).
+    pub fn take_ready_readback_into(&mut self, out: &mut Vec<u8>) -> bool {
+        self.readback.take_ready_into(&self.device, out)
+    }
+
+    /// Wait for the oldest in-flight readback. Only for pipeline warm-up and
+    /// end-of-export drain; steady-state export uses `take_ready_readback_into`.
+    pub fn wait_ready_readback_into(&mut self, out: &mut Vec<u8>) -> bool {
+        self.readback.wait_ready_into(&self.device, out)
+    }
+
     pub fn read_render_target_pixels(
         &mut self,
         id: u32,
@@ -476,25 +511,17 @@ impl GraphicsContext {
         h: i32,
         out: &mut [u8],
     ) -> bool {
-        self.flush_active_pass_keep();
-        let Some(res) = self.resolve_target_res(id) else { return false; };
-        let Some(data) = texture::read_texture_region_rgba(
-            &self.device,
-            &self.queue,
-            &res.texture,
-            res.width,
-            res.height,
-            x,
-            y,
-            w,
-            h,
-        ) else {
-            return false;
-        };
-        if out.len() < data.len() {
+        if !self.submit_render_target_readback(id, x, y, w, h) {
             return false;
         }
-        out[..data.len()].copy_from_slice(&data);
+        let mut tmp = Vec::new();
+        if !self.wait_ready_readback_into(&mut tmp) {
+            return false;
+        }
+        if out.len() < tmp.len() {
+            return false;
+        }
+        out[..tmp.len()].copy_from_slice(&tmp);
         true
     }
 
@@ -533,6 +560,11 @@ impl GraphicsContext {
             && active.clear_stencil.is_none()
         {
             return;
+        }
+        let tex_gen = texture::TEXTURE_GEN.load(Ordering::Acquire);
+        if tex_gen != self.bind_group_gen {
+            self.bind_group_cache.clear();
+            self.bind_group_gen = tex_gen;
         }
         enum TargetImage {
             Single(Arc<TextureRes>),
@@ -586,7 +618,7 @@ impl GraphicsContext {
         // the render pass (wgpu 0.20 requires command resources to outlive it).
         struct PreparedDraw {
             pipeline: Arc<wgpu::RenderPipeline>,
-            bind_group: wgpu::BindGroup,
+            bind_group: Arc<wgpu::BindGroup>,
             _uniform: Option<Arc<wgpu::Buffer>>,
             vertex_buffers: Vec<(u32, Arc<BufferRes>)>,
             index: Option<(Arc<BufferRes>, wgpu::IndexFormat, u32, u32, u32)>,
@@ -725,49 +757,82 @@ impl GraphicsContext {
                         usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                         mapped_at_creation: false,
                     }));
+                    // Cached descriptor sets point at the old VkBuffer; drop them.
+                    self.bind_group_cache.clear();
                     self.uniform_arena = Some(created.clone());
                     self.uniform_arena_capacity = capacity;
                     created
                 }
             };
+            // One contiguous staging write instead of one queue.write_buffer per
+            // draw call: hundreds of small writes per frame cost far more on the
+            // CPU than a single memcpy + write_buffer.
+            let mut packed = vec![0u8; total as usize];
             for (blob, &off) in uniform_blobs.iter().zip(uniform_offsets.iter()) {
-                self.queue.write_buffer(&buf, off, blob);
+                let len = blob.len().min((total - off) as usize);
+                packed[off as usize..off as usize + len].copy_from_slice(&blob[..len]);
             }
+            self.queue.write_buffer(&buf, 0, &packed);
             Some(buf)
         };
 
         let mut prepared: Vec<PreparedDraw> = Vec::with_capacity(pending.len());
         for pd in pending {
-            let mut entries: Vec<wgpu::BindGroupEntry> = Vec::new();
-            let base = if pd.uniform_slot.is_some() { 1u32 } else { 0u32 };
-            if let (Some(slot), Some(arena)) = (pd.uniform_slot, uniform_arena.as_ref()) {
-                let size = std::num::NonZeroU64::new(pd.uniform_size.max(16));
-                entries.push(wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                        buffer: arena,
-                        offset: uniform_offsets[slot],
-                        size,
-                    }),
-                });
-            }
-            for i in 0..pd.images.len() {
-                let tb = base + 2 * i as u32;
-                let sb = tb + 1;
-                entries.push(wgpu::BindGroupEntry {
-                    binding: tb,
-                    resource: wgpu::BindingResource::TextureView(pd.images[i].bind_view()),
-                });
-                entries.push(wgpu::BindGroupEntry {
-                    binding: sb,
-                    resource: wgpu::BindingResource::Sampler(&pd.image_samplers[i]),
-                });
-            }
-            let bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("dpr-vk-bind-group"),
-                layout: &self.pipelines[pd.pip_idx].bind_group_layout,
-                entries: &entries,
-            });
+            let key = BindGroupKey {
+                pip_idx: pd.pip_idx,
+                uniform_offset: pd.uniform_slot.map(|slot| uniform_offsets[slot]).unwrap_or(0),
+                uniform_size: pd.uniform_size.max(16),
+                images: pd.images.iter().map(|r| {
+                    (
+                        r.id,
+                        r.filter.load(Ordering::Relaxed),
+                        r.wrap.load(Ordering::Relaxed),
+                        r.mip_linear.load(Ordering::Relaxed),
+                    )
+                }).collect(),
+            };
+            let cached = self.bind_group_cache.get(&key).cloned();
+            let bind_group = match cached {
+                Some(bg) => bg,
+                None => {
+                    let mut entries: Vec<wgpu::BindGroupEntry> = Vec::new();
+                    let base = if pd.uniform_slot.is_some() { 1u32 } else { 0u32 };
+                    if let Some(arena) = uniform_arena.as_ref() {
+                        if pd.uniform_slot.is_some() {
+                            entries.push(wgpu::BindGroupEntry {
+                                binding: 0,
+                                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                                    buffer: arena,
+                                    offset: key.uniform_offset,
+                                    size: std::num::NonZeroU64::new(key.uniform_size),
+                                }),
+                            });
+                        }
+                    }
+                    for i in 0..pd.images.len() {
+                        let tb = base + 2 * i as u32;
+                        let sb = tb + 1;
+                        entries.push(wgpu::BindGroupEntry {
+                            binding: tb,
+                            resource: wgpu::BindingResource::TextureView(pd.images[i].bind_view()),
+                        });
+                        entries.push(wgpu::BindGroupEntry {
+                            binding: sb,
+                            resource: wgpu::BindingResource::Sampler(&pd.image_samplers[i]),
+                        });
+                    }
+                    let bg = Arc::new(self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: Some("dpr-vk-bind-group"),
+                        layout: &self.pipelines[pd.pip_idx].bind_group_layout,
+                        entries: &entries,
+                    }));
+                    if self.bind_group_cache.len() >= 4096 {
+                        self.bind_group_cache.clear();
+                    }
+                    self.bind_group_cache.insert(key, bg.clone());
+                    bg
+                }
+            };
             let pipeline = self.pipelines[pd.pip_idx]
                 .cache
                 .get(&samples.max(1))
@@ -954,23 +1019,17 @@ impl GraphicsContext {
         let Some(res) = texture::lookup_texture(tex.texture) else {
             return false;
         };
-        let Some(data) = texture::read_texture_region_rgba(
-            &self.device,
-            &self.queue,
-            &res.texture,
-            res.width,
-            res.height,
-            x,
-            y,
-            w,
-            h,
-        ) else {
-            return false;
-        };
-        if out.len() < data.len() {
+        if !self.readback.submit(&self.device, &self.queue, &res.texture, x, y, w, h) {
             return false;
         }
-        out[..data.len()].copy_from_slice(&data);
+        let mut tmp = Vec::new();
+        if !self.wait_ready_readback_into(&mut tmp) {
+            return false;
+        }
+        if out.len() < tmp.len() {
+            return false;
+        }
+        out[..tmp.len()].copy_from_slice(&tmp);
         true
     }
 
@@ -1026,20 +1085,33 @@ impl GraphicsContext {
             }
         };
         let def = self.vk_default_texture();
-        let bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("dpr-vk-present-bg"),
-            layout: &self.present_bgl,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&def.view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::Sampler(&self.present_sampler),
-                },
-            ],
-        });
+        let cached_present_bg = self.present_bg_cache.clone();
+        let bind_group = match cached_present_bg {
+            Some((w, h, fmt, bg))
+                if w == def.width && h == def.height && fmt == self.surface_format =>
+            {
+                bg
+            }
+            _ => {
+                let bg = Arc::new(self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("dpr-vk-present-bg"),
+                    layout: &self.present_bgl,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: wgpu::BindingResource::TextureView(&def.view),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: wgpu::BindingResource::Sampler(&self.present_sampler),
+                        },
+                    ],
+                }));
+                self.present_bg_cache =
+                    Some((def.width, def.height, self.surface_format, bg.clone()));
+                bg
+            }
+        };
         let frame_view = frame
             .texture
             .create_view(&wgpu::TextureViewDescriptor::default());

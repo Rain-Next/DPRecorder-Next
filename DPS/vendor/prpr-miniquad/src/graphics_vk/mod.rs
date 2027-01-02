@@ -7,6 +7,8 @@
 pub mod texture;
 mod shader;
 mod draw;
+mod readback;
+use readback::ReadbackRing;
 use draw::{create_depth_res, DepthRes};
 
 use raw_window_handle::RawDisplayHandle;
@@ -601,6 +603,18 @@ struct MipEntry {
     sampler: wgpu::Sampler,
 }
 
+/// Descriptor-set cache key. Texture ids are monotonically increasing and
+/// never reused, and the sampler tuple fully describes the cached sampler, so
+/// this uniquely identifies a bind group for the lifetime of the uniform arena.
+#[derive(Clone, Hash, PartialEq, Eq)]
+pub(crate) struct BindGroupKey {
+    pub pip_idx: usize,
+    pub uniform_offset: u64,
+    pub uniform_size: u64,
+    /// (texture id, filter, wrap, mip_linear)
+    pub images: Vec<(u32, u8, u8, bool)>,
+}
+
 pub struct GraphicsContext {
     shaders: Vec<ShaderRes>,
     pipelines: Vec<PipelineRes>,
@@ -633,7 +647,14 @@ pub struct GraphicsContext {
     present_pipeline: wgpu::RenderPipeline,
     present_bgl: wgpu::BindGroupLayout,
     present_sampler: wgpu::Sampler,
+    /// Cached descriptor set for the fullscreen present pass (default texture size, surface format).
+    present_bg_cache: Option<(u32, u32, wgpu::TextureFormat, Arc<wgpu::BindGroup>)>,
     mip_pipeline_cache: Mutex<HashMap<wgpu::TextureFormat, Arc<MipEntry>>>,
+    /// Cached descriptor sets. Rebuilding a VkDescriptorSet for every draw call
+    /// every frame was the main CPU cost of the Vulkan backend on Android.
+    bind_group_cache: HashMap<BindGroupKey, Arc<wgpu::BindGroup>>,
+    bind_group_gen: u64,
+    readback: ReadbackRing,
     /// Reusable uniform buffer shared by draw passes. Queue writes are ordered
     /// between submits, so each pass can overwrite it from offset 0 safely.
     pub(crate) uniform_arena: Option<Arc<wgpu::Buffer>>,
@@ -718,6 +739,9 @@ impl GraphicsContext {
             self.queue.submit(Some(encoder.finish()));
             self.default_tex = Some(res.clone());
             self.default_size = (w, h);
+            // The default texture keeps id 0 (gl_internal_id ABI), so bump the
+            // generation to invalidate any cached bind groups holding its view.
+            texture::TEXTURE_GEN.fetch_add(1, std::sync::atomic::Ordering::Release);
         }
         self.default_tex.clone().unwrap()
     }

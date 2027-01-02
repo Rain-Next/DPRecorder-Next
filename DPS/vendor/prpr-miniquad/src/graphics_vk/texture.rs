@@ -180,6 +180,9 @@ impl TextureRes {
 
 static NEXT_ID: AtomicU32 = AtomicU32::new(1);
 static TEXTURES: OnceLock<Mutex<HashMap<u32, Arc<TextureRes>>>> = OnceLock::new();
+/// Bumped whenever a texture is inserted/removed/recreated so cached bind
+/// groups never keep stale VkImage views alive after a chart reload.
+pub(crate) static TEXTURE_GEN: AtomicU64 = AtomicU64::new(0);
 
 fn registry() -> &'static Mutex<HashMap<u32, Arc<TextureRes>>> {
     TEXTURES.get_or_init(|| Mutex::new(HashMap::new()))
@@ -191,10 +194,12 @@ pub(crate) fn lookup_texture(id: u32) -> Option<Arc<TextureRes>> {
 
 pub(crate) fn insert_texture(res: Arc<TextureRes>) {
     registry().lock().unwrap().insert(res.id, res);
+    TEXTURE_GEN.fetch_add(1, Ordering::Release);
 }
 
 pub(crate) fn remove_texture(id: u32) {
     registry().lock().unwrap().remove(&id);
+    TEXTURE_GEN.fetch_add(1, Ordering::Release);
 }
 
 fn wgpu_format(format: TextureFormat) -> wgpu::TextureFormat {
@@ -279,12 +284,19 @@ fn create_res(
     format: TextureFormat,
     filter: FilterMode,
     wrap: TextureWrap,
+    access: TextureAccess,
     bytes: Option<&[u8]>,
 ) -> Arc<TextureRes> {
     let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
     let w = width.max(1);
     let h = height.max(1);
-    let mip_levels = mip_levels_for(w, h);
+    // Render targets are never mipmapped; allocating a full chain for every
+    // chart/effect target wastes ~33% VRAM and driver initialisation time.
+    let mip_levels = if access == TextureAccess::RenderTarget {
+        1
+    } else {
+        mip_levels_for(w, h)
+    };
     let device = ctx.vk_device().clone();
     let queue = ctx.vk_queue().clone();
     let texture = device.create_texture(&wgpu::TextureDescriptor {
@@ -510,7 +522,7 @@ impl Texture {
 
     pub fn new(
         ctx: &mut Context,
-        _access: TextureAccess,
+        access: TextureAccess,
         bytes: Option<&[u8]>,
         params: TextureParams,
     ) -> Texture {
@@ -528,6 +540,7 @@ impl Texture {
             params.format,
             params.filter,
             params.wrap,
+            access,
             bytes,
         );
         Texture {

@@ -1790,6 +1790,9 @@ async fn render_main(cmd: bool, cli: &CliArgs) -> Result<i32> {
     }
     #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
     let mut readback_buf: Vec<u8> = vec![0u8; packed_byte_size];
+    /// 已写入 ffmpeg 的帧数；Vulkan 读回是流水线化的，可能落后渲染帧 1~3 帧。
+    #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
+    let mut readback_emitted: u64 = 0;
 
     if ipc {
         send(IPCEvent::RenderFrame(video_frames));
@@ -1976,33 +1979,50 @@ async fn render_main(cmd: bool, cli: &CliArgs) -> Result<i32> {
                 read_w = vw;
                 read_h = vh;
             }
-            let read_len = (read_w as usize) * (read_h as usize) * 4;
-            if readback_buf.len() < read_len {
-                readback_buf.resize(read_len, 0);
-            }
-            if !gl.quad_context.read_render_target_pixels(
+            // 只提交异步读回，不等整个 GPU 队列排空：渲染和 ffmpeg 输入可以并行。
+            if !gl.quad_context.submit_render_target_readback(
                 readback_id,
                 0,
                 0,
                 read_w as i32,
                 read_h as i32,
-                &mut readback_buf[..read_len],
             ) {
-                bail!("PBO 读回失败（第 {frame} 帧，GPU(wgpu) 读回失败）");
+                bail!("Vulkan 读回提交失败（第 {frame} 帧）");
             }
-            if !gpu_yuv && READBACK_FLIP.load(AtomicOrdering::Relaxed) {
-                // 高性能模式：读回后按行上下翻转（等价于原 GL 路径的 GPU flip）。
-                let stride = (read_w as usize) * 4;
-                for y in 0..(read_h as usize) / 2 {
-                    let a = y * stride;
-                    let b = (read_h as usize - 1 - y) * stride;
-                    for i in 0..stride {
-                        readback_buf.swap(a + i, b + i);
+            // 首帧等一次灌满流水线，之后稳态只做 Maintain::Poll 非阻塞取出。
+            let mut wait_first = readback_emitted == 0;
+            loop {
+                if readback_emitted > frame {
+                    break;
+                }
+                let ready = if wait_first {
+                    wait_first = false;
+                    gl.quad_context.wait_ready_readback_into(&mut readback_buf)
+                } else {
+                    gl.quad_context.take_ready_readback_into(&mut readback_buf)
+                };
+                if !ready {
+                    break;
+                }
+                if !gpu_yuv && READBACK_FLIP.load(AtomicOrdering::Relaxed) {
+                    // 高性能模式：读回后按行上下翻转（等价于原 GL 路径的 GPU flip）。
+                    let stride = (read_w as usize) * 4;
+                    for y in 0..(read_h as usize) / 2 {
+                        let a = y * stride;
+                        let b = (read_h as usize - 1 - y) * stride;
+                        for i in 0..stride {
+                            readback_buf.swap(a + i, b + i);
+                        }
                     }
                 }
+                input.write_all(&readback_buf[..byte_size])?;
+                if ipc {
+                    send(IPCEvent::Frame);
+                }
+                readback_emitted += 1;
             }
-            input.write_all(&readback_buf[..byte_size])?;
         }
+        #[cfg(any(target_arch = "wasm32", target_env = "ohos"))]
         if ipc {
             send(IPCEvent::Frame);
         }
@@ -2028,6 +2048,30 @@ async fn render_main(cmd: bool, cli: &CliArgs) -> Result<i32> {
                 glDeleteTextures(1, &flip_tex);
             }
         }
+    }
+    // Vulkan 读回是流水线化的：最后一帧渲染完后可能还有 1~3 帧在途，
+    // 必须按序收尾写满 video_frames 帧，否则成片尾部缺帧、音画错位。
+    #[cfg(all(not(target_arch = "wasm32"), not(target_env = "ohos")))]
+    while readback_emitted < video_frames {
+        if !gl.quad_context.wait_ready_readback_into(&mut readback_buf) {
+            bail!("Vulkan 读回收尾失败（第 {readback_emitted} 帧）");
+        }
+        if !gpu_yuv && READBACK_FLIP.load(AtomicOrdering::Relaxed) {
+            let stride = (vw as usize) * 4;
+            let h = if yuv_pack.is_some() { yuv_height as usize } else { vh as usize };
+            for y in 0..h / 2 {
+                let a = y * stride;
+                let b = (h - 1 - y) * stride;
+                for i in 0..stride {
+                    readback_buf.swap(a + i, b + i);
+                }
+            }
+        }
+        input.write_all(&readback_buf[..byte_size])?;
+        if ipc {
+            send(IPCEvent::Frame);
+        }
+        readback_emitted += 1;
     }
     drop(input);
     if cmd {

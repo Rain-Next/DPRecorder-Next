@@ -65,13 +65,13 @@ pub struct ExportState {
     pub height: u32,
     pub fps: f64,
     pub total_frames: u32,
-    /// 当前帧号（0-based）。
+    /// 已渲染并提交读回的帧数（下一帧的 0-based 帧号）。
     pub frame: u32,
+    /// 已投递给转换 worker 的帧数；读回流水线允许它落后 `frame` 1~3 帧。
+    emitted: u32,
     /// 离屏渲染目标，分辨率 = `width × height`。
     pub target: RenderTarget,
-    /// 当前帧的 RGBA 读回缓冲（`width * height * 4` 字节）。
-    rgba_buf: Vec<u8>,
-    /// 丢帧时留用的空闲 RGBA 缓冲，避免反复分配几十 MB。
+    /// 空闲 RGBA 缓冲，避免反复分配几十 MB。
     idle_rgba: Option<Vec<u8>>,
     /// 因编码/转换跟不上而主动丢弃的帧数。
     dropped: Arc<AtomicU64>,
@@ -91,7 +91,6 @@ impl ExportState {
         let width = width & !1;
         let height = height & !1;
         let target = render_target(width, height);
-        let rgba_len = (width * height * 4) as usize;
         let yuv_len = (width * height * 3 / 2) as usize;
 
         let topo = sched::topology();
@@ -292,8 +291,8 @@ impl ExportState {
             fps,
             total_frames,
             frame: 0,
+            emitted: 0,
             target,
-            rgba_buf: vec![0u8; rgba_len],
             idle_rgba: None,
             dropped,
             ready,
@@ -308,40 +307,73 @@ impl ExportState {
         self.frame as f64 / self.fps.max(1.0)
     }
 
-    /// 渲染结果读回 RGBA，投给转换 worker。返回 `true` 表示还有下一帧。
-    pub fn capture_frame(&mut self) -> bool {
-        let (w, h) = (self.width as i32, self.height as i32);
-        {
-            // 从离屏渲染目标的颜色纹理读回 RGBA（行序与 GL 读回一致：第 0 行是画面底行）。
-            let id = internal_id(self.target);
-            let ctx = unsafe { macroquad::window::get_internal_gl() }.quad_context;
-            if !ctx.read_render_target_pixels(id, 0, 0, w, h, &mut self.rgba_buf) {
-                self.rgba_buf.fill(0);
-            }
-        }
-        // 优先复用丢帧时留下的空闲缓冲，其次复用 worker 归还的缓冲；都没有才新分配。
-        let mut recycled = self.idle_rgba.take().unwrap_or_else(|| {
+    fn take_rgba_buffer(&mut self) -> Vec<u8> {
+        self.idle_rgba.take().unwrap_or_else(|| {
             self.buf_rx.try_recv().unwrap_or_else(|_| {
                 vec![0u8; (self.width * self.height * 4) as usize]
             })
-        });
-        std::mem::swap(&mut self.rgba_buf, &mut recycled);
-        let rgba = recycled;
+        })
+    }
+
+    fn emit_rgba(&mut self, rgba: Vec<u8>) {
+        let seq = self.emitted;
         if let Some(tx) = &self.job_tx {
             // 阻塞发送：在途帧满时等转换 worker 取走任务；整条管线满时最终会等编码器，
             // 避免软件编码慢时静默丢帧。通道断开只在导出收尾发生，此时丢弃即可。
-            if tx.send(ConvertJob {
+            let _ = tx.send(ConvertJob {
                 rgba,
-                seq: self.frame,
+                seq,
                 total: self.total_frames,
                 width: self.width,
                 height: self.height,
-            }).is_err() {
-                // 收尾阶段通道已关闭：不递增 frame 以外的状态，继续让调用方走完循环。
+            });
+        }
+        self.emitted += 1;
+    }
+
+    /// 提交本帧的异步读回，并把已完成的在途帧按序投给转换 worker。
+    /// 返回 `true` 表示渲染或读回还有帧未处理完。
+    pub fn capture_frame(&mut self) -> bool {
+        let (w, h) = (self.width as i32, self.height as i32);
+        let id = internal_id(self.target);
+        let ctx = unsafe { macroquad::window::get_internal_gl() }.quad_context;
+        // 只提交 GPU -> CPU 拷贝，不等 GPU 排空：渲染线程立刻可以去画下一帧。
+        // 行序与 GL 读回一致：第 0 行是画面底行。
+        ctx.submit_render_target_readback(id, 0, 0, w, h);
+        self.frame += 1;
+
+        // 首帧预热：等一次让流水线灌满，之后稳态只做非阻塞 poll。
+        if self.emitted == 0 {
+            let mut buf = self.take_rgba_buffer();
+            if ctx.wait_ready_readback_into(&mut buf) {
+                self.emit_rgba(buf);
+            } else {
+                self.idle_rgba = Some(buf);
             }
         }
-        self.frame += 1;
-        self.frame < self.total_frames
+        loop {
+            if self.emitted >= self.frame {
+                break;
+            }
+            let mut buf = self.take_rgba_buffer();
+            if !ctx.take_ready_readback_into(&mut buf) {
+                self.idle_rgba = Some(buf);
+                break;
+            }
+            self.emit_rgba(buf);
+        }
+        // 所有帧已渲染提交：排空读回流水线，保证 total_frames 帧全部入队后 finish()。
+        if self.frame >= self.total_frames {
+            while self.emitted < self.total_frames {
+                let mut buf = self.take_rgba_buffer();
+                if !ctx.wait_ready_readback_into(&mut buf) {
+                    self.idle_rgba = Some(buf);
+                    break;
+                }
+                self.emit_rgba(buf);
+            }
+        }
+        self.frame < self.total_frames || self.emitted < self.total_frames
     }
 
     /// 等全部转换与编码线程处理完队列里的帧（导出结束 / 取消时调用）。
