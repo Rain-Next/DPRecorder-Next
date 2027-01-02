@@ -367,7 +367,7 @@ function upsample(composed: Uint8Array, bw: number, bh: number): MaskTexture {
       active[(py + 1) * stride + wi] = ((active[(py + 1) * stride + wi] ?? 0) | bits) >>> 0;
     }
   }
-  // 官方遮罩的边缘环带就是一圈 2× 过采样格（半格像素），再往外算外发光
+  // 原版遮罩的边缘环带就是一圈 2× 过采样格（半格像素），再往外算外发光
   const passes = 1;
   let ping = active;
   let pong = new Uint32Array(active.length);

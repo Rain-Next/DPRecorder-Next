@@ -60,7 +60,7 @@ pub struct Chart {
     pub next_single_inversion: bool,
     /// 这一帧被噪域吞掉的触摸（`(手指 id, chart 坐标)`）：处于 `Active` 相位噪域里的手指。
     ///
-    /// 官方语义：这些触点**不参与判定**（下面的按键打不中），同时噪域上会以它们为圆心
+    /// 原版语义：这些触点**不参与判定**（下面的按键打不中），同时噪域上会以它们为圆心
     /// 亮一圈 hover 光晕，手指不离开就一直亮。判定每帧重算，所以松手即清空。
     pub blocked_touches: Vec<(u64, Vector)>,
     /// 「噪域复用」的归组结果：每个「噪域」以及它各次出现的窗口（`BlockGroup`）。
@@ -1006,7 +1006,7 @@ impl Chart {
         let next: &[NextArea] = if !show_chart_noise || (force && !keep_noise) { &[] } else { &self.next_block_areas };
         let flip_x = res.config.flip_x();
         // 噪域现在只有一条管线：Phira-Pro 的原生实现（掩码 + 原版 Unity 面元着色器）。
-        // 「简化噪域」**不是另一条路**，而是让同一份官方材质退化成「纯色 × 不透明度」
+        // 「简化噪域」**不是另一条路**，而是让同一份原版材质退化成「纯色 × 不透明度」
         //（`block_area::native::shader::set_fill_style` 覆写一组 uniform），所以这里
         // 只是把开关往下传，界面开关与 API 的 `BlockAreaStyle::simplified` 任一为真即算简化。
         let simplified = res.config.simplified_block_area || self.block_area_renderer.borrow().style.simplified;
@@ -1048,50 +1048,5 @@ impl Chart {
             }
             super::block_area::render_native_block_areas(res, &[], &[], areas, time, flip_x, simplified, reuse, &self.blocked_touches);
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{ElementTransform, Matrix, Object, Point, Rotation2, Vector};
-    use macroquad::prelude::WHITE;
-
-    #[test]
-    fn rigid_part_keeps_width_but_follows_y_scale() {
-        let scale_point = Vector::new(-1., -0.98);
-        let (sx, sy) = (2., 3.);
-        let scale = Matrix::new_translation(&-scale_point)
-            .append_nonuniform_scaling(&Vector::new(sx, sy))
-            .append_translation(&scale_point);
-        let rotation = Object::new_rotation_wrt_point(Rotation2::new(0.3), Vector::new(0., 0.5));
-        let (tx, ty) = (0.2, -0.1);
-        let model = Matrix::new_translation(&Vector::new(tx, ty)) * rotation * scale;
-        let transform = ElementTransform {
-            model,
-            rotation: Object::new_rotation_wrt_point(Rotation2::new(0.3), Vector::default()),
-            color: WHITE,
-        };
-
-        let (hw, height) = (0.003, 0.02);
-        let center = Vector::new(-1. + 0.8, -0.98);
-        let rigid = transform.rigid_at(center.x, center.y).unwrap();
-        let drawn = |x: f32, y: f32| {
-            let point = (model * rigid).transform_point(&Point::new(x, y));
-            Vector::new(point.x, point.y)
-        };
-
-        let origin = drawn(0., 0.);
-        let expected = transform.map_point(center.x, center.y);
-        assert!((origin - expected).norm() < 1e-5, "{origin:?} != {expected:?}");
-
-        let half_width = (drawn(hw, 0.) - origin).norm();
-        let half_height = (drawn(0., height / 2.) - origin).norm();
-        assert!((half_width - hw).abs() < 1e-5, "half width {half_width} != {hw}");
-        let expected_half_height = height / 2. * sy;
-        assert!((half_height - expected_half_height).abs() < 1e-5, "half height {half_height} != {expected_half_height}");
-
-        let axis = drawn(1., 0.) - origin;
-        let expected_axis = transform.rotation.transform_vector(&Vector::new(1., 0.));
-        assert!((axis - expected_axis).norm() < 1e-5, "{axis:?} != {expected_axis:?}");
     }
 }

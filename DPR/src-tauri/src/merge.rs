@@ -95,7 +95,7 @@ async fn build_merged(paths: &[PathBuf], scratch: &Path) -> Result<(String, Vec<
     }
 
     // 基谱是最后选的那张。不同曲目可以拼，但格式必须一致 —— 谱面文本是按条目照搬的，
-    // rpe 与官方格式的 JSON 结构对不上。
+    // rpe 与原版格式的 JSON 结构对不上。
     let base_index = sources.len() - 1;
     let base = &sources[base_index];
     for source in &sources {
@@ -163,19 +163,19 @@ pub(crate) fn detect_format(info: &ChartInfo, text: &str) -> Result<Format> {
         Some(ChartFormat::Rpe) => Ok(Format::Rpe),
         Some(ChartFormat::Pgr) => Ok(Format::Pgr),
         Some(ChartFormat::Pec) | Some(ChartFormat::Pbc) => {
-            bail!("只有 rpe 与官方格式的谱面能做这一步（pec / pbc 不支持）")
+            bail!("只有 rpe 与原版格式的谱面能做这一步（pec / pbc 不支持）")
         }
         Some(ChartFormat::Rizline) => {
-            bail!("只有 rpe 与官方格式的谱面能做这一步（rizline 的判定线随时间变形，不能按条目合并）")
+            bail!("只有 rpe 与原版格式的谱面能做这一步（rizline 的判定线随时间变形，不能按条目合并）")
         }
         None => sniff_format(text),
     }
 }
 
-/// 与 `GameScene` 载入谱面时的判别一致：rpe 的谱面 JSON 有 `META`，官方格式没有。
+/// 与 `GameScene` 载入谱面时的判别一致：rpe 的谱面 JSON 有 `META`，原版格式没有。
 fn sniff_format(text: &str) -> Result<Format> {
     if !text.starts_with('{') {
-        bail!("只有 rpe 与官方格式的谱面能做这一步（pec / pbc 不支持）");
+        bail!("只有 rpe 与原版格式的谱面能做这一步（pec / pbc 不支持）");
     }
     Ok(if text.contains("\"META\"") {
         Format::Rpe

@@ -233,6 +233,13 @@ pub struct RenderConfig {
     pub render_ui_bar: bool,
     /// Milthm 界面：游玩界面换成 Milthm 的外观（HUD、圆形按键、判定线柔光、背景压暗、噪声命中特效）。
     pub render_ui_milthm: bool,
+    /// 旧版 UI：游玩界面换成 Phigros 1.0.0 的外观（左上暂停键、底部曲名条、七位分数、
+    /// 顶部进度条与 42 帧命中特效）。素材取自 `appendant.old.zip`。
+    pub render_ui_old: bool,
+    /// 旧版 UI 的打击特效大小倍率：42 帧命中序列的边长，默认 0.6，1 = 参考工程原大小。
+    pub old_hit_fx_scale: f32,
+    /// 旧版 UI 的背景模糊度（%）：背景图高斯模糊半径占宽高之和的百分比，0 = 不模糊。
+    pub old_bg_blur: f32,
     /// Milthm 界面的打击特效大小倍率：命中圈直径与散射细条粗细一起乘，1 = 参考工程原大小。
     pub milthm_hit_fx_scale: f32,
     /// Milthm 界面的粒子散射范围倍率：细条飞出的距离与下沉量一起乘，1 = 参考工程原距离。
@@ -536,17 +543,17 @@ pub struct RenderConfig {
     pub score_total: u32,
     /// 「预览开始时间」（秒，默认 0）
     pub preview_start: f64,
-    /// 「预览结束时间」（秒，默认 0 = 到谱面结尾）
-    pub preview_end: f64,
+    /// 「预览结束时间」（秒，默认空 = 完全预览）
+    pub preview_end: Option<f64>,
     /// 「谱面偏移」（**秒**，界面上按毫秒编辑，默认 0）；渲染时与谱面文件自身的偏移相加。
     /// 只走谱面信息（`ChartInfo.offset`）通道，`to_config()` 不写进引擎配置 —— 否则引擎会把两边相加
     pub offset: f64,
 
     pub render_block_area: bool,
     pub simplified_block_area: bool,
-    /// 「噪域打击光晕」：按键被判中时在噪域上点亮一圈光晕（官方游玩时的触摸 hover 效果）
+    /// 「噪域打击光晕」：按键被判中时在噪域上点亮一圈光晕（原版游玩时的触摸 hover 效果）
     pub block_area_hover: bool,
-    /// 「噪域打击光晕半径」：光晕作用半径，基准与官方一致（0.5）
+    /// 「噪域打击光晕半径」：光晕作用半径，基准与原版一致（0.5）
     pub block_area_hover_radius: f32,
     /// 「简化噪域文字」：简化噪域时把噪域编号印在每个方块正中心
     pub simplified_block_area_text: bool,
@@ -578,8 +585,8 @@ pub struct RenderConfig {
     /// 「噪域颜色」：简化噪域的颜色，默认 `#E61A1A`
     #[serde(with = "crate::color_hex")]
     pub block_area_color: [f32; 3],
-    /// 「噪域颜色」：普通（完整）噪域的颜色，只取它的**色相**去整体旋转官方配色
-    ///（饱和度与明度保持官方值）；默认 `#E61A1A` ⇒ 旋转 0 ⇒ 与改动前逐位一致
+    /// 「噪域颜色」：普通（完整）噪域的颜色，只取它的**色相**去整体旋转原版配色
+    ///（饱和度与明度保持原版值）；默认 `#E61A1A` ⇒ 旋转 0 ⇒ 与改动前逐位一致
     #[serde(with = "crate::color_hex")]
     pub block_area_normal_color: [f32; 3],
     #[serde(with = "crate::color_hex")]
@@ -600,48 +607,48 @@ pub struct RenderConfig {
     pub block_area_spark: bool,
     pub block_area_noise_blotch: bool,
     pub block_area_displace_strength: f32,
-    /// 「取色半径」：噪域从周围取色时把取色点再推开的倍数（默认 1.0 = 官方行为）
+    /// 「取色半径」：噪域从周围取色时把取色点再推开的倍数（默认 1.0 = 原版行为）
     pub block_area_color_radius: f32,
-    /// 「背景混入」：填充里露出底下画面的比例（默认 0.667 = 官方行为，0 = 纯填充色）
+    /// 「背景混入」：填充里露出底下画面的比例（默认 0.667 = 原版行为，0 = 纯填充色）
     pub block_area_fill_strength: f32,
     pub block_area_pixel_scale: f32,
     pub block_area_displace_speed: f32,
     pub block_area_noise_radius: f32,
     pub block_area_noise_smoothness: f32,
     pub block_area_edge_noise: f32,
-    /// 「边界不透明度」：噪域外圈描边的 alpha（默认 0.8 = 官方）
+    /// 「边界不透明度」：噪域外圈描边的 alpha（默认 0.8 = 原版）
     pub block_area_edge_opacity: f32,
-    /// 「边界颜色」：噪域描边的颜色；`None` = 官方描边色（跟着「噪域颜色」的色相走）
+    /// 「边界颜色」：噪域描边的颜色；`None` = 原版描边色（跟着「噪域颜色」的色相走）
     #[serde(default, skip_serializing_if = "Option::is_none", with = "crate::color_hex::option")]
     pub block_area_edge_color: Option<[f32; 3]>,
-    /// 「辉光强度」：描边外侧那圈辉光的强度（默认 0.8 = 官方）
+    /// 「辉光强度」：描边外侧那圈辉光的强度（默认 0.8 = 原版）
     pub block_area_glow_intensity: f32,
-    /// 「辉光颜色」：辉光的颜色；`None` = 官方辉光色
+    /// 「辉光颜色」：辉光的颜色；`None` = 原版辉光色
     #[serde(default, skip_serializing_if = "Option::is_none", with = "crate::color_hex::option")]
     pub block_area_glow_color: Option<[f32; 3]>,
-    /// 「流光速度」：噪域表面那道光扫过的速度（默认 37.9 = 官方，0 = 关掉）
+    /// 「流光速度」：噪域表面那道光扫过的速度（默认 37.9 = 原版，0 = 关掉）
     pub block_area_shine_speed: f32,
-    /// 「流光亮度」：流光叠在噪域上的亮度（默认 0.12 = 官方）
+    /// 「流光亮度」：流光叠在噪域上的亮度（默认 0.12 = 原版）
     pub block_area_shine_brightness: f32,
-    /// 「未激活不透明度」：还没到生效时间的噪域块的 alpha（默认 0.4 = 官方）
+    /// 「未激活不透明度」：还没到生效时间的噪域块的 alpha（默认 0.4 = 原版）
     pub block_area_disabled_opacity: f32,
-    /// 「取色模糊」：场景快照的模糊半径（单位快照纹素，默认 0 = 官方单点取色）
+    /// 「取色模糊」：场景快照的模糊半径（单位快照纹素，默认 0 = 原版单点取色）
     pub block_area_color_blur: f32,
-    /// 「噪点演化速度」：噪声图案本身的变化速度（默认 0.03 = 官方，0 = 静止）
+    /// 「噪点演化速度」：噪声图案本身的变化速度（默认 0.03 = 原版，0 = 静止）
     pub block_area_noise_evo_speed: f32,
-    /// 「火花颜色」：火花点阵的颜色；`None` = 官方火花色
+    /// 「火花颜色」：火花点阵的颜色；`None` = 原版火花色
     #[serde(default, skip_serializing_if = "Option::is_none", with = "crate::color_hex::option")]
     pub block_area_spark_color: Option<[f32; 3]>,
-    /// 「火花强度」：火花点阵的密度 / 亮度（默认 5.69 = 官方）
+    /// 「火花强度」：火花点阵的密度 / 亮度（默认 5.69 = 原版）
     pub block_area_spark_opacity: f32,
-    /// 「火花抖动」：火花点阵沿噪声位移的幅度（默认 0.2 = 官方）
+    /// 「火花抖动」：火花点阵沿噪声位移的幅度（默认 0.2 = 原版）
     pub block_area_spark_hue_shift: f32,
-    /// 「火花位移」：火花采样噪声的缩放（默认 2.39 = 官方）
+    /// 「火花位移」：火花采样噪声的缩放（默认 2.39 = 原版）
     pub block_area_spark_displace: f32,
-    /// 「噪域色调」：噪域自身的染色；`None` = 官方红
+    /// 「噪域色调」：噪域自身的染色；`None` = 原版红
     #[serde(default, skip_serializing_if = "Option::is_none", with = "crate::color_hex::option")]
     pub block_area_noise_tint: Option<[f32; 3]>,
-    /// 「明暗对比」：填充里噪声阴影的浓度（默认 0.411 = 官方，0 = 纯色填充）
+    /// 「明暗对比」：填充里噪声阴影的浓度（默认 0.411 = 原版，0 = 纯色填充）
     pub block_area_displace_blend: f32,
     pub direct_block_hollow: bool,
     /// 「噪域扭曲」：关掉后噪域不扭曲（填充位移与边缘破碎归零），只剩纯色/场景快照 + 透明度
@@ -658,7 +665,7 @@ pub struct RenderConfig {
     pub judge_range_alpha: f32,
     #[serde(with = "crate::color_hex")]
     pub judge_range_color: [f32; 3],
-    /// 判定范围与噪域重合的部分是否让给噪域（官方行为 = 开）
+    /// 判定范围与噪域重合的部分是否让给噪域（原版行为 = 开）
     pub judge_range_noise_occlusion: bool,
     /// 「拖影效果」：只保留最近几帧的残影（引擎侧见 `DPS` 的 `Resource::keep_target`）
     pub preserve_framebuffer: bool,

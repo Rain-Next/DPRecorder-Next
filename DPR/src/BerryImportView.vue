@@ -54,7 +54,7 @@ interface BerryEntry {
   charter: string;
   /** 难度名：`REALITY` / `ILLUSION` / `TWIST` / `RUIN`，由谱面文件名后缀认出来 */
   difficulty: string;
-  /** 谱面里写的 `Level`（官方谱面是占位的 0） */
+  /** 谱面里写的 `Level`（原版谱面是占位的 0） */
   level: number;
   notes: number;
   holds: number;

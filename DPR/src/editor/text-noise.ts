@@ -335,7 +335,7 @@ export function clipsOf(lane: DraftLane): DraftClip[] {
  * 一个片段铺出来的噪域方块。
  *
  * 时间取片段自己的起止，且**出现即点亮**：`appear` 与 `enable` 是同一个时刻，不走渐显，
- * 也不会在点亮前闪那三下（那三下是官方谱面噪域的「准备」提示）；到点整块收掉。
+ * 也不会在点亮前闪那三下（那三下是原版谱面噪域的「准备」提示）；到点整块收掉。
  */
 export function clipBlockAreas(lane: DraftLane, clip: DraftClip, aspect = NOISE_ASPECT, fallback?: NoiseMaterial | null): BlockAreaEntry[] {
   const effect = clip.effect;

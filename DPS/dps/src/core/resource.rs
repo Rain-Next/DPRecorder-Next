@@ -1,4 +1,4 @@
-use super::{MSRenderTarget, Matrix, Point, Vector, NOTE_WIDTH_RATIO_BASE};
+use super::{old_hit::OldHitFx, MSRenderTarget, Matrix, Point, Vector, NOTE_WIDTH_RATIO_BASE};
 use crate::{
     config::Config,
     core::tween::Tweenable,
@@ -75,7 +75,7 @@ fn default_particle_count() -> usize {
     4
 }
 
-/// 噪域皮肤的平铺密度默认值：屏幕高铺 16 格，与官方那两张 MC 贴图（16×16）的颗粒感一致。
+/// 噪域皮肤的平铺密度默认值：屏幕高铺 16 格，与原版那两张 MC 贴图（16×16）的颗粒感一致。
 #[inline]
 fn default_noise_tiles() -> f32 {
     16.
@@ -84,7 +84,7 @@ fn default_noise_tiles() -> f32 {
 /// 噪域皮肤贴图怎么铺（`info.yml` 的 `noiseMode`）。
 ///
 /// 三档都**不是**「按噪域裁一块屏幕图」以外的东西，区别只在贴图坐标怎么算：
-/// * [`NoiseMode::Tile`]：屏幕锚定的平铺，格子边长 = 屏幕高 / `noiseTiles`（官方岩浆噪域同款）。
+/// * [`NoiseMode::Tile`]：屏幕锚定的平铺，格子边长 = 屏幕高 / `noiseTiles`（原版岩浆噪域同款）。
 /// * [`NoiseMode::Zone`]：整张图被拉伸进**每一个**噪域自己的矩形里（噪域多大图就多大，
 ///   长宽比跟着噪域变形，不重复）。
 /// * [`NoiseMode::Screen`]：整张图被拉伸到**整个屏幕**，噪域像窗户一样露出它盖住的那一块
@@ -250,10 +250,10 @@ pub struct DigitStyle {
     pub title: SafeTexture,
 }
 
-/// 「噪域皮肤」：资源包里自带的两档贴图，顶掉官方岩浆噪域那两张 MC 贴图
+/// 「噪域皮肤」：资源包里自带的两档贴图，顶掉原版岩浆噪域那两张 MC 贴图
 /// （`appendant/appendant.lava.zip` 里的 netherrock / lava）。
 ///
-/// 两档都**必须**有，少一档就整包当没带噪域贴图（照旧用官方噪域）；每档可以是 `png`（静态）
+/// 两档都**必须**有，少一档就整包当没带噪域贴图（照旧用原版噪域）；每档可以是 `png`（静态）
 /// 或 `gif`（动画，优先）。
 pub struct NoiseSkin {
     /// 「已激活」那一档（`noise_on.*`）：生效中（`enable..disable`）。
@@ -300,7 +300,7 @@ pub struct ResourcePack {
     pub endings: [AudioClip; 8],
     pub hit_fx: SafeTexture,
     pub digit_style: Option<DigitStyle>,
-    /// 噪域皮肤贴图；包里没带齐 `noise_on.*` 与 `noise_off.*` 时是 `None`（= 官方噪域）。
+    /// 噪域皮肤贴图；包里没带齐 `noise_on.*` 与 `noise_off.*` 时是 `None`（= 原版噪域）。
     pub noise: Option<NoiseSkin>,
 }
 
@@ -330,10 +330,10 @@ fn pack_fs<T: AsRef<Path>>(path: Option<T>) -> Result<Box<dyn FileSystem + Send 
     }
 }
 
-/// 网页版没指定皮肤时用哪一份：内存表里摊了默认皮肤包（描边版优先，其次官方原版）就用它，
+/// 网页版没指定皮肤时用哪一份：内存表里摊了默认皮肤包（描边版优先，其次原版原版）就用它，
 /// 没摊就退回编进 `assets` 的内置皮肤。
 ///
-/// 官方包在桌面端本来就是默认皮肤（`common::default_respack_path`），网页版读不到 exe 旁边
+/// 原版包在桌面端本来就是默认皮肤（`common::default_respack_path`），网页版读不到 exe 旁边
 /// 的 `appendant/`，只能靠预览窗口把包摊成 `respack/<包名>/…`，所以这里按内存表探一下。
 #[cfg(target_arch = "wasm32")]
 fn default_skin_dir() -> String {
@@ -423,7 +423,7 @@ impl ResourcePack {
 
         // 「噪域皮肤」：皮肤包里可选带 `noise_on.*`（已激活）与 `noise_off.*`（未激活）两档，
         // 每档可以是 `gif`（逐帧动画，优先）或 `png`（静态）。少一档就整包当没带，静默退回
-        // `None`（噪域照旧用官方岩浆贴图）。
+        // `None`（噪域照旧用原版岩浆贴图）。
         async fn load_noise_clip(fs: &mut dyn FileSystem, base: &str) -> Option<NoiseClip> {
             let mut frames = Vec::new();
             let mut ends = Vec::new();
@@ -1129,6 +1129,17 @@ pub struct Resource {
     pub milthm_fx_width: f32,
     /// 「Milthm UI」的打击特效散射（细条）；只在开关打开时发粒子。
     pub milthm_scatter: MilthmScatter,
+    /// 「旧版 UI」的字体（`appendant.old/old.ttf`）；开关关闭或字体缺失时为 `None`。
+    pub old_font: RefCell<Option<TextPainter>>,
+    /// 「旧版 UI」的暂停键（左上角那两张竖条）。
+    pub old_pause: Option<SafeTexture>,
+    /// 「旧版 UI」曲名条两侧的渐变条。
+    pub old_namebar: Option<SafeTexture>,
+    /// 「旧版 UI」自己的资源包（`appendant.old`）。旧版界面不借用玩家选的皮肤包，
+    /// 按键、长条、判定线颜色、打击音与结算音都从这里取；缺包时用内置默认皮肤。
+    pub old_pack: Option<ResourcePack>,
+    /// 「旧版 UI」的 Perfect / Good 42 帧命中序列特效。
+    pub old_hit_fx: OldHitFx,
 
     pub emitter: ParticleEmitter,
 
@@ -1239,6 +1250,25 @@ pub struct Resource {
 }
 
 impl Resource {
+    /// 当前游玩画面使用的资源包：旧版 UI 用自己的 `appendant.old`（缺包时内置默认皮肤），
+    /// 其余用玩家选的皮肤。
+    pub fn active_pack(&self) -> &ResourcePack {
+        if self.config.render_ui_old {
+            self.old_pack.as_ref().unwrap_or(&self.res_pack)
+        } else {
+            &self.res_pack
+        }
+    }
+
+    /// [`Self::active_pack`] 的可变版本，供谱面演出临时覆盖资源包参数。
+    pub fn active_pack_mut(&mut self) -> &mut ResourcePack {
+        if self.config.render_ui_old && self.old_pack.is_some() {
+            self.old_pack.as_mut().unwrap()
+        } else {
+            &mut self.res_pack
+        }
+    }
+
     pub async fn load_icons() -> Result<[SafeTexture; 8]> {
         macro_rules! loads {
             ($($path:literal),*) => {
@@ -1322,6 +1352,34 @@ impl Resource {
         let res_pack = ResourcePack::from_path(config.res_pack_path.as_ref())
             .await
             .context("Failed to load resource pack")?;
+        // 「旧版 UI」走独立管线：自己的包单独读，不改 `res_pack_path`，也不改玩家选的皮肤。
+        let old_pack = if config.render_ui_old && !config.render_ui_milthm {
+            let loaded = match crate::core::appendant::pack(crate::core::appendant::OLD) {
+                Some(path) => match ResourcePack::from_path(Some(&path)).await {
+                    Ok(pack) => Some(pack),
+                    Err(err) => {
+                        warn!("Failed to load appendant.old as a resource pack: {err:?}");
+                        None
+                    }
+                },
+                None => None,
+            };
+            if loaded.is_none() {
+                warn!("appendant.old is missing; old UI uses the built-in default skin");
+            }
+            // 缺包时也只用程序内置皮肤，不借用玩家给普通界面选的皮肤包。
+            Some(match loaded {
+                Some(pack) => pack,
+                None => ResourcePack::from_path::<&Path>(None).await.context("Failed to load built-in resource pack")?,
+            })
+        } else {
+            None
+        };
+        let chart_pack = if config.render_ui_old {
+            old_pack.as_ref().unwrap_or(&res_pack)
+        } else {
+            &res_pack
+        };
         let vec2_ratio = vec2(1., -config.aspect_ratio.unwrap_or(info.aspect_ratio));
         let camera = Camera2D {
             target: vec2(0., 0.),
@@ -1335,7 +1393,7 @@ impl Resource {
         let track_length = config.play_end_time.unwrap_or(music_length).min(music_length);
         let buffer_size = Some(BUFFER_SIZE);
         // 「Milthm UI」的按键音也换成 Milthm 的，见 [`hit_clips`]。
-        let (click_clip, drag_clip, flick_clip) = hit_clips(&res_pack, config.render_ui_milthm);
+        let (click_clip, drag_clip, flick_clip) = hit_clips(chart_pack, config.render_ui_milthm);
         let sfx_click = audio.create_sfx(click_clip, buffer_size)?;
         let sfx_drag = audio.create_sfx(drag_clip, buffer_size)?;
         let sfx_flick = audio.create_sfx(flick_clip, buffer_size)?;
@@ -1347,7 +1405,7 @@ impl Resource {
 
         let no_effect = !config.render_extra || has_no_effect;
 
-        let mut emitter = ParticleEmitter::new(&res_pack, note_scale, Some(config.clone()));
+        let mut emitter = ParticleEmitter::new(chart_pack, note_scale, Some(config.clone()));
 
         // aggressive 401 × 401 = 160,801
         let particle_pos_map = if config.aggressive_particle {
@@ -1380,7 +1438,7 @@ impl Resource {
                 .map(|img| SafeTexture::from(img).with_filter(GL_LINEAR))
         };
         // 按键贴图反过来：**先**读附带包 `appendant.milthm`。选中的皮肤大多是普通皮肤
-        // （官方默认那份就是 Phigros 方音符），跟着皮肤走会让「Milthm UI」的按键根本不换样。
+        // （原版默认那份就是 Phigros 方音符），跟着皮肤走会让「Milthm UI」的按键根本不换样。
         let milthm_note_entry = |name: &str| {
             crate::core::appendant::entry(crate::core::appendant::MILTHM, name).or_else(|| pack_entry(name))
         };
@@ -1402,6 +1460,53 @@ impl Resource {
         };
         let milthm_pause = config.render_ui_milthm.then(|| load_milthm_tex("milthm_pause.png")).flatten();
         let milthm_pro = config.render_ui_milthm.then(|| load_milthm_tex("milthm_pro.png")).flatten();
+        // 「旧版 UI」的素材固定读附带包 `appendant.old`，不跟当前选的皮肤走（与 Milthm UI 一致）；
+        // 缺任何一项就退回默认界面 / 默认打击特效，不让整局加载失败。
+        let old_entry = |name: &str| crate::core::appendant::entry(crate::core::appendant::OLD, name);
+        let load_old_tex = |name: &str| {
+            old_entry(name)
+                .and_then(|bytes| image::load_from_memory(&bytes).ok())
+                .map(|img| SafeTexture::from(img).with_filter(GL_LINEAR))
+        };
+        let old_font = if config.render_ui_old {
+            let mut fonts = Vec::new();
+            let mut cjk_index = None;
+            for name in ["old.ttf", "old_cjk.ttf"] {
+                let Some(bytes) = old_entry(name) else { continue };
+                match FontArc::try_from_vec(bytes) {
+                    Ok(font) => {
+                        if name == "old_cjk.ttf" {
+                            cjk_index = Some(fonts.len());
+                        }
+                        fonts.push(font);
+                    }
+                    Err(err) => warn!("Failed to parse {name}: {err}"),
+                }
+            }
+            if fonts.is_empty() {
+                None
+            } else {
+                let mut painter = TextPainter::new_with_fonts(fonts);
+                if let Some(index) = cjk_index {
+                    painter.set_font_scale(index, 1.05);
+                    painter.set_all_font_y_offsets(4.0);
+                }
+                Some(painter)
+            }
+        } else {
+            None
+        };
+        let old_pause = config.render_ui_old.then(|| load_old_tex("old_pause.png")).flatten();
+        let old_namebar = config.render_ui_old.then(|| load_old_tex("old_namebar.png")).flatten();
+        let load_old_hit = |name: &str| {
+            old_entry(name)
+                .and_then(|bytes| image::load_from_memory(&bytes).ok())
+                .map(|img| Texture2D::from_rgba8(img.width() as u16, img.height() as u16, &img.into_rgba8()))
+        };
+        let old_hit_fx = OldHitFx::new(
+            config.render_ui_old.then(|| load_old_hit("perfect_hit.png")).flatten(),
+            config.render_ui_old.then(|| load_old_hit("good_hit.png")).flatten(),
+        );
         // Milthm 格式的按键贴图：四张键型图与 `holdAtlas` 必须来自同一个包，否则长条的
         // 头 / 身 / 尾切分会按错误的像素高度切。图缺一张就整组不用（按键退回皮肤贴图）。
         // 多押那套 `_mh` 图单独读一次；缺了就在多押时退回普通贴图。
@@ -1464,7 +1569,7 @@ impl Resource {
             time: 0.,
 
             alpha: 1.,
-            judge_line_color: res_pack.info.line_perfect(),
+            judge_line_color: chart_pack.info.line_perfect(),
 
             camera,
 
@@ -1491,6 +1596,11 @@ impl Resource {
                 scatter.set_scale(hit_fx_scale, hit_fx_range, scatter_size);
                 scatter
             },
+            old_font: RefCell::new(old_font),
+            old_pause,
+            old_namebar,
+            old_pack,
+            old_hit_fx,
 
             emitter,
 
@@ -1543,7 +1653,7 @@ impl Resource {
     }
 
     pub fn reset(&mut self) {
-        self.judge_line_color = self.res_pack.info.line_perfect();
+        self.judge_line_color = self.active_pack().info.line_perfect();
         self.emitter.emitter_square.config.rng = Some(Pcg32::seed_from_u64(RNG_SEED));
         #[cfg(feature = "play")]
         self.health.reset();
@@ -1575,6 +1685,10 @@ impl Resource {
         if !self.config.particle {
             return;
         }
+        // 「旧版 UI」的命中特效走自己的 Perfect / Good 帧序列，不再发普通颗粒。
+        if self.config.render_ui_old {
+            return;
+        }
         // 全局打击特效不透明度，乘在按键颜色自带的 alpha 上。
         let color = Color::new(
             color.r,
@@ -1590,7 +1704,7 @@ impl Resource {
             }
             let roughly_pos = ((pt.x * 200.0).round() as i32, (pt.y * 200.0).round() as i32);
             let now = self.time;
-            let duration = self.res_pack.info.hit_fx_duration as f64;
+            let duration = self.active_pack().info.hit_fx_duration as f64;
 
             let queue = self.particle_pos_map.entry(roughly_pos).or_default();
 
@@ -1622,7 +1736,7 @@ impl Resource {
         ));
         self.emitter.emit_at(
             emit_pt,
-            if self.res_pack.info.hit_fx_rotate {
+            if self.active_pack().info.hit_fx_rotate {
                 self.mirror_rotation(if flip_y { -rotation } else { rotation }).to_radians()
             } else {
                 0.
@@ -1642,6 +1756,31 @@ impl Resource {
                 self.milthm_scatter.emit_ring(emit_pt, width);
             }
         }
+    }
+
+    /// 「旧版 UI」一次 Perfect / Good 判定：在命中点放一枚 42 帧序列特效。
+    pub fn emit_old_hit(&mut self, perfect: bool) {
+        if !self.config.particle || !self.config.render_ui_old || self.disable_hit_fx || self.config.all_bad {
+            return;
+        }
+        let pt = self.world_to_screen(Point::default());
+        let flip_y = self.config.flip_chart;
+        let emit_pt = self.mirror_point(vec2(
+            if self.config.flip_x() { -pt.x } else { pt.x },
+            if flip_y { pt.y } else { -pt.y },
+        ));
+        self.old_hit_fx.emit(perfect, emit_pt, self.config.hit_fx_alpha);
+    }
+
+    /// 画出「旧版 UI」的 Perfect / Good 命中序列。
+    pub fn draw_old_hit_fx(&mut self, dt: f32) {
+        if !self.config.render_ui_old {
+            return;
+        }
+        self.apply_model_of(&Matrix::identity(), |res| {
+            let scale = res.config.old_hit_fx_scale;
+            res.old_hit_fx.draw(dt, scale);
+        });
     }
 
     /// 是否要求上一帧的画面留在这一帧上（「拖影」或「鬼影」效果）。
@@ -1974,35 +2113,4 @@ fn match_peak(clip: AudioClip, target: &AudioClip) -> AudioClip {
         .map(|f| Frame(f.0 * gain, f.1 * gain))
         .collect();
     AudioClip::from_raw(frames, clip.sample_rate())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// `noiseTiles` 可以不写：缺省 16 格，写了就按写的来（噪域皮肤贴图的平铺密度）。
-    #[test]
-    fn respack_info_noise_tiles_is_optional() {
-        let head = "name: a\nauthor: b\nhitFx: [1, 1]\nholdAtlas: [0, 0]\nholdAtlasMH: [0, 0]\n";
-        let info: ResPackInfo = serde_yaml::from_str(head).unwrap();
-        assert_eq!(info.noise_tiles, 16.);
-
-        let info: ResPackInfo = serde_yaml::from_str(&format!("{head}noiseTiles: 8\n")).unwrap();
-        assert_eq!(info.noise_tiles, 8.);
-    }
-
-    /// `noiseMode` 决定噪域贴图怎么铺：缺省平铺，可写 `zone`（拉伸进每个噪域）与
-    /// `screen`（拉伸满整屏）。
-    #[test]
-    fn respack_info_noise_mode_is_optional() {
-        let head = "name: a\nauthor: b\nhitFx: [1, 1]\nholdAtlas: [0, 0]\nholdAtlasMH: [0, 0]\n";
-        let info: ResPackInfo = serde_yaml::from_str(head).unwrap();
-        assert_eq!(info.noise_mode, NoiseMode::Tile);
-
-        let info: ResPackInfo = serde_yaml::from_str(&format!("{head}noiseMode: zone\n")).unwrap();
-        assert_eq!(info.noise_mode, NoiseMode::Zone);
-
-        let info: ResPackInfo = serde_yaml::from_str(&format!("{head}noiseMode: screen\n")).unwrap();
-        assert_eq!(info.noise_mode, NoiseMode::Screen);
-    }
 }

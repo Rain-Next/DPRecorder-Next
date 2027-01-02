@@ -198,7 +198,7 @@ const RENDER_CONFIG_KEYS: &[&str] = &[
     "judgeRangeLength", "judgeRangeColor", "renderPendingNote", "pendingNoteColor", "noteBounce", "noteBounceAmplitude", "noteBouncePhase", "noteBounceOmega",
     "noteBounceAbsolute", "blockAreaLava", "noiseNote", "noiseNoteTint", "noiseLine", "noiseLineTint", "flipChart", "flipUi",
     "blockAreaForcePosition", "blockAreaForceShow", "blockAreaForceInvert", "blockAreaForceKeepNoise", "blockAreaForceHeight", "blockAreaForceWidth", "blockAreaForceTime", "blockAreaForceDelay",
-    "roman", "chinese", "noteOutline", "renderUiMilthm", "milthmHitFxScale", "milthmHitFxRange", "milthmScatterSize", "milthmHoldFxInterval",
+    "roman", "chinese", "noteOutline", "renderUiMilthm", "oldHitFxScale", "oldBgBlur", "milthmHitFxScale", "milthmHitFxRange", "milthmScatterSize", "milthmHoldFxInterval",
     "speed", "mirrorAngle", "judgeRangeFadeTime",
 ];
 

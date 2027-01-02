@@ -216,6 +216,11 @@ const RENDER_ITEM = {
   renderUiCombo: { widget: 'checkbox' },
   renderUiBar: { widget: 'checkbox' },
   renderUiMilthm: { widget: 'checkbox' },
+  renderUiOld: { widget: 'checkbox' },
+  oldHitFxScale: {
+    enabled: (ui) => ui.particle && ui.renderUiOld, widget: 'number', unit: '倍', range: '> 0' },
+  oldBgBlur: {
+    enabled: (ui) => ui.renderUiOld, widget: 'number', unit: '%', range: '≥ 0' },
   milthmHitFxScale: {
     enabled: (ui) => ui.particle && ui.renderUiMilthm, widget: 'number', unit: '倍', range: '> 0' },
   milthmHitFxRange: {
@@ -559,7 +564,16 @@ const CHART = {
     note: '控件在谱面信息里，值存在内部槽 ui.scoreTotal（整数）',
   },
   previewStart: { widget: 'number', unit: '秒', range: '≥ 0' },
-  previewEnd: { widget: 'number', unit: '秒', note: '0 = 到谱面结尾' },
+  previewEnd: {
+    widget: 'number', unit: '秒',
+    note: '界面留空 = null（完全预览）；旧配置里的 0 也按留空显示',
+    toConfig: (ui) => {
+      const n = parseFloat(ui.previewEnd);
+      return Number.isFinite(n) ? n : null;
+    },
+    toUi: (value) => (value ? String(value) : ''),
+    range: '> 0',
+  },
   offset: {
     widget: 'derived',
     uiKey: 'offsetUi',
@@ -793,7 +807,7 @@ const BLOCK_AREA = {
   blockAreaNoiseSmoothness: { widget: 'number', range: '> 0' },
   blockAreaEdgeNoise: { widget: 'number', range: '≥ 0' },
   blockAreaEdgeOpacity: { widget: 'number', range: '0~1' },
-  /** 留空 = 官方描边色（仍跟着「噪域颜色」的色相走）；填了 HEX 就固定用它。 */
+  /** 留空 = 原版描边色（仍跟着「噪域颜色」的色相走）；填了 HEX 就固定用它。 */
   blockAreaEdgeColor: {
     widget: 'color',
     toUi: (value) => (value ? rgbToHex(value) : ''),
@@ -801,7 +815,7 @@ const BLOCK_AREA = {
     format: '#RRGGBB',
   },
   blockAreaGlowIntensity: { widget: 'number', range: '≥ 0' },
-  /** 留空 = 官方辉光色（同样跟着「噪域颜色」的色相走）。 */
+  /** 留空 = 原版辉光色（同样跟着「噪域颜色」的色相走）。 */
   blockAreaGlowColor: {
     widget: 'color',
     toUi: (value) => (value ? rgbToHex(value) : ''),
@@ -813,7 +827,7 @@ const BLOCK_AREA = {
   blockAreaDisabledOpacity: { widget: 'number', range: '0~1' },
   blockAreaColorBlur: { widget: 'number', range: '≥ 0' },
   blockAreaNoiseEvoSpeed: { widget: 'number', range: '≥ 0' },
-  /** 留空 = 官方火花色。 */
+  /** 留空 = 原版火花色。 */
   blockAreaSparkColor: {
     widget: 'color',
     toUi: (value) => (value ? rgbToHex(value) : ''),
@@ -823,7 +837,7 @@ const BLOCK_AREA = {
   blockAreaSparkOpacity: { widget: 'number', range: '≥ 0' },
   blockAreaSparkHueShift: { widget: 'number', range: '≥ 0' },
   blockAreaSparkDisplace: { widget: 'number', range: '≥ 0' },
-  /** 留空 = 官方红。 */
+  /** 留空 = 原版红。 */
   blockAreaNoiseTint: {
     widget: 'color',
     toUi: (value) => (value ? rgbToHex(value) : ''),

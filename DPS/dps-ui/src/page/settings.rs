@@ -22,14 +22,14 @@ const ITEM_HEIGHT: f32 = 0.058;
 /// 层级、灰显条件都照搬那边（生成自 `tools/gen_chart_panel.py`）。
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum SettingListType {
+    /// 玩家：头像、RKS、名字与课题颜色。
+    Player,
     /// 网络联机、延迟与校准、音量、判定与提示，以及恢复默认配置。
     General,
     /// 元素：渲染哪些物件。
     Elements,
     /// 界面：画幅、淡出、背景与屏幕。
     Interface,
-    /// 玩家：头像、RKS、名字与课题颜色。
-    Player,
     /// 按键：缩放、透明度、长条、弹跳。
     Keys,
     /// 判定线与判定范围、打击特效。
@@ -48,10 +48,10 @@ impl SettingListType {
     /// 侧栏与面板标题用的 ftl 键（都在 `home.ftl`）。
     pub fn label(self) -> &'static str {
         match self {
+            Self::Player => "player",
             Self::General => "general-settings",
             Self::Elements => "elements",
             Self::Interface => "interface",
-            Self::Player => "player",
             Self::Keys => "keys",
             Self::JudgeLine => "judge-line",
             Self::Judgment => "judgment",
@@ -529,6 +529,54 @@ fn shown_all(windows: CustomJudgeWindows, index: usize) -> f32 {
     }
 }
 
+/// 把「元素」到「更多」以及「判定机制」的配置恢复为默认值。
+///
+/// 「资源包」「玩家」「设置」页里的参数保持原样；`mods` 里自动播放等不在这几页
+/// 上的位也不动，只恢复判定机制页的四位和自定义判定窗口。
+fn reset_lower_settings(config: &mut Config) {
+    let mut defaults = Config::default();
+    for &(tab, start, end) in chart_panel::CHART_TABS {
+        if tab == "player" {
+            continue;
+        }
+        for row in &chart_panel::ROWS_CHART[start..end] {
+            // `flipScreen` 是两张开关的合并显示，生成表不给它字段引用。
+            if row.key == "flipScreen" {
+                config.flip_chart = defaults.flip_chart;
+                config.flip_ui = defaults.flip_ui;
+                continue;
+            }
+            // 这一项同时显示在「设置」页，属于上面那组，恢复时保持不动。
+            if row.key == "renderDoubleHint" {
+                continue;
+            }
+            if let (Some(mut dst), Some(src)) = (
+                chart_panel::chart_ref(config, row.key),
+                chart_panel::chart_ref(&mut defaults, row.key),
+            ) {
+                dst.copy_from(&src);
+            }
+        }
+    }
+    config
+        .mods
+        .set(Mods::FULL_SCREEN_JUDGE, defaults.mods.contains(Mods::FULL_SCREEN_JUDGE));
+    config.mods.set(Mods::STRICT_JUDGE, defaults.mods.contains(Mods::STRICT_JUDGE));
+    config.mods.set(Mods::CUSTOM_JUDGE, defaults.mods.contains(Mods::CUSTOM_JUDGE));
+    config.mods.set(Mods::SWEEP_JUDGE, defaults.mods.contains(Mods::SWEEP_JUDGE));
+    config.judge_custom_windows = defaults.judge_custom_windows;
+    // 隐藏起来的「按键描边」与 Milthm 选项仍属于「更多」，恢复时一并回到默认值。
+    config.note_outline = defaults.note_outline;
+    config.render_ui_milthm = defaults.render_ui_milthm;
+    config.render_ui_old = defaults.render_ui_old;
+    config.old_hit_fx_scale = defaults.old_hit_fx_scale;
+    config.old_bg_blur = defaults.old_bg_blur;
+    config.milthm_hit_fx_scale = defaults.milthm_hit_fx_scale;
+    config.milthm_hit_fx_range = defaults.milthm_hit_fx_range;
+    config.milthm_scatter_size = defaults.milthm_scatter_size;
+    config.milthm_hold_fx_interval = defaults.milthm_hold_fx_interval;
+}
+
 /// 「通用」页：联机、延迟与校准、音量、判定与提示，底部是恢复默认配置。
 struct GeneralList {
     offline_btn: DRectButton,
@@ -638,16 +686,12 @@ impl GeneralList {
             return Ok(Some(true));
         }
         if self.reset_btn.touch(touch, t) {
-            // 整份配置换回默认值；全屏、音量这些运行时状态要立刻跟着改。
+            // 只恢复「元素」到「更多」及判定机制页；设置页自己的项保持原样。
             Dialog::plain(tl!("reset-defaults"), tl!("reset-defaults-confirm"))
                 .buttons(vec![tl!("cancel").to_string(), tl!("reset").to_string()])
                 .listener(|pos| {
                     if pos == 1 {
-                        let data = get_data_mut();
-                        data.config = Default::default();
-                        #[cfg(any(target_os = "windows", target_os = "linux"))]
-                        macroquad::window::set_fullscreen(data.config.fullscreen_mode);
-                        BGM_VOLUME_UPDATED.store(true, Ordering::Relaxed);
+                        reset_lower_settings(&mut get_data_mut().config);
                         if let Err(err) = save_data() {
                             show_error(err);
                         }
@@ -887,6 +931,33 @@ enum ExtRef<'a> {
     FO(&'a mut Option<f32>),
 }
 
+impl<'a> ExtRef<'a> {
+    /// 把另一个引用指向的值复制过来；同一次恢复里两边都由同一张生成表产出，变体一致。
+    fn copy_from<'b>(&mut self, other: &ExtRef<'b>)
+    where
+        'b: 'a,
+    {
+        match (self, other) {
+            (Self::B(a), Self::B(b)) => **a = **b,
+            (Self::F(a), Self::F(b)) => **a = **b,
+            (Self::D(a), Self::D(b)) => **a = **b,
+            (Self::U(a), Self::U(b)) => **a = **b,
+            (Self::US(a), Self::US(b)) => **a = **b,
+            (Self::T(a), Self::T(b)) => **a = (**b).clone(),
+            (Self::C(a), Self::C(b)) => **a = **b,
+            (Self::CO(a), Self::CO(b)) => **a = **b,
+            (Self::G(ag, ab), Self::G(bg, bb)) => {
+                **ag = **bg;
+                **ab = **bb;
+            }
+            (Self::TR(a), Self::TR(b)) => (**a).judge_range_fade_time = (**b).judge_range_fade_time,
+            (Self::CC(a), Self::CC(b)) => **a = (**b).clone(),
+            (Self::FO(a), Self::FO(b)) => **a = (**b).clone(),
+            _ => {}
+        }
+    }
+}
+
 // 谱面页改用生成的 `chart_panel::chart_ref`；这张旧表保留给还没搬过去的分组。
 #[allow(dead_code)]
 fn ext_ref<'a>(config: &'a mut Config, key: &str) -> Option<ExtRef<'a>> {
@@ -911,6 +982,7 @@ fn ext_ref<'a>(config: &'a mut Config, key: &str) -> Option<ExtRef<'a>> {
         "renderUiBar" => ExtRef::B(&mut config.render_ui_bar),
         "renderExtra" => ExtRef::B(&mut config.render_extra),
         "renderUiMilthm" => ExtRef::B(&mut config.render_ui_milthm),
+        "renderUiOld" => ExtRef::B(&mut config.render_ui_old),
         "noiseNote" => ExtRef::B(&mut config.noise_note),
         "noiseNoteTint" => ExtRef::B(&mut config.noise_note_tint),
         "noiseLine" => ExtRef::B(&mut config.noise_line),

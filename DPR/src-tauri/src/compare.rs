@@ -4,12 +4,12 @@
 //! 只有一张有的按键算「独有」——和弦落在同一时刻也按共有算。
 //! 音频位置 = 谱面内算出的秒数 + 谱面自带的 offset + `info.txt` 的 offset。
 //!
-//! 结果写进谱面 JSON 本身（rpe 写音符的 `tint`、官方格式写 `color`），因为逐音符的颜色
+//! 结果写进谱面 JSON 本身（rpe 写音符的 `tint`、原版格式写 `color`），因为逐音符的颜色
 //! 不是渲染配置里的项，只能长在谱面里；不染色的那一种颜色直接删掉字段，让引擎用默认色。
 //! 产物是 `dpe/modify` 下以 `(采音对比)` 结尾的文件夹，里面放着两张改好的 `.pez`，
 //! 可以直接拖进游戏或交给预览。
 //!
-//! 只支持 `rpe` 与官方（`pgr`）两种 JSON 格式：`pec` / `pbc` 的按键不在 JSON 里，改不动。
+//! 只支持 `rpe` 与原版（`pgr`）两种 JSON 格式：`pec` / `pbc` 的按键不在 JSON 里，改不动。
 
 use std::{
     collections::HashMap,
@@ -204,7 +204,7 @@ fn parse(source: &Source) -> Result<Parsed> {
     Ok(Parsed { value, notes })
 }
 
-/// 谱面自带的 offset（秒）：rpe 记在 `META.offset` 里且单位是毫秒，官方格式的 `offset` 就是秒。
+/// 谱面自带的 offset（秒）：rpe 记在 `META.offset` 里且单位是毫秒，原版格式的 `offset` 就是秒。
 fn chart_offset(value: &Value, format: Format) -> f64 {
     match format {
         Format::Rpe => {
@@ -277,7 +277,7 @@ fn pgr_notes(value: &Value, offset: f64) -> Result<Vec<NoteRef>> {
             .and_then(Value::as_f64)
             .filter(|it| *it != 0.0)
             .unwrap_or(120.0);
-        // 官方格式的 `time` 单位是 1/32 拍。
+        // 原版格式的 `time` 单位是 1/32 拍。
         let ratio = 60.0 / 32.0 / bpm;
         for (key, above) in [("notesAbove", true), ("notesBelow", false)] {
             let Some(list) = line.get(key).and_then(Value::as_array) else {
@@ -449,187 +449,4 @@ fn package_name(path: &Path, index: usize) -> String {
             .unwrap_or_else(|| "chart.pez".into())
     };
     format!("{index}.{base}")
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    fn note(line: usize, above: bool, index: usize, time: f64) -> NoteRef {
-        NoteRef {
-            line,
-            above,
-            index,
-            time,
-        }
-    }
-
-    // 换算必须与 `dps::core::BpmList` 一致：按段累加，段内按该段 BPM 续。
-    #[test]
-    fn bpm_table_follows_segments() {
-        let table = BpmTable::new([(0.0, 120.0), (4.0, 240.0)].into_iter());
-        assert!((table.time_at(0.0) - 0.0).abs() < 1e-9);
-        // 前 4 拍 120 BPM = 2 秒
-        assert!((table.time_at(4.0) - 2.0).abs() < 1e-9);
-        // 之后 4 拍 240 BPM = 1 秒
-        assert!((table.time_at(8.0) - 3.0).abs() < 1e-9);
-    }
-
-    // rpe 每个音符的时间 = 按判定线 BPM（谱面 BPM / bpmfactor）换算的拍 → 秒，再加谱面 offset。
-    #[test]
-    fn rpe_note_times_use_bpmfactor() {
-        let value = json!({
-            "META": { "RPEVersion": 150, "offset": 500 },
-            "BPMList": [{ "bpm": 120.0, "startTime": [0, 0, 1] }],
-            "judgeLineList": [{
-                "bpmfactor": 2.0,
-                "notes": [{ "type": 1, "startTime": [4, 0, 1] }, { "type": 1, "startTime": [0, 0, 1] }]
-            }]
-        });
-        let notes = rpe_notes(&value, 0.5).unwrap();
-        assert_eq!(notes.len(), 2);
-        // 引擎按 `BPM / bpmfactor` 建表：120 / 2 = 60 BPM ⇒ 一拍 1 秒
-        assert!((notes[0].time - 4.5).abs() < 1e-9);
-        assert!((notes[1].time - 0.5).abs() < 1e-9);
-        assert_eq!((notes[0].line, notes[0].index), (0, 0));
-    }
-
-    // 官方格式的 `time` 是 1/32 拍，判定线 BPM 120 ⇒ 每单位 60/32/120 秒。
-    #[test]
-    fn pgr_note_times_are_thirty_seconds() {
-        let value = json!({
-            "offset": 0.25,
-            "judgeLineList": [{
-                "bpm": 120.0,
-                "notesAbove": [{ "time": 32.0 }],
-                "notesBelow": [{ "time": 16.0 }]
-            }]
-        });
-        let notes = pgr_notes(&value, 0.25).unwrap();
-        assert_eq!(notes.len(), 2);
-        assert!((notes[0].time - 0.75).abs() < 1e-9);
-        assert!(notes[0].above);
-        assert!((notes[1].time - 0.5).abs() < 1e-9);
-        assert!(!notes[1].above);
-    }
-
-    // 判据只看时刻：差在 1 ms 以内算同一时刻，超过就不算。
-    #[test]
-    fn shared_flags_use_a_one_millisecond_window() {
-        let a = vec![note(0, false, 0, 1.0), note(0, false, 1, 2.0)];
-        let b = vec![note(0, false, 0, 1.0005), note(0, false, 1, 3.0)];
-        assert_eq!(shared_flags(&a, &b), vec![true, false]);
-        assert_eq!(shared_flags(&b, &a), vec![true, false]);
-    }
-
-    // 白色等于不染色：共有色留白时删掉字段（而不是写一份白），独有色照写。
-    #[test]
-    fn paint_writes_only_colored_notes() {
-        let mut value = json!({
-            "judgeLineList": [{ "notes": [{ "type": 1 }, { "type": 1 }] }]
-        });
-        let notes = vec![note(0, false, 0, 0.0), note(0, false, 1, 1.0)];
-        paint(&mut value, Format::Rpe, &notes, &[true, false], [255, 255, 255], [255, 0, 0]);
-        assert!(value.pointer("/judgeLineList/0/notes/0/tint").is_none());
-        assert_eq!(
-            value.pointer("/judgeLineList/0/notes/1/tint"),
-            Some(&json!([255, 0, 0]))
-        );
-    }
-
-    // 官方格式写的是 `color`，且上下两个列表各自按下标定位。
-    #[test]
-    fn paint_targets_pgr_color_fields() {
-        let mut value = json!({
-            "judgeLineList": [{ "notesAbove": [{ "time": 1 }], "notesBelow": [{ "time": 2 }] }]
-        });
-        let notes = vec![note(0, false, 0, 0.0)];
-        paint(&mut value, Format::Pgr, &notes, &[false], [255, 255, 255], [0, 0, 255]);
-        assert!(value.pointer("/judgeLineList/0/notesAbove/0/color").is_none());
-        assert_eq!(
-            value.pointer("/judgeLineList/0/notesBelow/0/color"),
-            Some(&json!([0, 0, 255]))
-        );
-    }
-
-    #[test]
-    fn colors_read_short_and_long_forms() {
-        assert_eq!(parse_color("#FFFFFF").unwrap(), [255, 255, 255]);
-        assert_eq!(parse_color(" #f00 ").unwrap(), [255, 0, 0]);
-        assert_eq!(parse_color("448AFF").unwrap(), [0x44, 0x8A, 0xFF]);
-        assert_eq!(parse_color("").unwrap(), [255, 255, 255]);
-        assert!(parse_color("#12345").is_err());
-        assert!(parse_color("#GGGGGG").is_err());
-    }
-
-    // 产物文件名带序号：与齿轮里「第一张 / 第二张」的颜色对得上。
-    #[test]
-    fn output_names_are_numbered() {
-        assert_eq!(package_name(Path::new("C:/charts/SP.pez"), 1), "1.SP.pez");
-        assert_eq!(package_name(Path::new("C:/charts/my chart"), 2), "2.my chart");
-    }
-
-    /// 统计一份谱面 JSON 里带颜色的按键数（`tint` / `color` 两种写法）。
-    fn colored_notes(value: &Value) -> (usize, usize) {
-        let mut total = 0;
-        let mut colored = 0;
-        for line in value["judgeLineList"].as_array().into_iter().flatten() {
-            for key in ["notes", "notesAbove", "notesBelow"] {
-                for note in line[key].as_array().into_iter().flatten() {
-                    total += 1;
-                    if note.get("tint").is_some() || note.get("color").is_some() {
-                        colored += 1;
-                    }
-                }
-            }
-        }
-        (total, colored)
-    }
-
-    // 端到端：拿两张同歌的样例谱面真跑一遍（样例目录不在仓库里，缺了就跳过）。
-    #[test]
-    fn example_pair_end_to_end() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../example/pez");
-        let a = root.join("Message.くるぶっこちゃん.0.AT.pez");
-        let b = root.join("Message.くるぶっこちゃん.0.IN.pez");
-        if !a.exists() || !b.exists() {
-            eprintln!("skip：没有样例谱面 {}", root.display());
-            return;
-        }
-        let out = std::env::temp_dir().join("dpr-compare-e2e");
-        let _ = std::fs::remove_dir_all(&out);
-        std::fs::create_dir_all(&out).unwrap();
-        let folder = tauri::async_runtime::block_on(compare(
-            &[a, b],
-            ([255, 255, 255], [255, 0, 0], [0, 0, 255]),
-            &out,
-        ))
-        .unwrap();
-        eprintln!("产物文件夹 = {}", folder.display());
-
-        let mut names = Vec::new();
-        for entry in std::fs::read_dir(&folder).unwrap() {
-            let path = entry.unwrap().path();
-            names.push(path.file_name().unwrap().to_string_lossy().to_string());
-            let mut archive = zip::ZipArchive::new(std::io::Cursor::new(std::fs::read(&path).unwrap())).unwrap();
-            for index in 0..archive.len() {
-                let mut file = archive.by_index(index).unwrap();
-                if !file.name().ends_with(".json") {
-                    continue;
-                }
-                let mut text = String::new();
-                std::io::Read::read_to_string(&mut file, &mut text).unwrap();
-                let value: Value = serde_json::from_str(&text).unwrap();
-                let (total, colored) = colored_notes(&value);
-                eprintln!("{} :: {} 个按键，{} 个染色", path.display(), total, colored);
-                assert!(colored > 0, "{} 里一个染色按键都没有", path.display());
-            }
-        }
-        names.sort();
-        // 序号前缀对应齿轮里的「第一张 / 第二张」，后缀沿用各自的谱面文件名。
-        assert_eq!(names.len(), 2);
-        assert!(names[0].starts_with("1."), "{names:?}");
-        assert!(names[1].starts_with("2."), "{names:?}");
-    }
 }

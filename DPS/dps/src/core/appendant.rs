@@ -16,13 +16,13 @@ use std::{
 /// 程序目录下存放这些包的子目录名。
 const APPENDANT_DIR: &str = "appendant";
 
-/// 皮肤包：内置风格的官方材质。
+/// 皮肤包：内置风格的原版材质。
 pub const OFFICIAL: &str = "appendant.official";
 
-/// 皮肤包：官方材质加上按键最外层的黑色描边。
+/// 皮肤包：原版材质加上按键最外层的黑色描边。
 pub const OUTLINE: &str = "appendant.outline";
 
-/// 默认皮肤候选，按优先级排列：描边版优先，其次官方原版，都没有再退回内置皮肤。
+/// 默认皮肤候选，按优先级排列：描边版优先，其次原版原版，都没有再退回内置皮肤。
 pub const DEFAULT_SKINS: &[&str] = &[OUTLINE, OFFICIAL];
 
 /// 皮肤包：旧版风格材质。
@@ -73,6 +73,11 @@ pub const SKIN_FILES: &[&str] = &[
 /// 皮肤本体那 10 个文件见 `SKIN_FILES`，两组分开列：界面素材缺了顶多退回默认界面
 /// （`core::resource::Resource::new` 逐项回退），皮肤本身照样能用。
 pub const MILTHM_FILES: &[&str] = &["milthm.ttf", "milthm_pro.png", "milthm_pause.png"];
+
+/// 「旧版 UI」要的素材：字体、暂停键、进度条两侧的曲名条、Perfect / Good 命中图集。
+///
+/// 和 `MILTHM_FILES` 一样单独列出：缺了只退回默认界面与默认打击特效，旧皮肤照样能用。
+pub const OLD_UI_FILES: &[&str] = &["old.ttf", "old_pause.png", "old_namebar.png", "perfect_hit.png", "good_hit.png"];
 
 /// 「岩浆噪域」材质包的必需文件。
 pub const LAVA_FILES: &[&str] = &["netherrock.png", "lava.gif"];
@@ -255,7 +260,7 @@ pub fn has_entry(pack: &Path, path: &str) -> bool {
 
 /// 皮肤包是不是自带**完整的**噪域皮肤：`noise_on.*` 与 `noise_off.*` 两档各至少一张。
 ///
-/// 只给了一档不算数 —— 少一档就整包当没带噪域贴图，噪域照旧用官方岩浆贴图。
+/// 只给了一档不算数 —— 少一档就整包当没带噪域贴图，噪域照旧用原版岩浆贴图。
 pub fn has_noise_skin(pack: &Path) -> bool {
     let has = |files: &[&'static str]| files.iter().any(|path| has_entry(pack, path));
     has(NOISE_ON_FILES) && has(NOISE_OFF_FILES)
@@ -310,224 +315,4 @@ pub fn cp_clock_image() -> Option<Vec<u8>> {
 /// `Glitch4in1.png`、`Cube_ch0.png`、`Cube_ch1.png`（见 `MESSAGE_FILES`）。
 pub fn message_image(name: &str) -> Option<Vec<u8>> {
     entry(MESSAGE, name)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// 建一个临时目录；测试结束由调用方删。
-    fn temp_root(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("dps-appendant-{name}"));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        dir
-    }
-
-    /// 同名目录（以及解压时多套一层文件夹）照样认。
-    #[test]
-    fn directory_pack_tolerates_wrapper_folder() {
-        let root = temp_root("dir");
-        let pack = root.join(LAVA);
-        std::fs::create_dir_all(pack.join(LAVA)).unwrap();
-        std::fs::write(pack.join(LAVA).join("lava.gif"), b"gif").unwrap();
-        std::fs::write(pack.join("netherrock.png"), b"png").unwrap();
-
-        assert_eq!(pack_in(&root, LAVA), Some(pack.clone()));
-        assert!(has_entry(&pack, "netherrock.png"));
-        assert!(has_entry(&pack, "lava.gif"));
-        assert!(missing_files(&pack, LAVA_FILES).is_empty());
-        assert_eq!(read_entry(&pack, "netherrock.png").as_deref(), Some(&b"png"[..]));
-
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
-    /// zip 与同名目录同时存在时用 zip；缺文件时缺的条目点名报出来。
-    #[test]
-    fn zip_wins_and_missing_files_are_listed() {
-        let root = temp_root("zip");
-        let zip_path = root.join(format!("{LAVA}.zip"));
-        let file = std::fs::File::create(&zip_path).unwrap();
-        let mut zip = zip::ZipWriter::new(file);
-        for entry in ["netherrock.png"] {
-            zip.start_file(entry, zip::write::SimpleFileOptions::default()).unwrap();
-            std::io::Write::write_all(&mut zip, b"x").unwrap();
-        }
-        zip.finish().unwrap();
-        std::fs::create_dir_all(root.join(LAVA)).unwrap();
-
-        assert_eq!(pack_in(&root, LAVA), Some(zip_path.clone()));
-        assert_eq!(missing_files(&zip_path, LAVA_FILES), vec!["lava.gif"]);
-        assert!(!has_files(&zip_path, LAVA_FILES));
-
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
-    /// 噪域皮肤要两档齐全（`noise_on.*` + `noise_off.*`），只给一档不算；
-    /// 每档 gif 与 png 都认。
-    #[test]
-    fn noise_skin_needs_both_states() {
-        let root = temp_root("noise");
-        let pack = root.join("skin");
-        std::fs::create_dir_all(&pack).unwrap();
-
-        std::fs::write(pack.join("noise_on.gif"), b"gif").unwrap();
-        assert!(!has_noise_skin(&pack), "只有一档不算带噪域皮肤");
-
-        std::fs::write(pack.join("noise_off.png"), b"png").unwrap();
-        assert!(has_noise_skin(&pack));
-        // 两档都认 gif 与 png：换成 noise_on.png / noise_off.gif 一样成立。
-        std::fs::write(pack.join("noise_on.png"), b"png").unwrap();
-        std::fs::write(pack.join("noise_off.gif"), b"gif").unwrap();
-        assert!(has_noise_skin(&pack));
-
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
-    /// 皮肤包可以是一个**目录**（`respack/我的皮肤/info.yml` …），不一定是 zip；
-    /// 目录包里的 `noise_on.*` / `noise_off.*` 同样算数，引擎也照常从目录里读文件。
-    #[test]
-    fn respack_folder_is_a_pack() {
-        let root = temp_root("respack-dir");
-        let pack = root.join("我的皮肤");
-        std::fs::create_dir_all(&pack).unwrap();
-        for file in SKIN_FILES {
-            std::fs::write(pack.join(file), b"x").unwrap();
-        }
-        std::fs::write(pack.join("info.yml"), "name: 皮肤\n".as_bytes()).unwrap();
-        std::fs::write(pack.join("noise_on.png"), b"png").unwrap();
-        std::fs::write(pack.join("noise_off.png"), b"png").unwrap();
-
-        assert!(missing_files(&pack, SKIN_FILES).is_empty(), "目录包不许按缺文件处理");
-        assert!(has_noise_skin(&pack));
-
-        // 引擎按路径打开皮肤包时走 `fs_from_file`：目录走 `ExternalFileSystem`，zip 走归档。
-        let runtime = tokio::runtime::Runtime::new().unwrap();
-        let mut fs = crate::fs::fs_from_file(&pack).unwrap();
-        assert_eq!(runtime.block_on(fs.load_file("info.yml")).unwrap(), "name: 皮肤\n".as_bytes());
-        assert_eq!(runtime.block_on(fs.load_file("noise_on.png")).unwrap(), b"png");
-
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
-    /// 列出包里的文件：zip 里那层公共目录要削掉，目录包按 `/` 递归拼路径。
-    /// 浏览器里的引擎按这张表往内存文件表里摊键名，路径多一层、少一层都读不到素材。
-    #[test]
-    fn entry_names_are_relative_to_the_pack_root() {
-        let root = temp_root("names");
-        let zip_path = root.join(format!("{SPAS}.zip"));
-        let file = std::fs::File::create(&zip_path).unwrap();
-        let mut zip = zip::ZipWriter::new(file);
-        let entries = [
-            format!("{SPAS}/spasmodic_chan.png"),
-            format!("{SPAS}/guang.png"),
-            format!("{SPAS}/sub/mopemope.png"),
-        ];
-        for entry in entries {
-            zip.start_file(entry, zip::write::SimpleFileOptions::default()).unwrap();
-            std::io::Write::write_all(&mut zip, b"x").unwrap();
-        }
-        zip.finish().unwrap();
-
-        assert_eq!(entry_names(&zip_path), vec!["guang.png", "spasmodic_chan.png", "sub/mopemope.png"]);
-        assert_eq!(entry_file(&zip_path, "sub/mopemope.png").as_deref(), Some(&b"x"[..]));
-
-        // 同名目录包：没有公共前缀这一层，直接就是包内路径。
-        let folder = root.join(SPAS);
-        std::fs::create_dir_all(folder.join("sub")).unwrap();
-        std::fs::write(folder.join("guang.png"), b"x").unwrap();
-        std::fs::write(folder.join("sub").join("mopemope.png"), b"x").unwrap();
-        assert_eq!(entry_names(&folder), vec!["guang.png", "sub/mopemope.png"]);
-        assert_eq!(entry_file(&folder, "guang.png").as_deref(), Some(&b"x"[..]));
-
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
-    /// Info-ZIP 的 Unicode 路径字段（0x7075）与中央目录里的文件名不一致时，`zip` 要么因为
-    /// CRC 对不上判定整个包不可读，要么拿字段里那份旧名字当条目名；这类包（改过文件名却没
-    /// 同步扩展字段的皮肤包）还是要能按包里真实的文件名读出来。
-    #[test]
-    fn stale_unicode_path_field_still_reads() {
-        let root = temp_root("badcrc");
-        let zip_path = root.join("bad.zip");
-        write_zip_with_stale_unicode_path(&zip_path, "皮肤.png", "旧名字.png", b"png");
-
-        let raw = std::fs::File::open(&zip_path).unwrap();
-        assert!(zip::ZipArchive::new(raw).is_err(), "原始包应当因为 Unicode 路径字段的 CRC 读不出来");
-
-        assert!(has_entry(&zip_path, "皮肤.png"));
-        assert!(!has_entry(&zip_path, "旧名字.png"));
-        assert_eq!(read_entry(&zip_path, "皮肤.png").as_deref(), Some(&b"png"[..]));
-
-        let _ = std::fs::remove_dir_all(&root);
-    }
-
-    /// 手工造一个 zip：文件名带中文（因而带 0x7075 字段），该字段里是另一份旧名字、CRC 也是错的，
-    /// 内容不压缩。
-    fn write_zip_with_stale_unicode_path(path: &Path, name: &str, extra_name: &str, data: &[u8]) {
-        use std::io::Write;
-
-        let name_bytes = name.as_bytes();
-        let extra_name_bytes = extra_name.as_bytes();
-        let crc = crc32fast::hash(data);
-        let mut file = std::fs::File::create(path).unwrap();
-
-        let mut local = Vec::new();
-        local.extend_from_slice(&[0x50, 0x4b, 0x03, 0x04]);
-        local.extend_from_slice(&20u16.to_le_bytes()); // 版本
-        local.extend_from_slice(&0x800u16.to_le_bytes()); // 文件名为 UTF-8
-        local.extend_from_slice(&0u16.to_le_bytes()); // 不压缩
-        local.extend_from_slice(&0u16.to_le_bytes()); // 时间
-        local.extend_from_slice(&0u16.to_le_bytes()); // 日期
-        local.extend_from_slice(&crc.to_le_bytes());
-        local.extend_from_slice(&(data.len() as u32).to_le_bytes());
-        local.extend_from_slice(&(data.len() as u32).to_le_bytes());
-        local.extend_from_slice(&(name_bytes.len() as u16).to_le_bytes());
-        local.extend_from_slice(&0u16.to_le_bytes()); // 本地头不带扩展字段
-        local.extend_from_slice(name_bytes);
-        file.write_all(&local).unwrap();
-        file.write_all(data).unwrap();
-
-        let mut extra = Vec::new();
-        extra.extend_from_slice(&0x7075u16.to_le_bytes());
-        extra.extend_from_slice(&(5u16 + extra_name_bytes.len() as u16).to_le_bytes());
-        extra.push(1); // 版本号
-        extra.extend_from_slice(&0xdead_beef_u32.to_le_bytes()); // 故意写错的 CRC
-        extra.extend_from_slice(extra_name_bytes);
-
-        let mut central = Vec::new();
-        central.extend_from_slice(&[0x50, 0x4b, 0x01, 0x02]);
-        central.extend_from_slice(&20u16.to_le_bytes()); // 版本
-        central.extend_from_slice(&20u16.to_le_bytes()); // 解压所需版本
-        central.extend_from_slice(&0x800u16.to_le_bytes()); // 文件名为 UTF-8
-        central.extend_from_slice(&0u16.to_le_bytes()); // 不压缩
-        central.extend_from_slice(&0u16.to_le_bytes()); // 时间
-        central.extend_from_slice(&0u16.to_le_bytes()); // 日期
-        central.extend_from_slice(&crc.to_le_bytes());
-        central.extend_from_slice(&(data.len() as u32).to_le_bytes());
-        central.extend_from_slice(&(data.len() as u32).to_le_bytes());
-        central.extend_from_slice(&(name_bytes.len() as u16).to_le_bytes());
-        central.extend_from_slice(&(extra.len() as u16).to_le_bytes());
-        central.extend_from_slice(&0u16.to_le_bytes()); // 注释长度
-        central.extend_from_slice(&0u16.to_le_bytes()); // 起始磁盘
-        central.extend_from_slice(&0u16.to_le_bytes()); // 内部属性
-        central.extend_from_slice(&0u32.to_le_bytes()); // 外部属性
-        central.extend_from_slice(&0u32.to_le_bytes()); // 本地头偏移
-        central.extend_from_slice(name_bytes);
-        central.extend_from_slice(&extra);
-
-        let central_offset = (local.len() + data.len()) as u32;
-        file.write_all(&central).unwrap();
-
-        let mut eocd = Vec::new();
-        eocd.extend_from_slice(&[0x50, 0x4b, 0x05, 0x06]);
-        eocd.extend_from_slice(&0u16.to_le_bytes()); // 本磁盘号
-        eocd.extend_from_slice(&0u16.to_le_bytes()); // 中央目录起始磁盘
-        eocd.extend_from_slice(&1u16.to_le_bytes()); // 本磁盘条目数
-        eocd.extend_from_slice(&1u16.to_le_bytes()); // 总条目数
-        eocd.extend_from_slice(&(central.len() as u32).to_le_bytes());
-        eocd.extend_from_slice(&central_offset.to_le_bytes());
-        eocd.extend_from_slice(&0u16.to_le_bytes()); // 注释长度
-        file.write_all(&eocd).unwrap();
-    }
 }

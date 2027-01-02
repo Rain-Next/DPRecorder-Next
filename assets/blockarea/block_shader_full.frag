@@ -16,9 +16,9 @@ varying highp float clipHalfWidth;
 uniform int uLayer;
 uniform int uColored;
 uniform float uReadyExtra;
-// 本仓库新增（官方原件没有）：「噪域扭曲」里 snapshot 的降采样尺度（官方写死 6.0）。
+// 本仓库新增（原版原件没有）：「噪域扭曲」里 snapshot 的降采样尺度（原版写死 6.0）。
 uniform mediump float _SnapshotPixelScale;
-// 本仓库新增：「取色模糊」的半径（单位是快照纹素，0 = 官方单点取色）。
+// 本仓库新增：「取色模糊」的半径（单位是快照纹素，0 = 原版单点取色）。
 uniform mediump float _ColorBlur;
 uniform mediump sampler2D uActiveColors;
 uniform mediump sampler2D uDisabledColors;
@@ -29,15 +29,15 @@ uniform mediump sampler2D uMasks;
 uniform mediump sampler2D uScene;
 uniform mediump sampler2D uAuxMasks;
 uniform mediump sampler2D uNoiseTex;
-// 本仓库新增（官方原件没有）：「岩浆噪域」的填充贴图。
-// `_LavaMode` 0 = 关闭（逐位保持官方原样），1 = 填充色改成 `_LavaTex` 的屏幕平铺采样。
+// 本仓库新增（原版原件没有）：「岩浆噪域」的填充贴图。
+// `_LavaMode` 0 = 关闭（逐位保持原版原样），1 = 填充色改成 `_LavaTex` 的屏幕平铺采样。
 // 一个格子的边长 = 屏幕高 / `_LavaScale`（默认 16 ⇒ 720p 下 45px），纹理锚定屏幕：
 // 噪域移动/缩放时贴图从它下面滑过，不会跟着变形。Rust 侧按相位选 netherrack 或 lava 某帧。
 uniform mediump sampler2D _LavaTex;
 uniform mediump float _LavaMode;
 uniform mediump float _LavaScale;
 // 噪域皮肤（资源包自带 `noise_on.*` / `noise_off.*`）的贴图坐标怎么算，由 `_LavaUVMode` 选：
-// 0 = 平铺（`_LavaScale` 格锚定屏幕，官方岩浆噪域也走这条），
+// 0 = 平铺（`_LavaScale` 格锚定屏幕，原版岩浆噪域也走这条），
 // 1 = 一张图拉伸满整屏（噪域露出自己盖住的那一块），
 // 2 = 拉伸进每个噪域（`_LavaUV` 是 CPU 烘好的逐噪域局部坐标：每个噪域各显示一整张图）。
 uniform mediump sampler2D _LavaUV;
@@ -66,7 +66,7 @@ uniform 	mediump vec4 _EdgeColor;
 uniform 	mediump float _EdgeOpacity;
 uniform 	mediump vec4 _FillColor;
 uniform 	mediump float _FillStrength;
-// 本仓库新增（「火花层」）：背景混入调低时单独叠回去的火花权重，0 = 不加（官方）。
+// 本仓库新增（「火花层」）：背景混入调低时单独叠回去的火花权重，0 = 不加（原版）。
 uniform 	mediump float _SparkLayer;
 uniform 	mediump float _FillOpacity;
 uniform 	mediump vec4 _GlowColor;
@@ -203,7 +203,7 @@ mediump float u_xlat16_13;
     if (_LavaMode < 0.5) {
         u_xlat16_1.xyz = blockPalette(uDisabledFillColor.xyz, rgb) * vec3(uDisabledFillOpacity);
     } else {
-        // 透明底贴图（噪域皮肤）按 alpha 盖在官方填充色上：透明处保留原填充色。
+        // 透明底贴图（噪域皮肤）按 alpha 盖在原版填充色上：透明处保留原填充色。
         vec4 u_lava = texture2D(_LavaTex, lavaUV(sceneUV));
         u_xlat16_1.xyz = mix(blockPalette(uDisabledFillColor.xyz, rgb), u_lava.rgb, u_lava.a) * vec3(uDisabledFillOpacity);
     }
@@ -279,7 +279,7 @@ vec4 fullActive() {
         u_xlat33.xy = floor(u_xlat33.xy);
         u_xlat16.xy = u_xlat33.xy * u_xlat32.xx + u_xlat4.xx;
         u_xlat16.xy = u_xlat16.xy / _ScreenParams.xy;
-        // 「取色半径」：把取色点再推开多远（倍数）。1 = 官方行为（等于扭曲强度），0 = 只取原位颜色。
+        // 「取色半径」：把取色点再推开多远（倍数）。1 = 原版行为（等于扭曲强度），0 = 只取原位颜色。
         u_xlat16.xy = u_xlat1.xy * vec2(vec2(_DisplaceStrength, _DisplaceStrength)) * vec2(vec2(_ColorRadius, _ColorRadius)) + u_xlat16.xy;
         u_xlat33.xy = u_xlat1.xy * vec2(vec2(_SparkDisplaceIntensity, _SparkDisplaceIntensity)) + sparkUV.xy;
         u_xlat16_33 = texture2D(uSparkTex, u_xlat33.xy).x;
@@ -383,7 +383,7 @@ vec4 fullActive() {
         if (_LavaMode < 0.5) {
             u_xlat16_3.xyz = u_fillColor;
         } else {
-            // 透明底贴图（噪域皮肤）按 alpha 盖在官方填充色上：透明处保留原填充色。
+            // 透明底贴图（噪域皮肤）按 alpha 盖在原版填充色上：透明处保留原填充色。
             vec4 u_lava = texture2D(_LavaTex, lavaUV(sceneUV));
             u_xlat16_3.xyz = mix(u_fillColor, u_lava.rgb, u_lava.a);
         }
@@ -391,7 +391,7 @@ vec4 fullActive() {
         u_xlat16_3.xyz = vec3(_FillStrength) * u_xlat16_5.xyz + u_xlat16_3.xyz;
         // 「火花层」：合成里火花是跟场景快照混在一起的，背景混入调低后它也会跟着消失。
         // 这里按被抽掉的权重把原始火花（火花噪声 × 火花色 × 火花不透明度）单独叠回去，
-        // 不经过场景的色相偏移；默认权重 0，也就是官方那条路径逐像素不变。
+        // 不经过场景的色相偏移；默认权重 0，也就是原版那条路径逐像素不变。
         u_xlat16_3.xyz += blockPalette(_SparkTint.xyz, rgb) * vec3(u_xlat16_33) * vec3(_SparkMapOpacity * _SparkLayer);
         u_xlat16_5.xyz = vec3(u_xlat16_50) * blockPalette(_GlowColor.xyz, rgb);
         u_xlat16_5.xyz = blockPalette(_EdgeColor.xyz, rgb) * u_xlat16_2.xxx + u_xlat16_5.xyz;
@@ -623,8 +623,8 @@ float hoverSample(vec2 uv) {
 }
 vec4 snapshotSample(vec2 uv) {
     // BlockRender.Start uses signed integer division by SIX (0x2aaaaaab).
-    // 官方把 snapshot 按 1/6 像素降采样。这里改成由 Rust 侧的
-    // uniform `_SnapshotPixelScale`，默认 3.0 ⇒ 与官方逐位一致；「噪域扭曲」
+    // 原版把 snapshot 按 1/6 像素降采样。这里改成由 Rust 侧的
+    // uniform `_SnapshotPixelScale`，默认 3.0 ⇒ 与原版逐位一致；「噪域扭曲」
     // 调到更小的值就能拿到更细的场景快照。
     vec2 size = max(floor(_ScreenParams.xy / max(_SnapshotPixelScale, 1.0)), vec2(1.0));
     uv = (floor(clamp(uv, 0.0, 1.0) * size) + 0.5) / size;
@@ -632,7 +632,7 @@ vec4 snapshotSample(vec2 uv) {
     if (_ColorBlur <= 0.0) {
         return center;
     }
-    // 「取色模糊」：中心 + 上下左右 5 点平均（权重 2:1:1:1:1）。官方是单点取色，
+    // 「取色模糊」：中心 + 上下左右 5 点平均（权重 2:1:1:1:1）。原版是单点取色，
     // 背景混入一开就能看出像素块；半径按快照纹素算，1 约等于 3×3 的观感。
     vec2 blurStep = vec2(_ColorBlur) / size;
     vec4 sum = center * 2.0;

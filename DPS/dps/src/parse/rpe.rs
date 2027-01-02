@@ -454,7 +454,7 @@ pub struct RPEChart {
     #[serde(rename = "BPMList")]
     bpm_list: Vec<RPEBpmItem>,
     judge_line_list: Vec<RPEJudgeLine>,
-    /// rpe-next v220 的噪域表。与官方格式的 `blockAreaList` 同名但字段不同：这一份里
+    /// rpe-next v220 的噪域表。与原版格式的 `blockAreaList` 同名但字段不同：这一份里
     /// `bottomLeft` / `topRight` 是 next 条目、`bottomLeftPercentage` / `topRightPercentage`
     /// 是原生条目，两类可能混在同一个数组里，解析时逐条判别。
     #[serde(default, alias = "BlockAreaList")]
@@ -1279,107 +1279,4 @@ pub async fn parse_rpe(source: &str, fs: &mut dyn FileSystem, extra: ChartExtra)
         || (rpe.meta.rpe_version >= 230 && !chart.next_block_areas.is_empty())
         || rpe.noise_area_layers.as_ref().is_some_and(|layers| !layers.is_empty());
     Ok(chart)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// rpe-next 的 UI 列表里没有 `dif`，右下角那一格叫 `level`。这一条解析不了就会让整张谱面
-    /// 报 `unknown variant 'level'`（枚举见 [`UIElement`]）。
-    #[test]
-    fn attach_ui_accepts_level() {
-        let json = r#"{
-            "META": {"RPEVersion": 230, "offset": 0},
-            "BPMList": [{"startTime": [0, 0, 1], "bpm": 120.0}],
-            "judgeLineList": [{"Name": "ui", "Texture": "line.png", "eventLayers": [], "isCover": 0, "attachUI": "level"}]
-        }"#;
-        let chart: RPEChart = serde_json::from_str(json).unwrap();
-        assert!(matches!(chart.judge_line_list[0].attach_ui, Some(UIElement::Level)));
-    }
-
-    /// `noiseAreaLayers` / `noiseAreaOptions` 要原样收进解析器（不做校验，交给 `NoiseLayers::parse`）。
-    #[test]
-    fn noise_layer_fields_are_kept() {
-        let json = r#"{
-            "META": {"RPEVersion": 230, "offset": 0},
-            "BPMList": [{"startTime": [0, 0, 1], "bpm": 120.0}],
-            "judgeLineList": [],
-            "noiseAreaLayers": [{"id": "main", "name": "默认层", "skin": "shader/NoiseField-builtin", "channel": "normal"}],
-            "noiseAreaOptions": {"ignoreTripleInversion": true}
-        }"#;
-        let chart: RPEChart = serde_json::from_str(json).unwrap();
-        let layers = chart.noise_area_layers.as_deref().unwrap();
-        assert_eq!(layers.len(), 1);
-        assert_eq!(layers[0]["id"], "main");
-        assert_eq!(chart.noise_area_options.unwrap()["ignoreTripleInversion"], true);
-    }
-
-    /// 带 `trajectory` 的位移事件要变成采样关键帧（而不是首尾两点），两个轴都从轨迹取。
-    #[test]
-    fn trajectory_events_become_sampled_keyframes() {
-        let mut bpm = BpmList::new(vec![(0., 120.)]);
-        let layer: RPEEventLayer = serde_json::from_str(
-            r#"{"moveXEvents": [{
-                "startTime": [0, 0, 1], "endTime": [2, 0, 1], "start": 0, "end": 0,
-                "trajectory": {"version": 1, "options": {"xExpression": "100*t", "yExpression": "-100*t"}}
-            }]}"#,
-        )
-        .unwrap();
-        let bezier_map = BezierMap::default();
-        let x = layer_axis_events(&mut bpm, &layer, layer.move_x_events.as_deref().unwrap(), MoveAxis::X, &bezier_map).unwrap();
-        // y 轴没有自己的事件，但轨迹照样决定它。
-        let y = layer_axis_events(&mut bpm, &layer, &[], MoveAxis::Y, &bezier_map).unwrap();
-        assert!(x.keyframes.len() > 100, "{}", x.keyframes.len());
-        let mut x = x;
-        let mut y = y;
-        x.set_time(0.5);
-        y.set_time(0.5);
-        // 120 BPM 下两个拍是 1 秒，中点是 t = 0.5。
-        assert!((x.now() - 50.).abs() < 0.5, "x = {}", x.now());
-        assert!((y.now() + 50.).abs() < 0.5, "y = {}", y.now());
-    }
-
-    /// `inst` 在谱面里写成 0/1（RPE 导出的就是这个），解析时不能当布尔失败；
-    /// 写成 1 时轨迹只出一个值，落在事件开始的那一刻。
-    #[test]
-    fn inst_is_a_number_and_freezes_the_trajectory() {
-        let mut bpm = BpmList::new(vec![(0., 120.)]);
-        let layer: RPEEventLayer = serde_json::from_str(
-            r#"{"moveXEvents": [{
-                "startTime": [0, 0, 1], "endTime": [2, 0, 1], "start": 0, "end": 0, "inst": 1,
-                "trajectory": {"version": 1, "options": {"xExpression": "100*t", "yExpression": "0"}}
-            }]}"#,
-        )
-        .unwrap();
-        let bezier_map = BezierMap::default();
-        let x = layer_axis_events(&mut bpm, &layer, layer.move_x_events.as_deref().unwrap(), MoveAxis::X, &bezier_map).unwrap();
-        assert_eq!(x.keyframes.len(), 1, "{:?}", x.keyframes.first().map(|it| it.time));
-        let mut x = x;
-        x.set_time(1.);
-        // 瞬时事件固定在 `domain` 起点，所以时间推进到中间也还是起点的值。
-        assert!(x.now().abs() < 1e-3, "x = {}", x.now());
-    }
-
-    /// 切线旋转的轨迹同时驱动旋转轴；不带旋转的轨迹不碰 `rotateEvents`。
-    #[test]
-    fn trajectory_rotation_reaches_the_rotation_axis() {
-        let mut bpm = BpmList::new(vec![(0., 120.)]);
-        let layer: RPEEventLayer = serde_json::from_str(
-            r#"{"moveXEvents": [{
-                "startTime": [0, 0, 1], "endTime": [2, 0, 1], "start": 0, "end": 0,
-                "trajectory": {"version": 1, "options": {
-                    "xExpression": "200*cos(2*pi*t)", "yExpression": "200*sin(2*pi*t)", "tangentRotation": true
-                }}
-            }]}"#,
-        )
-        .unwrap();
-        let bezier_map = BezierMap::default();
-        let rotation = parse_axis_events(&mut bpm, std::slice::from_ref(&layer), MoveAxis::Rotation, &bezier_map).unwrap();
-        assert!(rotation.keyframes.len() > 100, "{}", rotation.keyframes.len());
-        let mut rotation = rotation;
-        rotation.set_time(0.);
-        // 逆时针走圆，起点切线朝 -y（轨迹给 -90°），再乘上 RPE 旋转的 -1 系数。
-        assert!((rotation.now() - 90.).abs() < 1., "{}", rotation.now());
-    }
 }

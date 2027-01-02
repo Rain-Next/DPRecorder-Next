@@ -1,6 +1,6 @@
 //! 自动下载 FFmpeg（用户在「未找到 FFmpeg」的提示窗口里点「尝试下载」时走这里）。
 //!
-//! 把官方的 win64 gpl zip 拉下来，只解出里面的 `bin/ffmpeg.exe` 放到**程序目录下的 `ffmpeg\`**
+//! 把原版的 win64 gpl zip 拉下来，只解出里面的 `bin/ffmpeg.exe` 放到**程序目录下的 `ffmpeg\`**
 //! —— `render::find_ffmpeg()` 认这个位置，设置里那格空着也能直接用。
 //!
 //! 那个目录建不出来或不可写时（装在 Program Files、被受控文件夹拦住……）改放到配置目录的 `ffmpeg\`，
@@ -100,7 +100,7 @@ fn cancelled() -> bool {
 /// 下载 → 解出 `ffmpeg.exe` → 验一下能跑。返回 ffmpeg 的完整路径。
 pub async fn download_ffmpeg(app: &AppHandle) -> Result<String> {
     if !cfg!(target_os = "windows") {
-        // 非 Windows 的官方包是 tar.xz，解压要多一个依赖；这类平台仍旧让用户手动放到程序目录
+        // 非 Windows 的原版包是 tar.xz，解压要多一个依赖；这类平台仍旧让用户手动放到程序目录
         bail!("当前平台暂不支持自动下载，请手动下载 FFmpeg 后放到程序目录");
     }
 

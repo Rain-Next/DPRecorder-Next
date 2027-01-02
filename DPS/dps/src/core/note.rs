@@ -568,7 +568,7 @@ fn draw_rotary_arc(
     };
     let sweep = sweep_deg.to_radians();
     // 每 4 度一段：再细看不出接缝，再粗内侧会出现明显的折角。
-    let repeat = res.res_pack.info.hold_repeat;
+    let repeat = res.active_pack().info.hold_repeat;
     let texture = *style.hold;
     let body_texture = if repeat {
         **style.hold_body.as_ref().unwrap()
@@ -752,7 +752,7 @@ fn draw_slide_hold(
     let body_end = (total - tail_len).max(body_start);
     let body_span = (body_end - body_start).max(f32::EPSILON);
 
-    let repeat = res.res_pack.info.hold_repeat;
+    let repeat = res.active_pack().info.hold_repeat;
     let texture = *style.hold;
     let body_texture = if repeat {
         **style.hold_body.as_ref().unwrap()
@@ -914,7 +914,7 @@ fn draw_sweep_hold(
     let body_end = (total - tail_len).max(body_start);
     let body_span = (body_end - body_start).max(f32::EPSILON);
 
-    let repeat = res.res_pack.info.hold_repeat;
+    let repeat = res.active_pack().info.hold_repeat;
     let texture = *style.hold;
     let body_texture = if repeat {
         **style.hold_body.as_ref().unwrap()
@@ -1337,7 +1337,7 @@ impl Note {
     /// 打击特效的颜色：「Rr」演出覆盖优先，其次是统一覆盖的「打击特效染色」，
     /// 再是按键类型各自的颜色，都没有才用资源包里 `colorPerfectFx` / `colorGoodFx` 的颜色。
     pub(crate) fn hit_fx_color(res: &crate::core::resource::Resource, perfect: bool, kind: &NoteKind) -> Color {
-        let fallback = if perfect { res.res_pack.info.fx_perfect() } else { res.res_pack.info.fx_good() };
+        let fallback = if perfect { res.active_pack().info.fx_perfect() } else { res.active_pack().info.fx_good() };
         let mut color = if res.config.rr_sp && !res.config.rr_hit_fx_color.is_empty() {
             Self::hex_to_color(&res.config.rr_hit_fx_color, fallback)
         } else if !res.config.hitcolor.is_empty() {
@@ -1490,8 +1490,14 @@ impl Note {
             }
             // Hold 按住期间每几拍发一颗，整条长条应当保持同一个朝向 ⇒ 这一路的粒子不参与
             // 「打击特效随机反转」（Tap / Drag / Flick 的判定特效才翻）。
+            // 旧版 UI 没有普通粒子，这一路按同样的节拍续播 42 帧命中序列。
+            let old_perfect = matches!(self.judge, JudgeStatus::Hold(true, ..));
             res.with_model(model, |res| {
-                res.emit_at_origin_with_flip(parent_rot + rotation, color, false)
+                if res.config.render_ui_old {
+                    res.emit_old_hit(old_perfect);
+                } else {
+                    res.emit_at_origin_with_flip(parent_rot + rotation, color, false);
+                }
             });
         }
     }
@@ -2013,7 +2019,7 @@ impl Note {
         // 局部 `(0, y)`、同一个模型栈、同样的屏幕尺寸基准；取点也照抄判定范围
         //（长条取头部那一端，普通按键取音符中心）。
         //
-        // 必须写在下面 `&res.res_pack...`（`style`）之前：`with_model` 要 `&mut res`，
+        // 必须写在下面 `&res.active_pack()...`（`style`）之前：`with_model` 要 `&mut res`，
         // 而 `style` 借的是 `res`。
         //
         // 时间窗（`block_area_force_time`）：只有「判定时刻已经进入本值以内」的按键才挖洞
@@ -2065,7 +2071,11 @@ impl Note {
         // 只是换成包里那套 `*_mh.png`（更小的环 + 一圈辉光）；整组贴图缺失时 `milthm_draw`
         // 为假，照旧画皮肤。
         let milthm_draw = res.config.render_ui_milthm && res.milthm_note_style.is_some();
-        let multi_style = self.use_multi_style(res);
+        let mut multi_style = self.use_multi_style(res);
+        // 旧版 UI 的 HOLD 没有多押版本，始终用单押贴图。
+        if res.config.render_ui_old && matches!(self.kind, NoteKind::Hold { .. }) {
+            multi_style = false;
+        }
         let milthm_multi = milthm_draw && multi_style && res.milthm_note_style_mh.is_some();
         let scale = if milthm_draw {
             if milthm_multi {
@@ -2076,7 +2086,7 @@ impl Note {
             }
         } else {
             (if multi_style {
-                res.res_pack.note_style_mh.click.width() / res.res_pack.note_style.click.width()
+                res.active_pack().note_style_mh.click.width() / res.active_pack().note_style.click.width()
             } else {
                 1.0
             }) * res.note_width
@@ -2089,9 +2099,9 @@ impl Note {
                 res.milthm_note_style.as_ref().unwrap()
             }
         } else if multi_style {
-            &res.res_pack.note_style_mh
+            &res.active_pack().note_style_mh
         } else {
-            &res.res_pack.note_style
+            &res.active_pack().note_style
         };
         let draw = |res: &mut Resource, tex: Texture2D, fractions: &[f32]| {
             let mut color = color;
@@ -2195,9 +2205,9 @@ impl Note {
                             res.milthm_note_style.as_ref().unwrap()
                         }
                     } else if multi_style {
-                        &res.res_pack.note_style_mh
+                        &res.active_pack().note_style_mh
                     } else {
-                        &res.res_pack.note_style
+                        &res.active_pack().note_style
                     };
 
                     // 「扫线式谱面」：条身沿判定线在按住期间走过的竖直折线铺开（折返处是折点），判定线
@@ -2215,7 +2225,7 @@ impl Note {
                         // 谱面坐标 → 局部坐标：局部空间里纵向已是「谱面 y / aspect」，横向不动。
                         let to_local = |y: f32| (y - head) / aspect_ratio as f32;
                         let show_head =
-                            (res.time < self.time || res.res_pack.info.hold_keep_head) && !res.info.berry_hold;
+                            (res.time < self.time || res.active_pack().info.hold_keep_head) && !res.info.berry_hold;
                         let path = crate::core::sweep::hold_path(aspect, &sweep, self.time, end_time);
                         if path.len() >= 2 {
                             let points: Vec<Vec2> = path.iter().map(|(_, y)| vec2(0., to_local(*y))).collect();
@@ -2263,7 +2273,7 @@ impl Note {
                             self.object.rotation.now(),
                             sweep,
                             passed,
-                            (res.time < self.time || res.res_pack.info.hold_keep_head) && !res.info.berry_hold,
+                            (res.time < self.time || res.active_pack().info.hold_keep_head) && !res.info.berry_hold,
                         );
                         return;
                     }
@@ -2298,7 +2308,7 @@ impl Note {
                             hold_body_color(color, res.config.hold_body_alpha),
                             &points,
                             if head_y < 0. { 0. } else { f32::NEG_INFINITY },
-                            (res.time < self.time || res.res_pack.info.hold_keep_head) && !res.info.berry_hold,
+                            (res.time < self.time || res.active_pack().info.hold_keep_head) && !res.info.berry_hold,
                         );
                         return;
                     }
@@ -2330,7 +2340,7 @@ impl Note {
                     }
                     let body_color = hold_body_color(color, res.config.hold_body_alpha);
                     for _ in 0..1 {
-                        let (texture, source) = if res.res_pack.info.hold_repeat {
+                        let (texture, source) = if res.active_pack().info.hold_repeat {
                             let hold_body = style.hold_body.as_ref().unwrap();
                             let width = hold_body.width();
                             let height = hold_body.height();
@@ -2358,7 +2368,7 @@ impl Note {
                     }
 
                     // head
-                    if (res.time < self.time || res.res_pack.info.hold_keep_head) && !res.info.berry_hold {
+                    if (res.time < self.time || res.active_pack().info.hold_keep_head) && !res.info.berry_hold {
                         let r = style.hold_head_rect();
                         let hf = vec2(scale, r.h / r.w * scale * ratio);
                         let head_y = if flip_y { bottom as f32 + hf.y * 2. } else { bottom as f32 };
@@ -2368,7 +2378,7 @@ impl Note {
                             order,
                             -scale,
                             hf.x * 2.,
-                            head_y - if res.res_pack.info.hold_compact { hf.y } else { hf.y * 2. },
+                            head_y - if res.active_pack().info.hold_compact { hf.y } else { hf.y * 2. },
                             hf.y * 2.,
                             color,
                             r,
@@ -2392,7 +2402,7 @@ impl Note {
                         order,
                         -scale,
                         hf.x * 2.,
-                        tail_y - if res.res_pack.info.hold_compact { hf.y } else { 0. },
+                        tail_y - if res.active_pack().info.hold_compact { hf.y } else { 0. },
                         hf.y * 2.,
                         color,
                         r,
@@ -2542,7 +2552,7 @@ impl BadNote {
             let style = if milthm {
                 res.milthm_note_style.as_ref().unwrap()
             } else {
-                &res.res_pack.note_style
+                &res.active_pack().note_style
             };
             let width = if milthm { res.milthm_note_width } else { res.note_width };
             draw_center(

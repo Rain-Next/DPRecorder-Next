@@ -8,7 +8,7 @@
 // `id` 同时是 DOM 锚点：`App.vue` 的左栏导航靠 `document.getElementById(id)` 跳转
 // + `onAnyScroll()` 做滚动联动高亮，所以**不能改名**，见 App.vue 的 renderGroups / renderOrder。
 // 它上面还套了一层同级的 PhiGroup.vue（一级分组），这里是二级。
-import { computed, onUnmounted, watch } from 'vue';
+import { computed, inject, onUnmounted, ref, watch, type ComputedRef } from 'vue';
 import { useStorage } from '@vueuse/core';
 import { useI18n } from 'vue-i18n';
 import { setSectionGate } from '../config/sectionGate';
@@ -41,11 +41,23 @@ const props = withDefaults(
     field?: string;
     /** 出厂值（一般是 `DEFAULT_RENDER_CONFIG.<键>`）；不传就不显示默认值那一格 */
     defaultValue?: unknown;
+    /** 用本地展开状态（默认展开），不沿用 localStorage 里保存的折叠状态 */
+    forceExpand?: boolean;
   }>(),
-  { title: '', tip: '', variant: 'row', collapsible: true, gateUi: false, gateTip: '' },
+  { title: '', tip: '', variant: 'row', collapsible: true, gateUi: false, gateTip: '', forceExpand: false },
 );
 
-const open = useStorage<boolean>(`phi.section.${props.id}`, true);
+const forceExpand = inject<ComputedRef<boolean> | undefined>('phi.force-expand', undefined);
+const storedOpen = useStorage<boolean>(`phi.section.${props.id}`, true);
+const localOpen = ref(true);
+const forced = computed(() => props.forceExpand || forceExpand?.value === true);
+const open = computed<boolean>({
+  get: () => (forced.value ? localOpen.value : storedOpen.value),
+  set: (value) => {
+    if (forced.value) localOpen.value = value;
+    else storedOpen.value = value;
+  },
+});
 
 /** 二级分区自己的总开关（部分二级菜单有勾选框）：
  *  - 有配置语义的用 `v-model:gate`（按键 = `renderNote`、噪域 = `renderBlockArea`）

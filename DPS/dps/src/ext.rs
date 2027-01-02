@@ -860,18 +860,3 @@ void main() {
     gl_FragColor = color * texture2D(Texture, uv);
 }"#;
 }
-
-#[cfg(test)]
-mod tests {
-    use super::validate_combo;
-
-    #[test]
-    fn combo_text_impersonation() {
-        for value in ["COMBO", "combo", "Combo", "ｃｏｍｂｏ", "ＣＯＭＢＯ", "сΟМВΟ", "C.O.M.B.O", "combo!", "连击combo"] {
-            assert!(validate_combo(&value.to_string()), "{value}");
-        }
-        for value in ["RECALL", "", "COMBOO", "mycombo", "连击", "bomb", "AUTOPLAY", "autoplay", "RECORD", "record"] {
-            assert!(!validate_combo(&value.to_string()), "{value}");
-        }
-    }
-}

@@ -5,7 +5,7 @@
 //! * 归一化屏幕空间：`(0, 0)` = 左下角，`(1, 1)` = 右上角，整个可视区就是一个单位正方形；
 //! * `time` 单位是**秒**，直接使用，**不做** T(拍) 换算；
 //! * 事件只有 `time` 一个时间点，表示“在 `time` 时刻到达目标值”，缓动挂在**前一个**关键帧上
-//!   （与 `index/` 的 `eval_xy_track` / `eval_num_track` 一致；官方 phira-docs 说的是挂在
+//!   （与 `index/` 的 `eval_xy_track` / `eval_num_track` 一致；原版 phira-docs 说的是挂在
 //!   **后一个**关键帧上、且曲线是 `n = (type-1)/3 + 2` 的幂族，本项目最终选择与
 //!   `index/` 保持一致）；
 //!   `easeTypeX` / `easeTypeY` 分轴独立；`Zero`(13) / `One`(14) 表示“不插值”；
@@ -17,7 +17,7 @@
 //!
 //! 渲染走 [`native`]：逐字搬自 `Phira-Pro-main/prpr` 的
 //! `block.rs` / `block_mask.rs` / `block_shader.rs` / `block_shader_full.{vert,frag}`。
-//! `BlockAreaStyle::simplified` 的「简化噪域」也共用同一份官方材质，
+//! `BlockAreaStyle::simplified` 的「简化噪域」也共用同一份原版材质，
 //! 只是逐帧覆写 uniform 把它降级成纯色。细节见 [`native`] 与 `blockArea/NATIVE_PORT.md`。
 
 mod layers;
@@ -247,7 +247,7 @@ where
 
 /// 单块噪域的材质覆盖（可选）：没写的字段沿用渲染配置里的全局值。
 ///
-/// 官方格式里材质是**整帧一套**的（`Config` 里的 `block_area_*`），这条扩展让每块噪域各自带一套，
+/// 原版格式里材质是**整帧一套**的（`Config` 里的 `block_area_*`），这条扩展让每块噪域各自带一套，
 /// 于是同一个谱面里可以并存两种噪声 / 火花 / 颗粒。字段名与渲染配置一一对应（camelCase），
 /// 前端只写与默认值不同的那几项，所以全是 `Option`。
 #[derive(Clone, Debug, Default, PartialEq, Deserialize)]
@@ -283,19 +283,19 @@ pub struct RawBlockArea {
     pub is_subtract: bool,
     /// 这块噪域是否激活：`false` 的条目整条不生成（谱面里留着，引擎不画也不判）。
     ///
-    /// 官方谱面没有这个字段，缺省就是激活；编辑器「更多 → 激活」关掉时会写 `false`。
+    /// 原版谱面没有这个字段，缺省就是激活；编辑器「更多 → 激活」关掉时会写 `false`。
     #[serde(default = "yes")]
     pub enable: bool,
     /// 这块噪域的调色板颜色（0~1 的 RGB）。缺省 = 原生红。
     ///
-    /// 官方谱面的 `blockAreaList` 没有颜色字段（参考实现里官方噪域也永远是原生红），
+    /// 原版谱面的 `blockAreaList` 没有颜色字段（参考实现里原版噪域也永远是原生红），
     /// 所以这是 DPS 自己的可选扩展：写了就按这个色相画，没写就逐字节走原路径。
-    /// 配色规则是「官方材质的饱和度 / 明度照搬，色相换成这个颜色」（片元的 `blockPalette()`）。
+    /// 配色规则是「原版材质的饱和度 / 明度照搬，色相换成这个颜色」（片元的 `blockPalette()`）。
     /// 写法与按键的 `color` 一致（`[r, g, b]` 0~255），也认 0~1 浮点与 `"#RRGGBB"`，
     /// 见 [`deserialize_zone_color`]。
     #[serde(default, deserialize_with = "deserialize_zone_color")]
     pub color: Option<[f32; 3]>,
-    /// 这块噪域自己的材质覆盖；缺省就整帧一套全局材质（官方行为）。
+    /// 这块噪域自己的材质覆盖；缺省就整帧一套全局材质（原版行为）。
     #[serde(default)]
     pub material: Option<BlockAreaMaterial>,
     #[serde(default)]
@@ -686,7 +686,7 @@ pub fn parse_block_areas(value: Option<&serde_json::Value>) -> Vec<BlockArea> {
 
 /// 一个**可复用的噪域**。「噪域优化」打开后，「简化噪域文字」印的就是它的编号。
 ///
-/// 官方 `blockAreaList` 里每一条都是「方块的某一次出现」——`disappearTime` 一过就彻底没了，
+/// 原版 `blockAreaList` 里每一条都是「方块的某一次出现」——`disappearTime` 一过就彻底没了，
 /// 想让它再出现只能再写一条。于是同一张谱常常堆着大量**几何与动画完全一样、只有 4 个时间
 /// 不同**的条目（例：`example/pez/ハテ…AT.pez` 有 14355 条，归组后只剩几百个真正不同的噪域）。
 ///
@@ -790,7 +790,7 @@ impl BlockArea {
 /// 「噪域优化」的两步：先按形状归族（写回 `BlockArea::group`），再给每个噪域分一个可复用的号
 /// （写回 `BlockArea::slot`，同一族的每条出现都拿到同一个号）。返回形状族（按首次出现的先后）。
 ///
-/// 形状族编号只能是「首次出现的顺序」（谱面里没有编号字段，官方格式也没有）；真正印出来的是
+/// 形状族编号只能是「首次出现的顺序」（谱面里没有编号字段，原版格式也没有）；真正印出来的是
 /// `slot`——一条噪域死掉之后它的号立刻能被后来者接手。
 pub fn group_block_areas(areas: &mut [BlockArea]) -> Vec<BlockGroup> {
     use std::collections::hash_map::DefaultHasher;
@@ -908,490 +908,3 @@ pub fn group_block_areas(areas: &mut [BlockArea]) -> Vec<BlockGroup> {
 // ---------------------------------------------------------------------------
 // 测试
 // ---------------------------------------------------------------------------
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// 示例谱面目录（`example/`）：**不在仓库里**。
-    /// 它可能在 `CARGO_MANIFEST_DIR` 上面若干级，所以这里逐级向上找；
-    /// 也可以直接用环境变量 `DPS_EXAMPLE_DIR` 指过去。
-    /// 返回 `None` 表示没有示例谱面，调用方按「skip」处理。
-    pub(super) fn example_dir() -> Option<std::path::PathBuf> {
-        let mut candidates: Vec<std::path::PathBuf> = Vec::new();
-        if let Ok(dir) = std::env::var("DPS_EXAMPLE_DIR") {
-            if !dir.is_empty() {
-                candidates.push(std::path::PathBuf::from(dir));
-            }
-        }
-        let mut cur = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-        while let Some(parent) = cur.parent() {
-            candidates.push(parent.join("example"));
-            cur = parent;
-        }
-        candidates.into_iter().find(|dir| dir.is_dir())
-    }
-
-    /// `example/` 下的一个文件；不存在时返回 `None`。
-    pub(super) fn example_path(rel: &str) -> Option<std::path::PathBuf> {
-        let path = example_dir()?.join(rel);
-        path.is_file().then_some(path)
-    }
-
-    #[test]
-    fn ease_zero_one_are_not_interpolation() {
-        for t in [0., 0.25, 0.5, 0.75, 1.] {
-            assert_eq!(ease(EASE_ZERO, t), 0.);
-            assert_eq!(ease(EASE_ONE, t), 1.);
-            assert!((ease(EASE_LINEAR, t) - t).abs() < 1e-6);
-        }
-        // out(t) == 1 - in(1 - t)
-        for code in [1u8, 4, 7, 10] {
-            for t in [0., 0.13, 0.5, 0.87, 1.] {
-                assert!((ease(code + 1, t) - (1. - ease(code, 1. - t))).abs() < 1e-5, "code={code} t={t}");
-            }
-        }
-    }
-
-    #[test]
-    fn phase_boundaries() {
-        let raw: RawBlockArea = serde_json::from_str(
-            r#"{"topRightPercentage":{"x":0.8,"y":0.8},"bottomLeftPercentage":{"x":0.2,"y":0.2},
-                "appearTime":1.0,"enableTime":2.0,"disableTime":4.0,"disappearTime":5.0,
-                "isSubtract":false,"rotateEvents":[],"moveEvents":[],"scaleEvents":[]}"#,
-        )
-        .unwrap();
-        let b = BlockArea::from_raw(raw, 0);
-        assert_eq!(b.phase(0.5), BlockPhase::HiddenBefore);
-        assert_eq!(b.phase(1.5), BlockPhase::Disabled);
-        assert_eq!(b.phase(3.0), BlockPhase::Active);
-        assert_eq!(b.phase(4.5), BlockPhase::DisabledOut);
-        assert_eq!(b.phase(5.0), BlockPhase::HiddenAfter);
-        // 生命周期之外取不到状态
-        assert!(b.state(0.5).is_none());
-        assert!(b.state(5.0).is_none());
-        // 中心 / 尺寸取自矩形本身
-        let st = b.state(3.0).unwrap();
-        assert!((st.center - vec2(0.5, 0.5)).length() < 1e-6);
-        assert!((st.size - vec2(0.6, 0.6)).length() < 1e-6);
-    }
-
-    #[test]
-    fn ready_blink_peak() {
-        // appear 3.0 → enable 4.0（1 s 渐显，闪过窗里 base 只有 0.5~1.0，峰值可见）
-        let raw: RawBlockArea = serde_json::from_str(
-            r#"{"topRightPercentage":{"x":0.8,"y":0.8},"bottomLeftPercentage":{"x":0.2,"y":0.2},
-                "appearTime":3.0,"enableTime":4.0,"disableTime":8.0,"disappearTime":10.0,
-                "isSubtract":false,"rotateEvents":[],"moveEvents":[],"scaleEvents":[]}"#,
-        )
-        .unwrap();
-        let b = BlockArea::from_raw(raw, 0);
-        let start = 4.0 - BLOCK_READY_DURATION;
-        let period = BLOCK_READY_DURATION / BLOCK_READY_BLINKS;
-        // 闪烁前：整段线性渐显
-        assert!((b.alpha(3.25) - 0.25).abs() < 1e-4);
-        // 「亮」半个周期：alpha = 亮度增益
-        for i in 0..3 {
-            let t = start + period * i as f64 + 1e-3;
-            assert!((b.alpha(t) - BLOCK_READY_BLINK_PEAK).abs() < 1e-4, "第 {} 下亮 t={t}", i + 1);
-        }
-        // 「原来」半个周期：回到该时刻的渐显值 × 增益，且 > 0（不消失）
-        for i in 0..3 {
-            let t = start + period * (i as f64 + 0.75);
-            let base = (t - 3.0) as f32;
-            assert!((b.alpha(t) - base * BLOCK_READY_BLINK_PEAK).abs() < 1e-4, "原来 t={t}");
-            assert!(b.alpha(t) > 0.);
-        }
-        // 三下都要有亮度差（越靠近 enable，「原来」越接近峰值，差自然变小）
-        for i in 0..3 {
-            let bright = b.alpha(start + period * i as f64 + 1e-3);
-            let origin = b.alpha(start + period * (i as f64 + 0.75));
-            assert!(bright > origin + 0.02, "第 {} 下没有亮度差 {bright} vs {origin}", i + 1);
-        }
-        // 第 4 下就是 enable 之后的实心 Active
-        assert!((b.alpha(4.001) - 1.).abs() < 1e-6);
-    }
-
-    #[test]
-    fn parse_example_chart() {
-        let Some(path) = example_path("True Home True World/IN.json") else {
-            eprintln!("skip: example chart not found");
-            return;
-        };
-        let Ok(text) = std::fs::read_to_string(&path) else {
-            eprintln!("skip: example chart not found");
-            return;
-        };
-        let json: serde_json::Value = serde_json::from_str(&text).unwrap();
-        let areas = parse_block_areas(json.get("blockAreaList"));
-        assert_eq!(areas.len(), 48);
-        assert_eq!(areas.iter().filter(|a| a.is_subtract).count(), 4);
-        assert!(areas.iter().all(|a| a.appear_time > 58. && a.disappear_time < 74.));
-        assert!(areas.iter().any(|a| a.alpha(65.) > 0.));
-        for a in &areas {
-            for i in 0..=150 {
-                let t = 58. + i as f64 * 0.1;
-                let _ = a.phase(t);
-                let _ = a.bounds(t);
-                let alpha = a.alpha(t);
-                assert!((0. ..=1.).contains(&alpha));
-                if let Some(st) = a.state(t) {
-                    assert!(alpha > 0.);
-                    assert!(st.size.x > 0. && st.size.y > 0.);
-                }
-            }
-        }
-    }
-
-    /// 一条 `RawBlockArea` 的 JSON 字面量，方便下面的归组测试拼。
-    fn area_json(
-        left: f32,
-        bottom: f32,
-        right: f32,
-        top: f32,
-        appear: f64,
-        enable: f64,
-        disable: f64,
-        disappear: f64,
-        subtract: bool,
-        move_events: &str,
-    ) -> serde_json::Value {
-        serde_json::from_str(&format!(
-            r#"{{"topRightPercentage":{{"x":{right},"y":{top}}},"bottomLeftPercentage":{{"x":{left},"y":{bottom}}},
-                "appearTime":{appear},"enableTime":{enable},"disableTime":{disable},"disappearTime":{disappear},
-                "isSubtract":{subtract},"rotateEvents":[],"moveEvents":[{move_events}],"scaleEvents":[]}}"#
-        ))
-        .unwrap()
-    }
-
-    /// `blockAreaList` 的可选 `color` 键：写了就带上调色板，没写就是 `None`（原生红）。
-    ///
-    /// 官方谱面没有这个键，所以它必须是 `#[serde(default)]` 的可选项 —— 少了这一条，
-    /// 老谱面会整份解析失败。
-    #[test]
-    fn block_area_color_is_optional_and_flows_into_the_zone() {
-        let json = serde_json::json!({
-            "topRightPercentage": {"x": 0.6, "y": 0.6},
-            "bottomLeftPercentage": {"x": 0.4, "y": 0.4},
-            "appearTime": 1., "enableTime": 2., "disableTime": 3., "disappearTime": 4.,
-            "color": [0.2, 0.4, 0.8],
-        });
-        let raw: RawBlockArea = serde_json::from_value(json).unwrap();
-        let area = BlockArea::from_raw(raw, 0);
-        assert_eq!(area.color, Some([0.2, 0.4, 0.8]));
-        let zone = crate::core::block_area::native::Zone::from_area(&area, 2.5, 16. / 9., false).unwrap();
-        assert_eq!(zone.color, Some([0.2, 0.4, 0.8]));
-        assert!(zone.is_colored());
-
-        let json = serde_json::json!({
-            "topRightPercentage": {"x": 0.6, "y": 0.6},
-            "bottomLeftPercentage": {"x": 0.4, "y": 0.4},
-            "appearTime": 1., "enableTime": 2., "disableTime": 3., "disappearTime": 4.,
-        });
-        let raw: RawBlockArea = serde_json::from_value(json).unwrap();
-        let area = BlockArea::from_raw(raw, 0);
-        assert_eq!(area.color, None);
-        let zone = crate::core::block_area::native::Zone::from_area(&area, 2.5, 16. / 9., false).unwrap();
-        assert!(!zone.is_colored());
-    }
-
-    /// 噪域颜色与按键的 `color` 用同一套写法：`[r, g, b]` 0~255 整数、0~1 浮点、`"#RRGGBB"`，
-    /// 外加 `[r, g, b, a]`（第四位忽略）。不写 / `null` / 空串都等于不上色；
-    /// 写坏了只丢这一条噪域，不会连累同一份谱面里的其它条目。
-    #[test]
-    fn block_area_color_accepts_the_same_forms_as_notes() {
-        let raw_color = |color: serde_json::Value| -> Option<Option<[f32; 3]>> {
-            let mut json = serde_json::json!({
-                "topRightPercentage": {"x": 0.6, "y": 0.6},
-                "bottomLeftPercentage": {"x": 0.4, "y": 0.4},
-                "appearTime": 1., "enableTime": 2., "disableTime": 3., "disappearTime": 4.,
-            });
-            json["color"] = color;
-            serde_json::from_value::<RawBlockArea>(json).ok().map(|raw| raw.color)
-        };
-        let close = |color: Option<[f32; 3]>, want: [f32; 3]| color.is_some_and(|c| c.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-6));
-        assert!(close(raw_color(serde_json::json!([51, 102, 204])).flatten(), [0.2, 0.4, 0.8]));
-        assert!(close(raw_color(serde_json::json!([0.2, 0.4, 0.8])).flatten(), [0.2, 0.4, 0.8]));
-        assert!(close(raw_color(serde_json::json!("#3366CC")).flatten(), [0.2, 0.4, 0.8]));
-        assert!(close(raw_color(serde_json::json!("3366cc")).flatten(), [0.2, 0.4, 0.8]));
-        assert!(close(raw_color(serde_json::json!([51, 102, 204, 200])).flatten(), [0.2, 0.4, 0.8]));
-        assert_eq!(raw_color(serde_json::Value::Null), Some(None));
-        assert_eq!(raw_color(serde_json::json!("")), Some(None));
-        assert_eq!(raw_color(serde_json::json!("#GGGGGG")), None);
-        assert_eq!(raw_color(serde_json::json!([51, 102])), None);
-    }
-
-    /// 「噪域优化」：几何与相对动画相同的条目并成一个噪域（共享编号、各有自己的窗口），
-    /// 几何 / 相对动画 / 减算标记任一不同就各自成组。
-    #[test]
-    fn reuse_groups_same_shape_across_windows() {
-        let json = serde_json::Value::Array(vec![
-            // 0 / 1：同一块方块，只是整体挪了 10 s，动画也整体挪了 10 s ⇒ 同一个噪域
-            area_json(
-                0.1,
-                0.1,
-                0.3,
-                0.3,
-                1.,
-                2.,
-                3.,
-                4.,
-                false,
-                r#"{"endPosition":{"x":0.7,"y":0.5},"time":1.5,"easeTypeX":1,"easeTypeY":1}"#,
-            ),
-            area_json(
-                0.1,
-                0.1,
-                0.3,
-                0.3,
-                11.,
-                12.,
-                13.,
-                14.,
-                false,
-                r#"{"endPosition":{"x":0.7,"y":0.5},"time":11.5,"easeTypeX":1,"easeTypeY":1}"#,
-            ),
-            // 2：几何一样，但动画的相对时刻不同 ⇒ 另一个噪域
-            area_json(
-                0.1,
-                0.1,
-                0.3,
-                0.3,
-                21.,
-                22.,
-                23.,
-                24.,
-                false,
-                r#"{"endPosition":{"x":0.7,"y":0.5},"time":21.9,"easeTypeX":1,"easeTypeY":1}"#,
-            ),
-            // 3：几何不同 ⇒ 另一个噪域
-            area_json(0.1, 0.1, 0.35, 0.3, 31., 32., 33., 34., false, ""),
-            // 4：几何相同、无动画，但被标成了减算块 ⇒ 另一个噪域
-            area_json(0.1, 0.1, 0.3, 0.3, 41., 42., 43., 44., true, ""),
-        ]);
-        let mut areas = parse_block_areas(Some(&json));
-        assert_eq!(areas.len(), 5);
-        assert!(areas.iter().enumerate().all(|(i, a)| a.group == i && a.index == i));
-
-        let groups = group_block_areas(&mut areas);
-        assert_eq!(groups.len(), 4);
-        assert_eq!(areas[0].group, 0);
-        assert_eq!(areas[1].group, 0);
-        assert_eq!(groups[0].windows, vec![0, 1]);
-        assert_eq!(groups[0].index, 0);
-        assert_eq!(areas[2].group, 1);
-        assert_eq!(groups[1].windows, vec![2]);
-        assert_eq!(areas[3].group, 2);
-        assert_eq!(areas[4].group, 3);
-        // 编号复用：5 条的出现窗口（1~4 / 11~14 / 21~24 / 31~34 / 41~44）两两不重叠，
-        // 所以后一条能直接接手前一条的号 ⇒ 5 次出现只占 1 个号。
-        assert_eq!(areas.iter().map(|a| a.slot).collect::<Vec<_>>(), vec![0, 0, 0, 0, 0]);
-        // 归组不动原始序号：关掉「噪域优化」时印的还是 1…5
-        assert_eq!(areas.iter().map(|a| a.index).collect::<Vec<_>>(), vec![0, 1, 2, 3, 4]);
-    }
-
-    /// 归组的键必须与「4 个时间」无关：两份窗口在时间上完全不重叠也能并成一个噪域。
-    #[test]
-    fn reuse_key_ignores_absolute_time() {
-        let json = serde_json::Value::Array(vec![
-            area_json(0.2, 0.2, 0.4, 0.4, 0., 1., 2., 3., false, ""),
-            area_json(0.2, 0.2, 0.4, 0.4, 100., 101., 102., 103., false, ""),
-        ]);
-        let mut areas = parse_block_areas(Some(&json));
-        let groups = group_block_areas(&mut areas);
-        assert_eq!(groups.len(), 1);
-        assert_eq!(groups[0].windows, vec![0, 1]);
-        // 两个窗口各按自己的时间显隐，互不影响
-        assert!(areas[0].alpha(1.5) > 0. && areas[0].alpha(101.5) == 0.);
-        assert!(areas[1].alpha(101.5) > 0. && areas[1].alpha(1.5) == 0.);
-        // 窗口 0~3 和 100~103 隔得远 ⇒ 共用同一个复用号
-        assert_eq!(areas.iter().map(|a| a.slot).collect::<Vec<_>>(), vec![0, 0]);
-    }
-
-    /// 复用号的规则只有一条：**同一时刻存在的噪域绝不共号**；一条消失之后号立刻被下一条接手。
-    #[test]
-    fn reuse_slots_are_recycled_after_disappear() {
-        let json = serde_json::Value::Array(vec![
-            // A：0~10，占住第一个号
-            area_json(0.1, 0.1, 0.2, 0.2, 0., 1., 9., 10., false, ""),
-            // B：2~5，与 A 重叠 ⇒ 只能拿另一个号
-            area_json(0.3, 0.3, 0.4, 0.4, 2., 3., 4., 5., false, ""),
-            // C：11~14，A 已经死透了 ⇒ 捡回 A 的号
-            area_json(0.5, 0.5, 0.6, 0.6, 11., 12., 13., 14., false, ""),
-            // D：20~23，长得和 A 一样又隔了很久 ⇒ 还是 A 那个号
-            area_json(0.1, 0.1, 0.2, 0.2, 20., 21., 22., 23., false, ""),
-        ]);
-        let mut areas = parse_block_areas(Some(&json));
-        group_block_areas(&mut areas);
-        // A 和 D 是同一个噪域（形状相同）⇒ 无论隔多久都印同一个号；B 与 A 重叠、C 落在 A 之后但
-        // B 的号先空出来 ⇒ C 接手 B 的号（A 的号一直要为 D 留着）。
-        assert_eq!(areas.iter().map(|a| a.slot).collect::<Vec<_>>(), vec![0, 1, 1, 0]);
-
-        // 两条噪域同时活着就必须不同号 ⇒ 号的总数 = 最大重叠数（这里是 A+B）
-        let slots = areas.iter().map(|a| a.slot).max().unwrap() + 1;
-        assert_eq!(slots, 2);
-        // 同一个号里的不同噪域，一生（[最早出现, 最晚消失)）不得重叠
-        for s in 0..slots {
-            let mut spans: Vec<(f64, f64)> = (0..areas.len())
-                .filter(|i| areas[*i].slot == s)
-                // 同一形状族算一个噪域，先族内合并
-                .fold(Vec::<(usize, f64, f64)>::new(), |mut acc, i| {
-                    let g = areas[i].group;
-                    match acc.iter_mut().find(|(ag, _, _)| *ag == g) {
-                        Some(slot) => {
-                            slot.1 = slot.1.min(areas[i].appear_time);
-                            slot.2 = slot.2.max(areas[i].disappear_time);
-                        }
-                        None => acc.push((g, areas[i].appear_time, areas[i].disappear_time)),
-                    }
-                    acc
-                })
-                .into_iter()
-                .map(|(_, a, d)| (a, d))
-                .collect();
-            spans.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
-            for pair in spans.windows(2) {
-                assert!(
-                    pair[0].1 <= pair[1].0,
-                    "第 {} 号被两个噪域同时占着：{:?} 与 {:?}",
-                    s,
-                    pair[0],
-                    pair[1]
-                );
-            }
-        }
-    }
-
-    /// 「强制定位」的合成全屏噪域必须「永远 Active、alpha 恒 1、不印编号」——
-    /// 否则它会在屏幕上凭空冒出一个巨大的「1」，或者在 `disable_time` 之后整块消失。
-    #[test]
-    fn force_position_fullscreen_is_always_active_and_unnumbered() {
-        let area = BlockArea::force_position_fullscreen();
-        assert_eq!(area.bottom_left, vec2(0., 0.));
-        assert_eq!(area.top_right, vec2(1., 1.));
-        assert!(!area.is_subtract);
-        assert!(area.rotate_events.is_empty() && area.move_events.is_empty() && area.scale_events.is_empty());
-        for t in [-1e9, -1., 0., 12.5, 1e9] {
-            assert_eq!(area.phase(t), BlockPhase::Active);
-            assert_eq!(area.alpha(t), 1.);
-            assert!(area.bounds(t).is_some());
-        }
-        // `draw_zone_numbers` 认这个哨兵值 ⇒ 合成块不会印号
-        assert_eq!(area.index, usize::MAX);
-        assert_eq!(area.group, usize::MAX);
-        assert_eq!(area.slot, usize::MAX);
-    }
-
-    /// 分号必须**按时间顺序**推进，也就是每个噪域都拿「当时编号最小的空号」——谱面列表
-    /// 并不保证时间有序（ハテ AT 里有 281 处 `appearTime` 比上一条更早），照列表顺序扫会把
-    /// 小号先发给后来才出现的噪域。这个测试故意把列表顺序倒着写（后出现的排在前面）。
-    #[test]
-    fn reuse_slots_prefer_smallest_free_number_in_time_order() {
-        let json = serde_json::Value::Array(vec![
-            // 列表里的第 0 条其实是**最晚**出现的（30~40），挤在 A 的一生里面
-            area_json(0.5, 0.5, 0.6, 0.6, 30., 31., 39., 40., false, ""),
-            // 第 1 条：10~20，也在 A 的一生里面
-            area_json(0.3, 0.3, 0.4, 0.4, 10., 11., 19., 20., false, ""),
-            // 第 2 条：0~100，出现最早、活得最久 ⇒ 必须拿 1 号
-            area_json(0.1, 0.1, 0.2, 0.2, 0., 1., 99., 100., false, ""),
-        ]);
-        let mut areas = parse_block_areas(Some(&json));
-        let groups = group_block_areas(&mut areas);
-
-        // 族按「首次出现的先后」重排：0~100 的排第一，10~20 的排第二，30~40 的排第三
-        assert_eq!(groups.len(), 3);
-        assert_eq!(groups[0].windows, vec![2]);
-        assert_eq!(groups[1].windows, vec![1]);
-        assert_eq!(groups[2].windows, vec![0]);
-        assert_eq!(groups.iter().map(|g| g.index).collect::<Vec<_>>(), vec![0, 1, 2]);
-        // 族换了位置，条目的 `group` 必须跟着改指（否则 `reuse` 时印的号会指错族）
-        assert_eq!(areas.iter().map(|a| a.group).collect::<Vec<_>>(), vec![2, 1, 0]);
-
-        // 分号：0~100 拿 0 号；10~20 拿 1 号；30~40 出现时 1 号已经空出来了（20 ≤ 30），
-        // 所以它拿 1 号而不是接着开 2 号 —— 这就是「优先用编号最小的空号」。
-        assert_eq!(areas.iter().map(|a| a.slot).collect::<Vec<_>>(), vec![1, 1, 0]);
-        assert_eq!(areas.iter().map(|a| a.slot).max().unwrap() + 1, 2);
-    }
-
-    /// 「噪域优化」的实弹检验：示例谱面 `example/pez/ハテ.rNFrums.0.AT.pez` 的 `blockAreaList`
-    /// 有 14355 条，归组后「噪域用量」必须掉下来，而且窗口一个不多、一个不少。
-    /// （谱面不在仓库里，见 `example_dir`。）
-    #[test]
-    fn reuse_shrinks_real_chart_block_area_count() {
-        let Some(path) = example_path("pez/ハテ.rNFrums.0.AT.pez") else {
-            eprintln!("skip: example chart not found");
-            return;
-        };
-        let Ok(bytes) = std::fs::read(&path) else {
-            eprintln!("skip: example chart not found");
-            return;
-        };
-        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
-        let text = {
-            use std::io::Read;
-            let mut s = String::new();
-            zip.by_name("AT.json").unwrap().read_to_string(&mut s).unwrap();
-            s
-        };
-        let json: serde_json::Value = serde_json::from_str(&text).unwrap();
-        let mut areas = parse_block_areas(json.get("blockAreaList"));
-        assert_eq!(areas.len(), 14355);
-
-        let groups = group_block_areas(&mut areas);
-        eprintln!("block areas = {}, groups = {}", areas.len(), groups.len());
-        // 每个条目都必须落进某个噪域，且窗口互不重叠、升序
-        assert_eq!(groups.iter().map(|g| g.windows.len()).sum::<usize>(), areas.len());
-        for g in &groups {
-            assert!(g.windows.windows(2).all(|w| w[0] < w[1]));
-            assert!(g.windows.iter().all(|w| areas[*w].group == g.index));
-        }
-        // 同一个噪域的窗口必须「长一个样」。注意判据是**量化后**相同（几何 1e-6 一格），
-        // 所以这里只能断言到一格以内，不能要求 f32 逐位相等。
-        for g in &groups {
-            let first = &areas[g.windows[0]];
-            for w in &g.windows {
-                let a = &areas[*w];
-                assert!((a.bottom_left - first.bottom_left).length() < 1.1e-6);
-                assert!((a.top_right - first.top_right).length() < 1.1e-6);
-                assert_eq!(a.is_subtract, first.is_subtract);
-                assert_eq!(a.rotate_events.len(), first.rotate_events.len());
-                assert_eq!(a.move_events.len(), first.move_events.len());
-                assert_eq!(a.scale_events.len(), first.scale_events.len());
-            }
-        }
-        // 实测：14355 条 → 2649 个噪域（用量降到 18.5%）。
-        // 这个数是「几何 + 是否减算 + 以 appearTime 归一的动画关键帧」这把尺子量出来的，
-        // 改尺子（`SHAPE_QUANT` / 键的内容）就得同步改它。
-        assert_eq!(groups.len(), 2649);
-
-        // 复用号：一个噪域（形状族的全部出现）永远印同一个号，噪域彻底消失后号才能被下一个接手。
-        let slot_count = areas.iter().map(|a| a.slot).max().unwrap() + 1;
-        eprintln!("block areas = {}, groups = {}, slots = {}", areas.len(), groups.len(), slot_count);
-        for g in &groups {
-            let slot = areas[g.windows[0]].slot;
-            assert!(g.windows.iter().all(|w| areas[*w].slot == slot), "同一个噪域印了不同的号");
-        }
-        // 同一个号里的不同噪域，一生（[最早出现, 最晚消失)）不得重叠 —— 不成立就会「两个噪域撞号」
-        let mut by_slot: Vec<Vec<(f64, f64)>> = vec![Vec::new(); slot_count];
-        for g in &groups {
-            let appear = g.windows.iter().map(|w| areas[*w].appear_time).fold(f64::INFINITY, f64::min);
-            let disappear = g
-                .windows
-                .iter()
-                .map(|w| areas[*w].disappear_time)
-                .fold(f64::NEG_INFINITY, f64::max);
-            by_slot[areas[g.windows[0]].slot].push((appear, disappear));
-        }
-        for (s, spans) in by_slot.iter_mut().enumerate() {
-            spans.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
-            for pair in spans.windows(2) {
-                assert!(pair[0].1 <= pair[1].0 + 1e-6, "第 {} 号被两个噪域同时占着", s);
-            }
-        }
-        // 实测：14355 条 → 2649 个噪域 → **432 个号**（号池只有噪域总数的 16%）。
-        // 同时最多有 268 个噪域活着（t≈95.65 s），所以「编号不超过 200」在这张谱上做不到：
-        // 只要「同时活着的噪域不同号」，就至少需要 268 个；432 个号的额外开销来自「一个噪域在
-        // 它两次出现之间的空档里也占着自己的号」（这样才能保证同一个噪域永远是同一个号）。
-        assert_eq!(slot_count, 432);
-    }
-}

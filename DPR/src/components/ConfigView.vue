@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, toRefs, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, provide, ref, toRefs, watch } from 'vue';
 import { useStorage } from '@vueuse/core';
 
 import { useI18n } from 'vue-i18n';
@@ -7,10 +7,13 @@ const { t } = useI18n();
 
 // 谱面是否已导入(由 RenderView 传入): 导入后在本页最下面显示"谱面信息"插槽内容
 // showDropHint 只有"渲染参数"页会传(它是唯一支持拖动导入谱面的页面), 批量页不传, 因此批量页不会出现拖入提示
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   hasChart?: boolean;
   showDropHint?: boolean;
-}>();
+  /** 强制在一级分组 / 二级分区里用本地展开状态（默认展开），不读写 localStorage；
+   *  批量页的预设编辑弹窗用它，避免沿用渲染页保存的折叠状态。 */
+  expandAll?: boolean;
+}>(), { hasChart: undefined, showDropHint: false, expandAll: false });
 
 /** 界面里任何一处配置改动都会（防抖后）从这里发出去：
  *  - `change` 只在这一批确实把界面改脏了时发：批量页拿它更新那份临时配置；
@@ -37,7 +40,6 @@ import { useRenderConfig } from '../config/useRenderConfig';
 import { provideConfigUi } from '../config/uiContext';
 import { provideAppendantStatus } from '../config/appendantContext';
 import { useChartModOrder } from '../config/chartModOrder';
-import { setSectionsDisabled } from '../config/sectionGate';
 import { jumpToFirstError } from '../formError';
 import type { WorkingState } from '../config/types';
 
@@ -51,29 +53,7 @@ import PhiSection from './PhiSection.vue';
 import PhiGroup from './PhiGroup.vue';
 import PhiSubMenu from './PhiSubMenu.vue';
 
-/* 渲染页未导入谱面时，两组里的分区（含左栏入口）一起置灰；批量页不传 hasChart，保持可编辑。 */
-const CHART_SECTION_IDS = [
-  'grp-render',
-  'grp-chart',
-  'sec-preset',
-  'sec-respack',
-  'sec-params',
-  'sec-audio',
-  'sec-render-item',
-  'sec-chart-bg',
-  'sec-player',
-  'sec-chart-key',
-  'sec-chart-line',
-  'sec-block-area',
-  'sec-chart-mod',
-  'sec-more-chart',
-];
-watch(
-  () => props.hasChart === false,
-  (off) => setSectionsDisabled(CHART_SECTION_IDS, off),
-  { immediate: true },
-);
-onBeforeUnmount(() => setSectionsDisabled(CHART_SECTION_IDS, false));
+provide('phi.force-expand', computed(() => props.expandAll === true));
 
 /**
  * 以秒为单位的时间输入框：既认秒数（`113.12`），也认从播放器抄来的时间码（`1:53.12`）。
@@ -821,7 +801,7 @@ defineExpose({
          横幅本体由 RenderView 经 chart-head 插槽传入（./ChartHero.vue），
          下方那张可编辑的表单仍写在 RenderView 里、走 chart-info 插槽。
          未导入谱面时不可折叠：横幅只显示一句拖放提示，下面没有字段。 -->
-    <PhiSection v-if="hasChart || showDropHint" id="sec-chart-info" variant="hero" :collapsible="!!hasChart">
+    <PhiSection :force-expand="expandAll" v-if="hasChart || showDropHint" id="sec-chart-info" variant="hero" :collapsible="!!hasChart">
       <template #head>
         <slot name="chart-head">{{ t('title.chart-info') }}</slot>
       </template>
@@ -834,10 +814,10 @@ defineExpose({
          「预设配置」不是一级分组，而是收在「渲染」组里、放在该组最上面。 -->
 
     <!-- ===== 渲染 ===== -->
-    <PhiGroup id="grp-render" :title="t('title.render-group')" :disabled="hasChart === false">
+    <PhiGroup :force-expand="expandAll" id="grp-render" :title="t('title.render-group')">
       <!-- 预设配置：组内第一条，按组内规矩用 PhiSection（DOM id 是 sec-preset，
            App.vue 的 renderGroups 与之同步）。 -->
-      <PhiSection id="sec-preset" :title="t('presets')">
+      <PhiSection :force-expand="expandAll" id="sec-preset" :title="t('presets')">
         <!-- 按钮改成贴着输入框右边的一排小图标按钮（原来每个都占 1/5 宽的深色大按钮，太重）。
              图标含义写在 title 属性里，鼠标悬停能看到；下拉框自己不带 label，标题已在分区上。 -->
         <div class="preset-row">
@@ -859,7 +839,7 @@ defineExpose({
         </div>
       </PhiSection>
 
-      <PhiSection id="sec-respack" :title="t('respack')">
+      <PhiSection :force-expand="expandAll" id="sec-respack" :title="t('respack')">
         <div class="preset-row">
           <v-combobox density="compact" hide-details="auto" :items="respacks" item-title="name" v-model="respack" style="flex: 1;"></v-combobox>
           <!-- 选中的包不在 appendant/ 里：标出来，免得点了预览才看到下载提示 -->
@@ -883,7 +863,7 @@ defineExpose({
            （见 RenderView 的 chart-info 插槽）。
            「保留帧缓冲（拖影效果）」也搬到了谱面组的「更多」（`sec-more-chart`）。
            这里只剩一个 `.cfg-grid`（同一分区里多个并列网格早已合并成一个）。 -->
-      <PhiSection id="sec-params" :title="t('title.params')">
+      <PhiSection :force-expand="expandAll" id="sec-params" :title="t('title.params')">
         <div class="cfg-grid">
           <!-- ===== 勾选框在前 ===== -->
           <!-- MPEG4 是软件编码，`get_encoder()` 在它这里先返回、根本不看「硬件加速」，
@@ -946,7 +926,7 @@ defineExpose({
             <v-text-field type="text" density="compact" hide-details="auto" :rules="[RULES.positiveOrZero]" v-model="previewStart" @change="previewStart = normalizeSecondsText(previewStart)" @keydown.enter="blurOnEnter"></v-text-field>
           </CfgField>
           <CfgField field="previewEnd" :label="t('info.previewEnd')" :tip="t('info.previewEnd-tip')">
-            <v-text-field type="text" density="compact" hide-details="auto" v-model="previewEnd" @change="previewEnd = normalizeSecondsText(previewEnd)" @keydown.enter="blurOnEnter"></v-text-field>
+            <v-text-field type="text" density="compact" hide-details="auto" v-model="previewEnd" :rules="[RULES.positiveOrNull]" @change="previewEnd = normalizeSecondsText(previewEnd)" @keydown.enter="blurOnEnter"></v-text-field>
           </CfgField>
           <CfgField field="endingLength"><v-text-field density="compact" hide-details="auto" v-model="endingLength" type="text" :rules="[RULES.notEmpty]" @change="endingLength = normalizeSecondsText(endingLength)" @keydown.enter="blurOnEnter"></v-text-field></CfgField>
           <CfgField field="playStartTime" :label="t('render-start-time')" :tip="t('render-start-time-tip')"><v-text-field density="compact" hide-details="auto" v-model="playStartTime" type="text" :rules="[RULES.positiveOrZero]" @change="playStartTime = normalizeSecondsText(playStartTime)" @keydown.enter="blurOnEnter"></v-text-field></CfgField>
@@ -964,7 +944,7 @@ defineExpose({
           <slot name="params-tip"></slot>
         </div>
       </PhiSection>
-      <PhiSection id="sec-audio" :title="t('title.audio')">
+      <PhiSection :force-expand="expandAll" id="sec-audio" :title="t('title.audio')">
         <!-- 全部挤成一行：音乐音量 / 音效音量 / 声道设定（文本框）
              + 音效限幅（文本框）
              + 无损音频 / 响度均衡 / 混音优化 / 强制限幅（勾选框，格式与「渲染项目」一致） -->
@@ -973,9 +953,8 @@ defineExpose({
     </PhiGroup>
 
     <!-- ===== 谱面 =====
-         未导入谱面时（`hasChart === false`）连「渲染」组一起置灰收起；批量页不传 `hasChart`，
-         没谱面也要能编辑这两组。 -->
-    <PhiGroup id="grp-chart" :title="t('title.chart')" :disabled="hasChart === false">
+         「渲染」组与「谱面」组只是配置编辑，不随是否导入谱面改变可用状态。 -->
+    <PhiGroup :force-expand="expandAll" id="grp-chart" :title="t('title.chart')">
       <!-- ===== 功能之间的先后关系 =====
            上级没启用时，下级一律绑定 disabled（变灰、不可改），表达式就是「取反那个上级开关」。
            注意要带上整条上级链: 上级被灰掉时它自己的值还留着，所以下级得把链条上每一级都取反写进去
@@ -997,7 +976,7 @@ defineExpose({
       <!-- 显示名是「元素」/ "Elements"，但 locale 键 `render-item`、DOM id `sec-render-item`、
            `fields.ts` 里的分组键都还是旧的 `render-item`（只改了显示值）。
            下面两处注释里出现的「谱面元素」是旧显示名的引用，保留。 -->
-      <PhiSection id="sec-render-item" :title="t('render-item')">
+      <PhiSection :force-expand="expandAll" id="sec-render-item" :title="t('render-item')">
                   <div class="cfg-grid">
                     <!-- 本网格的次序：按键 双押提示 打击特效 特效粒子 判定线 噪域
                          背景 暂停按钮 曲目名称 分数 难度 定数 连击数 进度条 附加着色器
@@ -1033,7 +1012,7 @@ defineExpose({
       </PhiSection>
       <!-- ===== 界面 =====
            分区显示名是「界面」，locale 键仍是 `title.background`。 -->
-      <PhiSection id="sec-chart-bg" :title="t('title.background')">
+      <PhiSection :force-expand="expandAll" id="sec-chart-bg" :title="t('title.background')">
         <div class="cfg-grid">
           <!-- 「界面调试」：三级菜单行（与「谱面进水」「判定范围」同一种形态）——开关就是 `chartDebugUi`，
                齿轮里上半段调浮层的中心锚点 / 字号 / 不透明度，下半段勾选要显示哪些段；没勾选时齿轮不出现。
@@ -1078,13 +1057,13 @@ defineExpose({
           <CfgField field="difficulty"><v-textarea density="compact" hide-details="auto" rows="1" auto-grow :disabled="!renderUiDifficulty" v-model="difficulty"></v-textarea></CfgField>
         </div>
       </PhiSection>
-      <PhiSection id="sec-player" :title="t('title.player')">
+      <PhiSection :force-expand="expandAll" id="sec-player" :title="t('title.player')">
         <!-- 全部挤成一行：头像 / RKS / 课题模式颜色 / 课题模式等级 / 玩家名（各占 1/5） -->
         <div class="cfg-grid"><CfgField :label="t('player-avatar')" :tip="t('player-avatar-tip')" field="playerAvatar"><v-text-field density="compact" hide-details="auto" readonly accept="image/*" @click="chooseAvatar" @click.clear="playerAvatar = undefined" clearable :model-value="playerAvatar ? playerAvatar.split('\\').pop()!.split('/').pop() : ''"></v-text-field></CfgField><CfgField field="playerRks"><v-text-field density="compact" hide-details="auto" v-model="playerRks" type="text" :rules="[RULES.positiveOrNull]"></v-text-field></CfgField><CfgField field="challengeColor"><v-autocomplete density="compact" hide-details="auto" :rules="[RULES.notEmpty]" :items="t('challenge-colors').split(',')" v-model="challengeColor"></v-autocomplete></CfgField><CfgField field="challengeRank"><v-text-field density="compact" hide-details="auto" :rules="[RULES.int, RULES.positiveOrZero]" type="number" v-model="challengeRank"></v-text-field></CfgField><CfgField field="playerName"><v-text-field density="compact" hide-details="auto" v-model="playerName"></v-text-field></CfgField></div>
       </PhiSection>
       <!-- 二级总开关：「按键」标题行上那个开关就是「渲染项目」里的「按键」开关
            （`renderNote`），两处是同一个值，关掉时整块收起。 -->
-      <PhiSection id="sec-chart-key" :title="t('title.keys')" v-model:gate="renderNote" :default-value="DEFAULT_RENDER_CONFIG.renderNote">
+      <PhiSection :force-expand="expandAll" id="sec-chart-key" :title="t('title.keys')" v-model:gate="renderNote" :default-value="DEFAULT_RENDER_CONFIG.renderNote">
         <!-- Note 等比缩放 / Hold 尾部遮罩 / 允许负长度 Hold / 隐藏负透明度判定线 Note /
              Hold 打击特效间隔倍率（它们与谱面信息同名，也是配置项，会进预设与 config.toml） -->
         <div class="cfg-grid">
@@ -1152,7 +1131,7 @@ defineExpose({
            「判定线」那个 `<CfgSwitch :label="t('render-line')" v-model="renderLine" field="renderLine" />`
            在上面「元素」的网格里（排在「特效粒子」之后、「噪域」之前）；
            这里只留表头的 ⏻/❌ 闸门（`v-model:gate="renderLine"`），两者本来就是同一个值。 -->
-      <PhiSection id="sec-chart-line" :title="t('title.judge-line')" v-model:gate="renderLine" :default-value="DEFAULT_RENDER_CONFIG.renderLine">
+      <PhiSection :force-expand="expandAll" id="sec-chart-line" :title="t('title.judge-line')" v-model:gate="renderLine" :default-value="DEFAULT_RENDER_CONFIG.renderLine">
         <div class="cfg-grid">
           <CfgSwitch field="renderLineExtra" v-model="renderLineExtra" />
           <CfgField field="linecolor"><v-textarea density="compact" hide-details="auto" rows="1" auto-grow :disabled="!renderLine" v-model="linecolor" :rules="[RULES.hexColorOptional]"></v-textarea></CfgField>
@@ -1191,7 +1170,7 @@ defineExpose({
             （`phi.debug.enabled`，入口由 Ctrl+Shift+点击左栏「设置」露出）。
              里面是还没定型的选项（游玩分屏、定轨谱面、固定流速、卡顿变速），排布与别处一致：
             每个功能占一行三级菜单（开关 + 齿轮里的参数）。 -->
-      <PhiSection v-if="debugEnabled" id="sec-chart-test" :title="t('title.chart-test')">
+      <PhiSection :force-expand="expandAll" v-if="debugEnabled" id="sec-chart-test" :title="t('title.chart-test')">
         <div class="cfg-grid">
           <!-- 游玩分屏：只管游玩时怎么摆两个画面（左原谱面、右改过的谱面），不改谱面、也不参与
                落地顺序，所以和还在打磨的功能一起放在这里。 -->
@@ -1239,7 +1218,7 @@ defineExpose({
            原意：整块只在设置页勾了「显示隐藏选项」时出现（`phi.debug.enabled`，入口由
            Ctrl+Shift+点击左栏「设置」露出）。里面每个调试项各占一行三级菜单
            （参数收进齿轮弹窗），以后再加别的调试就再摆一行。 -->
-      <PhiSection v-if="false" id="sec-chart-debug" :title="t('title.xuejiang-sp-debug')">
+      <PhiSection :force-expand="expandAll" v-if="false" id="sec-chart-debug" :title="t('title.xuejiang-sp-debug')">
         <div class="cfg-grid">
           <PhiSubMenu id="sec3-clock-paradox-sp" :label="t('clock-paradox-sp-group')" :tip="t('clock-paradox-sp-group-tip')" v-model="clockParadoxSpDebug" no-toggle>
             <div class="cfg-grid">

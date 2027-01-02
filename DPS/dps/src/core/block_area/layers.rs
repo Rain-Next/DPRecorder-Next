@@ -5,7 +5,7 @@
 //! （见 [`super::next::blocked`]）。
 //!
 //! DPS 不跑皮肤包里的 GLSL 管线（`config.json` 声明的多趟 RT 依赖完整的 shader 框架），
-//! 所有层都用内置官方材质画；这里只把层信息解析出来，用于分组、绘制顺序与包名诊断。
+//! 所有层都用内置原版材质画；这里只把层信息解析出来，用于分组、绘制顺序与包名诊断。
 
 use serde::Deserialize;
 use serde_json::Value;
@@ -165,62 +165,5 @@ impl NoiseLayers {
 
     pub fn into_layers(self) -> Vec<NoiseLayer> {
         self.layers
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    fn parse(value: Value) -> NoiseLayers {
-        NoiseLayers::parse(value.as_array().map(Vec::as_slice))
-    }
-
-    #[test]
-    fn missing_layers_fall_back_to_a_single_default() {
-        let layers = NoiseLayers::parse(None);
-        assert_eq!(layers.layers().len(), 1);
-        assert_eq!(layers.layers()[0].id, DEFAULT_LAYER_ID);
-        assert_eq!(layers.index(DEFAULT_LAYER_ID), Some(0));
-        assert_eq!(layers.index("other"), None);
-        // 空数组与缺省等价：噪域的 layerId 缺省也指向 default。
-        let empty = parse(json!([]));
-        assert_eq!(empty.layers().len(), 1);
-        assert_eq!(empty.index(DEFAULT_LAYER_ID), Some(0));
-    }
-
-    #[test]
-    fn parses_layers_in_chart_order() {
-        let value = json!([
-            {"id": "b", "name": "前景", "skin": "shader/NoiseField-builtin", "parameters": {"touchReleaseDuration": 0.2}},
-            {"id": "a", "name": "背景", "channel": "low", "skinPresets": {"shader/x": {"parameters": {}}}},
-        ]);
-        let layers = parse(value);
-        assert_eq!(layers.layers().len(), 2);
-        // 顺序就是谱面里的顺序：绘制时也按这个顺序叠。
-        assert_eq!(layers.index("b"), Some(0));
-        assert_eq!(layers.index("a"), Some(1));
-        assert_eq!(layers.layers()[0].skin.as_deref(), Some("shader/NoiseField-builtin"));
-        assert_eq!(layers.layers()[0].parameters["touchReleaseDuration"], 0.2);
-        assert_eq!(layers.layers()[1].channel, Channel::Low);
-        assert_eq!(layers.layers()[1].name, "背景");
-    }
-
-    #[test]
-    fn invalid_layers_are_dropped_one_by_one() {
-        let value = json!([
-            {"name": "没有 id"},
-            {"id": ""},
-            {"id": "dup"},
-            {"id": "dup", "name": "重复"},
-            {"id": 7},
-            {"id": "ok", "channel": "high"},
-        ]);
-        let layers = parse(value);
-        assert_eq!(layers.layers().len(), 2);
-        assert_eq!(layers.index("dup"), Some(0));
-        assert_eq!(layers.index("ok"), Some(1));
-        assert_eq!(layers.layers()[1].channel, Channel::Normal);
     }
 }

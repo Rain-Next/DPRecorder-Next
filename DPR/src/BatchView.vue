@@ -890,7 +890,7 @@ onUnmounted(() => {
           <span class="phi-config-dialog__title" v-t="'presets'"></span>
         </div>
         <v-card-text class="config-root phi-config-dialog__body">
-          <ConfigView ref="configView" @change="setWorkingPreset"></ConfigView>
+          <ConfigView ref="configView" expand-all @change="setWorkingPreset"></ConfigView>
         </v-card-text>
       </v-card>
     </v-dialog>
