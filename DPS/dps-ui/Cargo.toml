@@ -76,6 +76,7 @@ sasa = { git = "https://github.com/2278535805/sasa" }
 [target.'cfg(target_os = "ios")'.dependencies]
 objc = "*"
 objc-foundation = "*"
+dpr-tools = { path = "../dpr-tools" }
 
 [build-dependencies]
 dotenv-build = "0.1"

@@ -1,0 +1,19 @@
+[package]
+name = "dpr-tools"
+version.workspace = true
+edition = "2021"
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# 桌面端 DPR 的纯 Rust 转谱核心（Berry / PJSK / Malody / Rizline）。
+# 直接以 #[path] 复用 DPR/src-tauri/src/dpe/*.rs，不复制一份实现，
+# 让 iOS 等无法启动 Tauri/current_exe() 子进程的平台也能提供完整转谱能力。
+
+[dependencies]
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+zip = { version = "8.3.0", default-features = false, features = ["deflate-flate2"] }
+dps = { path = "../dps" }
+futures-lite = "2"

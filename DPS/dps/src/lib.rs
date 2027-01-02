@@ -28,6 +28,8 @@ pub mod inner;
 
 #[cfg(target_os = "ios")]
 pub mod objc;
+#[cfg(target_os = "ios")]
+pub mod ios_export;
 
 use miniquad::conf::Icon;
 use macroquad::window::Conf;

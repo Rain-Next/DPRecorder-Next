@@ -162,7 +162,8 @@ pub fn request_input_full(id: impl Into<String>, #[allow(unused_variables)] text
         } else if #[cfg(target_os = "ios")] {
             unsafe {
                 use crate::objc::*;
-                let view_ctrl = *miniquad::native::ios::VIEW_CTRL_OBJ.lock().unwrap();
+                let slot = miniquad::native::ios::current_scene_slot();
+                let view_ctrl = miniquad::native::ios::view_controller_for_slot(slot);
 
                 let alert: ObjcId = msg_send![
                     class!(UIAlertController),
@@ -392,30 +393,47 @@ pub fn request_file(id: impl Into<String>) {
                     let mut decl = ClassDecl::new("PickerDelegate", class!(NSObject)).unwrap();
                     extern "C" fn document_picker(_: &Object, _: Sel, _: ObjcId, documents: ObjcId) {
                         unsafe {
-                            let url: ObjcId = msg_send![documents, firstObject];
-                            let need_close: bool = msg_send![url, startAccessingSecurityScopedResource];
-                            let mut error: ObjcId = std::ptr::null_mut();
-                            let data: ObjcId = msg_send![class!(NSData), dataWithContentsOfURL: url options: 2 error: &mut error as *mut ObjcId];
-                            if need_close {
-                                let _: () = msg_send![url, stopAccessingSecurityScopedResource];
+                            extern "C" {
+                                #[allow(improper_ctypes)]
+                                pub fn NSTemporaryDirectory() -> *mut NSString;
                             }
-                            if data.is_null() {
-                                show_message(ttl!("read-file-failed")).error();
-                                if !error.is_null() {
-                                    let msg: *const NSString = msg_send![error, localizedDescription];
-                                    show_error(Error::msg((*msg).as_str()).context(ttl!("read-file-failed")));
+                            let count: usize = msg_send![documents, count];
+                            let dir = NSTemporaryDirectory();
+                            let mut paths = Vec::with_capacity(count);
+                            for i in 0..count {
+                                let url: ObjcId = msg_send![documents, objectAtIndex: i];
+                                let need_close: bool = msg_send![url, startAccessingSecurityScopedResource];
+                                let mut error: ObjcId = std::ptr::null_mut();
+                                let data: ObjcId = msg_send![class!(NSData), dataWithContentsOfURL: url options: 2 error: &mut error as *mut ObjcId];
+                                if need_close {
+                                    let _: () = msg_send![url, stopAccessingSecurityScopedResource];
                                 }
-                            } else {
-                                extern "C" {
-                                    #[allow(improper_ctypes)]
-                                    pub fn NSTemporaryDirectory() -> *mut NSString;
+                                if data.is_null() {
+                                    show_message(ttl!("read-file-failed")).error();
+                                    if !error.is_null() {
+                                        let msg: *const NSString = msg_send![error, localizedDescription];
+                                        show_error(Error::msg((*msg).as_str()).context(ttl!("read-file-failed")));
+                                    }
+                                    continue;
                                 }
-                                let dir = NSTemporaryDirectory();
                                 let uuid: ObjcId = msg_send![class!(NSUUID), UUID];
                                 let uuid: *mut NSString = msg_send![uuid, UUIDString];
-                                let path = format!("{}{}", (*dir).as_str(), (*uuid).as_str());
+                                // 用原始文件名做后缀，导入谱面包时按扩展名识别
+                                let filename: ObjcId = msg_send![url, lastPathComponent];
+                                let path = format!("{}{}_{}", (*dir).as_str(), (*uuid).as_str(), (*filename).as_str());
                                 let _: () = msg_send![data, writeToFile: str_to_ns(&path) atomically: YES];
-                                CHOSEN_FILE.lock().unwrap().1 = Some(path);
+                                paths.push(path);
+                            }
+                            if !paths.is_empty() {
+                                // 工具面板走 CHOSEN_FILE 单文件通道（由主循环末尾消费）；
+                                // 普通谱面导入走 CHOSEN_FILES 多文件通道（由 MainScene 消费），
+                                // 两条通道不能同时置位，否则同一批文件会被重复处理。
+                                let id = CHOSEN_FILE.lock().unwrap().0.clone().unwrap_or_default();
+                                if id.starts_with("ios_tools_") {
+                                    CHOSEN_FILE.lock().unwrap().1 = paths.into_iter().next();
+                                } else {
+                                    CHOSEN_FILES.lock().unwrap().1 = Some(paths);
+                                }
                             }
                         }
                     }
@@ -442,8 +460,11 @@ pub fn request_file(id: impl Into<String>) {
                 let dlg_obj: ObjcId = msg_send![*PICKER_DELEGATE as ObjcId, alloc];
                 let dlg_obj: ObjcId = msg_send![dlg_obj, init];
                 let _: () = msg_send![picker, setDelegate: dlg_obj];
+                // iOS 11+ 支持多选，配合 `take_files` 一次导入多张谱面包
+                let _: () = msg_send![picker, setAllowsMultipleSelection: YES];
 
-                let view_ctrl = *miniquad::native::ios::VIEW_CTRL_OBJ.lock().unwrap();
+                let slot = miniquad::native::ios::current_scene_slot();
+                let view_ctrl = miniquad::native::ios::view_controller_for_slot(slot);
                 let _: () = msg_send![
                     view_ctrl as ObjcId,
                     presentViewController: picker

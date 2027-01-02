@@ -5,3 +5,6 @@ CODE_SIGN_STYLE = $(LOCAL_CODE_SIGN_STYLE)
 CODE_SIGN_IDENTITY = $(LOCAL_CODE_SIGN_IDENTITY)
 PROVISIONING_PROFILE_SPECIFIER = $(LOCAL_PROVISIONING_PROFILE_SPECIFIER)
 #include "Version.xcconfig"
+
+# ReplayKit：iOS 用系统录制替代桌面 FFmpeg 子进程做视频导出
+OTHER_LDFLAGS = $(inherited) -framework ReplayKit

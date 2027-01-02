@@ -517,6 +517,16 @@ async fn the_main_inner(#[allow(unused_variables)] slot: usize) -> Result<()> {
             break 'app;
         }
 
+        #[cfg(target_os = "ios")]
+        if slot == 0 {
+            // 原生工具面板的转谱文件选择器：iOS 的 UIDocumentPicker 是异步回调，
+            // 结果经 CHOSEN_FILE 回传，由这里消费。
+            if let Some((kind, path)) = ios_tools::take_pending_convert() {
+                ios_tools::handle_convert_picked(kind, path, slot);
+            }
+            dps::ios_export::sync_recording_state();
+        }
+
         #[cfg(not(target_os = "ios"))]
         if let Ok(code) = anti_addiction_callback.try_recv() {
             info!("anti addiction callback: {code}");

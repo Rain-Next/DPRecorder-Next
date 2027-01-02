@@ -1538,6 +1538,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "dpr-tools"
+version = "1.4.7-android"
+dependencies = [
+ "anyhow",
+ "dps",
+ "futures-lite",
+ "serde",
+ "serde_json",
+ "zip 8.6.0",
+]
+
+[[package]]
 name = "dps"
 version = "1.4.7-android"
 dependencies = [
@@ -1654,6 +1666,7 @@ dependencies = [
  "cacache",
  "chrono",
  "dotenv-build",
+ "dpr-tools",
  "dps",
  "futures-util",
  "hex",

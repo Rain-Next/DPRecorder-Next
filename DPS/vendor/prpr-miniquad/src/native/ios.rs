@@ -16,7 +16,7 @@
 use {
     crate::{
         conf::Conf,
-        event::TouchPhase,
+        event::{EventHandler, TouchPhase},
         fs,
         native::{
             apple::{
