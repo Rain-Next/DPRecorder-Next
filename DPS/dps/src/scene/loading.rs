@@ -53,11 +53,13 @@ impl LoadingScene {
 
         let mut blurred_rgb = image.to_rgb8();
         let mut vec = unsafe { Vec::from_raw_parts(std::mem::transmute(blurred_rgb.as_mut_ptr()), size, size) };
-        // 旧版本UI 不开启曲绘模糊。
         // 「Milthm UI」按参考工程的 `backgroundTextureBlurRadius = 1 / 20` 糊 ——
         // 半径是按纹素尺寸（宽 + 高）算的，比「曲绘模糊」那个固定像素值随图变大。
+        // 「旧版 UI」同样按宽高之和的百分比计算，默认 5%。
         let blur = if config.render_ui_milthm {
             (w + h) as f32 / 20.
+        } else if config.render_ui_old {
+            (w + h) as f32 * config.old_bg_blur.max(0.) / 100.
         } else {
             config.bg_blurriness
         };

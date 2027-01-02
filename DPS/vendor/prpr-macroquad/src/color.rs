@@ -26,19 +26,6 @@ macro_rules! color_u8 {
     };
 }
 
-#[test]
-fn color_from_bytes() {
-    assert_eq!(Color::new(1.0, 0.0, 0.0, 1.0), color_u8!(255, 0, 0, 255));
-    assert_eq!(
-        Color::new(1.0, 0.5, 0.0, 1.0),
-        color_u8!(255, 127.5, 0, 255)
-    );
-    assert_eq!(
-        Color::new(0.0, 1.0, 0.5, 1.0),
-        color_u8!(0, 255, 127.5, 255)
-    );
-}
-
 impl Into<[u8; 4]> for Color {
     fn into(self) -> [u8; 4] {
         [

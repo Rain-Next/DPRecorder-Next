@@ -23,13 +23,14 @@ const { t } = useI18n();
 const ui = useConfigUi();
 if (!ui) throw new Error('MoreChartSection 需要 ConfigView 提供的配置界面状态');
 const {
-  particle, hitFxRandomFlip, hitFxRandomFlipChance, hitFxFollowRotation, noteBounce, noteBounceAmplitude, noteBounceOmega, noteBouncePhase, noteBounceAbsolute, speed, renderLine, renderNote, noteOutline, noiseNote, noiseNoteTint, noiseLine, noiseLineTint, renderPendingNote, pendingNoteColor, flipChart, flipUi, mirrorAngle, renderBlockArea, simplifiedBlockArea, blockAreaLava, blockAreaForcePosition, blockAreaForceHeight, blockAreaForceWidth, blockAreaForceShow, blockAreaForceTime, blockAreaForceDelay, blockAreaForceInvert, blockAreaForceKeepNoise, renderJudgeRange, judgeRangeWidth, judgeRangeWidthFlick, judgeRangeNoiseOcclusion, judgeRangeLength, judgeRangeTime, judgeRangeAlpha, judgeRangeColor, preserveFramebuffer, ghostEffect, transparentBg, alphaTint, judgeRangeTransition, judgeMode, roman, chinese, renderUiMilthm, milthmHitFxScale, milthmHitFxRange, milthmScatterSize, milthmHoldFxInterval, noteScale,
+  particle, hitFxRandomFlip, hitFxRandomFlipChance, hitFxFollowRotation, noteBounce, noteBounceAmplitude, noteBounceOmega, noteBouncePhase, noteBounceAbsolute, speed, renderLine, renderNote, noteOutline, noiseNote, noiseNoteTint, noiseLine, noiseLineTint, renderPendingNote, pendingNoteColor, flipChart, flipUi, mirrorAngle, renderBlockArea, simplifiedBlockArea, blockAreaLava, blockAreaForcePosition, blockAreaForceHeight, blockAreaForceWidth, blockAreaForceShow, blockAreaForceTime, blockAreaForceDelay, blockAreaForceInvert, blockAreaForceKeepNoise, renderJudgeRange, judgeRangeWidth, judgeRangeWidthFlick, judgeRangeNoiseOcclusion, judgeRangeLength, judgeRangeTime, judgeRangeAlpha, judgeRangeColor, preserveFramebuffer, ghostEffect, transparentBg, alphaTint, judgeRangeTransition, judgeMode, roman, chinese, renderUiMilthm, milthmHitFxScale, milthmHitFxRange, milthmScatterSize, milthmHoldFxInterval, renderUiOld, oldHitFxScale, oldBgBlur, noteScale,
 } = toRefs(ui);
 
 const appendantStatus = useAppendantStatus();
 const hasOutlinePack = computed(() => hasAppendant(appendantStatus?.value, 'appendant.outline.zip'));
 const hasLavaPack = computed(() => hasAppendant(appendantStatus?.value, 'appendant.lava.zip'));
 const hasMilthmPack = computed(() => hasAppendant(appendantStatus?.value, 'appendant.milthm.zip'));
+const hasOldPack = computed(() => hasAppendant(appendantStatus?.value, 'appendant.old.zip'));
 
 /** 「正弦轨迹」齿轮弹窗标题右侧的公式：数值直接取当前配置，所以调 A / ω / φ
  *  或勾「整体绝对值」时它跟着变。数字最多留三位小数、去掉多余的 0，负号写成减号。 */
@@ -239,7 +240,7 @@ const flipScreen = computed({
            `CfgRadio.vue` 因此暂时没有人引用（留在仓库里备用，样式在 `design/config.css` 的 `.cfg-radio*`）。 -->
       <CfgSwitch field="roman" v-model="roman" />
       <CfgSwitch field="chinese" v-model="chinese" :disabled="roman" />
-      <!-- 按键描边：默认皮肤优先用带黑色描边的按键包；关掉退回官方皮肤 / 内置皮肤。 -->
+      <!-- 按键描边：默认皮肤优先用带黑色描边的按键包；关掉退回原版皮肤 / 内置皮肤。 -->
       <CfgSwitch v-if="hasOutlinePack" field="noteOutline" v-model="noteOutline" />
       <!-- Milthm 界面：游玩界面换成 Milthm 的外观（HUD / 圆形按键 / 判定线柔光 / 背景压暗 /
             噪声命中圈与散射粒子），字体与贴图取自 `appendant.milthm.zip`，缺包退回默认界面。
@@ -251,6 +252,15 @@ const flipScreen = computed({
           <CfgField field="milthmHitFxRange"><v-text-field density="compact" hide-details="auto" :disabled="!particle" v-model="milthmHitFxRange" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
           <CfgField field="milthmScatterSize"><v-text-field density="compact" hide-details="auto" :disabled="!particle" v-model="milthmScatterSize" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
           <CfgField field="milthmHoldFxInterval"><v-text-field density="compact" hide-details="auto" :disabled="!particle" v-model="milthmHoldFxInterval" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
+        </div>
+      </PhiSubMenu>
+      <!-- 旧版 UI：游玩界面换成 Phigros 1.0.0 的外观（暂停键 / 曲名条 / 七位分数 / 进度条 /
+            42 帧命中特效），素材取自 `appendant.old.zip`，缺包时隐藏这一项。
+            打击特效大小收进齿轮，跟 Milthm UI 一样是「开关 + 齿轮」的三级菜单。 -->
+      <PhiSubMenu v-if="hasOldPack" field="renderUiOld" :default-value="DEFAULT_RENDER_CONFIG.renderUiOld" id="sec3-old-ui" :label="t('render-ui-old')" :tip="t('render-ui-old-tip')" v-model="renderUiOld">
+        <div class="cfg-grid">
+          <CfgField field="oldHitFxScale"><v-text-field density="compact" hide-details="auto" :disabled="!particle" v-model="oldHitFxScale" type="number" :rules="[RULES.notEmpty, RULES.positive]"></v-text-field></CfgField>
+          <CfgField field="oldBgBlur"><v-text-field density="compact" hide-details="auto" :disabled="!renderUiOld" v-model="oldBgBlur" type="number" :rules="[RULES.notEmpty, RULES.positiveOrZero]"></v-text-field></CfgField>
         </div>
       </PhiSubMenu>
       <CfgField :label="t('judge-mode')" :tip="t('judge-mode-tip')" :default="t('judge-modes').split(',')[0]"><v-autocomplete density="compact" hide-details="auto" :rules="[RULES.notEmpty]" :items="t('judge-modes').split(',')" v-model="judgeMode"></v-autocomplete></CfgField>

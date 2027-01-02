@@ -246,6 +246,8 @@ item-pending-note-color = 待判按键染色
 item-pending-note-color-tip = 待判按键的染色（十六进制），留空为红
 item-render-ui-milthm = Milthm UI
 item-render-ui-milthm-tip = Milthm 风格的游玩界面
+item-render-ui-old = 旧版 UI
+item-render-ui-old-tip = Phigros 1.0.0 风格的游玩界面（暂停键、曲名条、七位分数、进度条与 42 帧命中特效）
 item-render-block-area = 噪域
 item-render-block-area-tip = Phigros 4.0 的噪域演出
 item-chart-ratio = 谱面缩放
@@ -343,7 +345,7 @@ item-hide-notes-on-negative-line-alpha-tip = 负透明度判定线不画按键
 item-block-area-hover = 噪域打击光晕
 item-block-area-hover-tip = 手指按在噪域上亮起光晕，那片区域禁止打击
 item-block-area-hover-radius = 打击光晕半径
-item-block-area-hover-radius-tip = 光晕半径，官方 0.5，越大范围越广
+item-block-area-hover-radius-tip = 光晕半径，原版 0.5，越大范围越广
 item-block-area-noise-blotch = 噪声斑点
 item-block-area-noise-blotch-tip = 往填充色里混的那层噪声斑点
 item-block-area-distort = 噪域扭曲
@@ -371,21 +373,21 @@ item-block-area-density-tip = 噪域边缘颗粒疏密，越大越细密
 item-block-area-normal-color = 噪域颜色
 item-block-area-normal-color-tip = 完整噪域的色相，红表示不改变
 item-block-area-displace-strength = 扭曲强度
-item-block-area-displace-strength-tip = 噪声把采样坐标推开的幅度，官方 0.15
+item-block-area-displace-strength-tip = 噪声把采样坐标推开的幅度，原版 0.15
 item-block-area-color-radius = 取色半径
-item-block-area-color-radius-tip = 取色距离倍数：1 = 官方，0 = 只取原位
+item-block-area-color-radius-tip = 取色距离倍数：1 = 原版，0 = 只取原位
 item-block-area-fill-strength = 背景混入
-item-block-area-fill-strength-tip = 填充露出背景的比例：0 = 纯填充色，1 = 几乎全背景，官方 0.667
+item-block-area-fill-strength-tip = 填充露出背景的比例：0 = 纯填充色，1 = 几乎全背景，原版 0.667
 item-block-area-pixel-scale = 颗粒大小
-item-block-area-pixel-scale-tip = 场景快照的像素颗粒尺度，官方 6
+item-block-area-pixel-scale-tip = 场景快照的像素颗粒尺度，原版 6
 item-block-area-displace-speed = 流动速度
-item-block-area-displace-speed-tip = 噪声在噪域里流动的速度，官方 1.5
+item-block-area-displace-speed-tip = 噪声在噪域里流动的速度，原版 1.5
 item-block-area-noise-radius = 噪声半径
-item-block-area-noise-radius-tip = 噪声纹理的采样半径，官方 0.48
+item-block-area-noise-radius-tip = 噪声纹理的采样半径，原版 0.48
 item-block-area-noise-smoothness = 噪声平滑度
-item-block-area-noise-smoothness-tip = 噪声纹理平滑程度，官方 1，越小越锐
+item-block-area-noise-smoothness-tip = 噪声纹理平滑程度，原版 1，越小越锐
 item-block-area-edge-noise = 边缘破碎
-item-block-area-edge-noise-tip = 噪域边缘锯齿强度，官方 1，0 = 直边
+item-block-area-edge-noise-tip = 噪域边缘锯齿强度，原版 1，0 = 直边
 item-block-area-edge-opacity = 边界不透明度
 item-block-area-edge-opacity-tip = 噪域外圈描边的透明度
 item-block-area-edge-color = 边界颜色
@@ -680,7 +682,7 @@ item-judge-range-alpha-tip = 判定范围的显示不透明度（0~1）
 item-judge-range-transition = 判定范围过渡时间
 item-judge-range-transition-tip = 判定前多少秒开始淡入
 item-judge-range-width-tip = 半宽 = 该值 × 屏高 / 10
-item-judge-range-width-flick-tip = Flick 半宽，官方 2.1
+item-judge-range-width-flick-tip = Flick 半宽，原版 2.1
 item-judge-range-length-tip = 判定范围沿判定方向的长度，单位屏宽
 item-judge-range-color-tip = 判定区染色（HEX），留空为白
 item-flip-screen = 颠倒界面

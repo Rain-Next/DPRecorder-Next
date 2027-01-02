@@ -292,6 +292,7 @@ pub fn generate_filename(info: &ChartInfo, config: &RenderConfig, source: Option
             "render_ui_combo" => config.render_ui_combo.to_string(),
             "render_ui_bar" => config.render_ui_bar.to_string(),
             "render_ui_milthm" => config.render_ui_milthm.to_string(),
+            "render_ui_old" => config.render_ui_old.to_string(),
             "render_bg" => config.render_bg.to_string(),
             "render_bg_dim" => config.render_bg_dim.to_string(),
             "render_extra" => config.render_extra.to_string(),

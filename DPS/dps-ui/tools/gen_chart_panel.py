@@ -69,9 +69,19 @@ SPECIAL = ("judgeMode", "aspectRatio", "challengeColor")
 # 后者是给开发者试固定轨/变速用的，不属于常规配置。
 SKIP_SECTIONS = {"sec-chart-debug", "sec-chart-test"}
 
-# DPS 不显示的条目：「自定义难度」只是加载界面色块里的文本，面板里直接不出现。
+# DPSimulator 不显示的条目：「自定义难度」只是加载界面色块里的文本；
+# 「按键描边」与 Milthm 相关项在 DPSimulator 设置里隐藏，面板生成时一并跳过。
 HIDE_KEYS = {
     "difficulty",
+    "noteOutline",
+    "renderUiMilthm",
+    "renderUiOld",
+    "oldHitFxScale",
+    "oldBgBlur",
+    "milthmHitFxScale",
+    "milthmHitFxRange",
+    "milthmScatterSize",
+    "milthmHoldFxInterval",
 }
 
 # DPR 的 config.json 里压根没有文案的键（i18n 会直接把键名显示出来）。

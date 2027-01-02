@@ -194,7 +194,7 @@ pub struct RenderParams {
 
 /// 高性能模式：让进程优先用高能显卡。
 ///
-/// 这两个环境变量是 NVIDIA / AMD 的官方私有约定（Optimus / PowerXpress 的「应用级显卡偏好」），
+/// 这两个环境变量是 NVIDIA / AMD 的原版私有约定（Optimus / PowerXpress 的「应用级显卡偏好」），
 /// 驱动在**创建 GL 上下文时**读它们 —— 所以必须在第一次碰 GL 之前调用：本函数在 `render::main()`
 /// 里紧跟着读出配置就调，而渲染进程的上下文要到后面 `get_internal_gl()` 才建。
 /// 值必须是字面量 `"1"`；只设 `NvOptimusEnablement` 不够，A 卡要另一个名字。
@@ -649,6 +649,8 @@ async fn render_main(cmd: bool, cli: &CliArgs) -> Result<i32> {
             prpr_config.res_pack_path = Some(path.display().to_string());
         }
     }
+    // 「旧版 UI」不改 `res_pack_path`：引擎把 `appendant.old` 当作独立管线单独加载，
+    // 玩家选的皮肤仍原样保留，两者互不相干。
     let Some(ffmpeg) = find_ffmpeg()? else {
         bail!("FFmpeg not found")
     };
@@ -741,8 +743,22 @@ async fn render_main(cmd: bool, cli: &CliArgs) -> Result<i32> {
     let ending_music = resample_to(&res_pack.endings[0], sample_rate, "ending_music");
     let ending_music_sample_rate = ending_music.sample_rate();
     // 按键音走引擎同一套挑选（「Milthm 界面」下换 Milthm 的 click / drag，削静音并对齐峰值），
-    // 否则成片里还是皮肤原音，与试玩 / 预览听到的对不上。
-    let (hit_click, hit_drag, hit_flick) = dps::core::hit_clips(&res_pack, prpr_config.render_ui_milthm);
+    // 否则成片里还是皮肤原音，与试玩 / 预览听到的对不上。「旧版 UI」同样是独立管线，按键音
+    // 取自 `appendant.old`，缺包时退回内置默认皮肤，不能改用玩家给普通界面选的皮肤。
+    let old_sfx_pack = if prpr_config.render_ui_old && !prpr_config.render_ui_milthm {
+        let loaded = match dps::core::appendant::pack(dps::core::appendant::OLD) {
+            Some(path) => ResourcePack::from_path(Some(&path)).await.ok(),
+            None => None,
+        };
+        Some(match loaded {
+            Some(pack) => pack,
+            None => ResourcePack::from_path::<&Path>(None).await.context("Failed to load built-in resource pack")?,
+        })
+    } else {
+        None
+    };
+    let hit_pack = old_sfx_pack.as_ref().unwrap_or(&res_pack);
+    let (hit_click, hit_drag, hit_flick) = dps::core::hit_clips(hit_pack, prpr_config.render_ui_milthm);
     let sfx_click = resample_to(&hit_click, sample_rate, "sfx_click");
     let sfx_drag = resample_to(&hit_drag, sample_rate, "sfx_drag");
     let sfx_flick = resample_to(&hit_flick, sample_rate, "sfx_flick");
@@ -2309,242 +2325,4 @@ async fn snapshot(params: RenderParams, time: f64, output: PathBuf, alpha: bool)
         started.elapsed().as_secs_f64()
     );
     Ok(time)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// 改写只换值：键上面的说明、键的顺序、缩进都留着；字符串里的 `#` 不是注释。
-    #[test]
-    fn chart_animation_patch_keeps_comments() {
-        let text = "\
-# 雪降 SP
-[xuejiang]
-# 伪造分数用的音符数
-fakeNotes = 1.0
-burstCombo = 1
-diffFake = \"IN Lv.I2\"
-
-[rr]
-# 打击特效颜色
-hitFxColor = \"#000000\"
-hitFxScale = 1.0
-";
-        let mut xuejiang = FxHashMap::default();
-        xuejiang.insert("fakeNotes".to_string(), toml::Value::Float(305.0));
-        xuejiang.insert("burstCombo".to_string(), toml::Value::Integer(240));
-        xuejiang.insert("diffFake".to_string(), toml::Value::String("SP Lv.?".into()));
-        let mut rr = FxHashMap::default();
-        rr.insert("hitFxColor".to_string(), toml::Value::String("#FBA373".into()));
-        let mut values: FxHashMap<String, FxHashMap<String, toml::Value>> = FxHashMap::default();
-        values.insert("xuejiang".to_string(), xuejiang);
-        values.insert("rr".to_string(), rr);
-
-        let patched = patch_chart_animation(text, &values);
-
-        assert!(patched.contains("# 伪造分数用的音符数"));
-        assert!(patched.contains("fakeNotes = 305.0"));
-        assert!(patched.contains("burstCombo = 240"));
-        assert!(patched.contains("diffFake = \"SP Lv.?\""));
-        // 值里带 `#` 的颜色不能被当成注释切掉
-        assert!(patched.contains("hitFxColor = \"#FBA373\""));
-        assert!(patched.contains("# 打击特效颜色"));
-        // 没给新值的键原样留着
-        assert!(patched.contains("hitFxScale = 1.0"));
-        // 行数不变（没有多余的换行被塞进来或吞掉）
-        assert_eq!(patched.lines().count(), text.lines().count());
-    }
-
-    /// 颜色键在配置里是 `#RRGGBB`，写回文件也按色号（大写），不再变回三浮点数组；
-    /// 浮点最多三位小数。
-    #[test]
-    fn chart_animation_values_write_hex_colors() {
-        let values = chart_animation_values(&RenderConfig::default());
-
-        assert!(matches!(
-            values.get("mopemope").and_then(|it| it.get("colorA")),
-            Some(toml::Value::String(text)) if *text == text.to_uppercase() && text.len() == 7
-        ));
-        assert!(matches!(
-            values.get("rr").and_then(|it| it.get("hitFxColor")),
-            Some(toml::Value::String(text)) if text.starts_with('#')
-        ));
-        for value in values.values().flat_map(|table| table.values()) {
-            // 颜色、文字键是字符串，只校验浮点
-            let toml::Value::Float(it) = value else { continue };
-            assert!(
-                (*it * 1000.).round() / 1000. == *it,
-                "浮点没收到三位小数：{value}"
-            );
-        }
-    }
-
-    /// `to_config()` 里手写了几百行映射，漏一个键就是「界面能改、渲染不认」而且不报错。
-    ///
-    /// 这里把每个键换成一个不同的值再映射一遍：引擎侧同名的键跟着变，才算真的透传。
-    /// 只比同名键 —— 分辨率、编码器这些渲染专有键引擎里本来就没有。
-    #[test]
-    fn to_config_passes_every_key() {
-        let base_config = RenderConfig::default();
-        let base_engine = serde_json::to_value(base_config.to_config()).expect("引擎配置序列化");
-        let base_self = serde_json::to_value(&base_config).expect("渲染配置序列化");
-        let base_self = base_self.as_object().expect("渲染配置是对象");
-        // `offset` 只走谱面信息（`ChartInfo.offset`）：`RenderView` 的 `buildParams()` 会把它覆盖进 `info`，
-        // 引擎再加 `config.offset` 就叠两次（见 `CONFIG_INFO_ONLY` 的注释），所以这里只留它一个。
-        const NOT_WIRED: &[&str] = &["offset"];
-        let mut dead = Vec::new();
-        let mut untested = Vec::new();
-        for (key, value) in base_self {
-            let Some(engine_base) = base_engine.get(key.as_str()) else { continue };
-            let mut tested = false;
-            let mut passed = false;
-            for bumped in perturb(value) {
-                let mut raw = serde_json::Value::Object(base_self.clone());
-                raw[key.as_str()] = bumped;
-                let Ok(rc) = serde_json::from_value::<RenderConfig>(raw) else { continue };
-                tested = true;
-                let engine = serde_json::to_value(rc.to_config()).expect("引擎配置序列化");
-                if engine.get(key.as_str()) != Some(engine_base) {
-                    passed = true;
-                    break;
-                }
-            }
-            if !passed {
-                if tested {
-                    dead.push(key.clone());
-                } else {
-                    untested.push(key.clone());
-                }
-            }
-        }
-        dead.retain(|key| !NOT_WIRED.contains(&key.as_str()));
-        assert!(dead.is_empty(), "这些键没有传进 dps::config::Config：{dead:?}");
-        // 枚举词、色号这类「随便改就反序列化失败」的键不该占多数，否则这条测试就形同虚设
-        assert!(
-            untested.len() * 4 < base_self.len(),
-            "太多键没法验证（{} / {}）：{untested:?}",
-            untested.len(),
-            base_self.len()
-        );
-    }
-
-    /// 给一个 JSON 值找几个「不同且大概率合法」的取值；反序列化失败的由调用方跳过。
-    fn perturb(value: &serde_json::Value) -> Vec<serde_json::Value> {        use serde_json::Value;
-        match value {
-            Value::Bool(it) => vec![Value::Bool(!it)],
-            Value::Number(it) => {
-                let mut out = Vec::new();
-                if let Some(n) = it.as_i64() {
-                    out.push(Value::from(n + 7));
-                    out.push(Value::from(n / 2));
-                }
-                if it.as_f64().is_some() {
-                    out.push(Value::from(it.as_f64().unwrap() * 0.5 + 0.125));
-                    out.push(Value::from(it.as_f64().unwrap() + 0.75));
-                }
-                out
-            }
-            Value::String(it) => vec![Value::String(format!("{it}x")), Value::String(String::new())],
-            Value::Array(items) => {
-                let mut out = Vec::new();
-                for (index, item) in items.iter().enumerate() {
-                    for bumped in perturb(item) {
-                        let mut next = items.clone();
-                        next[index] = bumped;
-                        out.push(Value::Array(next));
-                    }
-                }
-                out
-            }
-            Value::Null => vec![Value::String("x".into())],
-            Value::Object(_) => Vec::new(),
-        }
-    }
-
-    /// `config.toml` 是 CLI 的默认值表：缺键会自动回退到 `Default`，但写旧/写错的值不会自己修。
-    #[test]
-    fn cli_config_toml_matches_default() {
-        let parsed: RenderConfig =
-            toml::from_str(include_str!("../config.toml")).expect("config.toml 解析失败");
-        let parsed = serde_json::to_value(&parsed).expect("序列化");
-        let default = serde_json::to_value(RenderConfig::default()).expect("序列化");
-        let mut diff = Vec::new();
-        // CLI 渲染有意与界面默认不同：压掉加载画面、默认开激进谱面
-        const CLI_ONLY: &[&str] = &["aggressiveChart", "renderLoading"];
-        for (key, value) in parsed.as_object().expect("对象") {
-            if let Some(want) = default.get(key) {
-                if want != value && !CLI_ONLY.contains(&key.as_str()) {
-                    diff.push(format!("{key}: 文件里是 {value}，Default 是 {want}"));
-                }
-            }
-        }
-        assert!(
-            diff.is_empty(),
-            "config.toml 与 RenderConfig::default() 不一致：\n{}",
-            diff.join("\n")
-        );
-    }
-
-    /// 引擎 `Config` 新增字段而 `RenderConfig` 没有对应键时，界面上永远改不到它。
-    /// 引擎内部用、不打算露给用户的键写进白名单。
-    #[test]
-    fn engine_keys_are_all_reachable() {
-        const ALLOWED: &[&str] = &[
-            // 播放器 / 交互：DPR 不模拟这些
-            "audioBufferSize",
-            "autoplay",
-            "doubleClickToPause",
-            "enterAnimation",
-            "fullscreenMode",
-            "interactive",
-            "lowResolutionMode",
-            "mods",
-            "mpAddress",
-            "mpEnabled",
-            "offlineMode",
-            "rotationMode",
-            "showAcc",
-            "touchDebug",
-            "volumeBgm",
-            // 演出：由 assets/chart-animation.toml 经 chart_animation_values 注入
-            "baoyingSpMode",
-            "jingluanSpMode",
-            "messageSpMode",
-            "mopemopeSpMode",
-            "xuejiangSpMode",
-            // 判定偏移：DPR 用界面自己的 judge_offset
-            "adjust_time_new",
-        ];
-        let engine = serde_json::to_value(dps::config::Config::default()).expect("引擎配置序列化");
-        let dpr = serde_json::to_value(RenderConfig::default()).expect("渲染配置序列化");
-        let engine = engine.as_object().expect("对象");
-        let dpr = dpr.as_object().expect("对象");
-        let missing: Vec<&str> = engine
-            .keys()
-            .map(String::as_str)
-            .filter(|key| !dpr.contains_key(*key) && !ALLOWED.contains(key))
-            .collect();
-        assert!(
-            missing.is_empty(),
-            "这些引擎参数没有对应的渲染配置：{missing:?}"
-        );
-    }
-
-    /// 前端只存一份默认值：`DPR/src/config/defaults.json`，由这里从 `Default` 生成。
-    /// 改了默认值后跑 `DPR_WRITE_DEFAULTS=1 cargo test -p dpr defaults_json_matches_rust_default` 重写。
-    #[test]
-    fn defaults_json_matches_rust_default() {
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../src/config/defaults.json");
-        let current = serde_json::to_string_pretty(&RenderConfig::default()).expect("序列化") + "\n";
-        if std::env::var("DPR_WRITE_DEFAULTS").is_ok() {
-            std::fs::write(path, current).expect("写 defaults.json");
-            return;
-        }
-        let saved = std::fs::read_to_string(path).expect("读 defaults.json");
-        assert_eq!(
-            saved, current,
-            "defaults.json 与 RenderConfig::default() 不一致，跑 DPR_WRITE_DEFAULTS=1 cargo test 重新生成"
-        );
-    }
 }

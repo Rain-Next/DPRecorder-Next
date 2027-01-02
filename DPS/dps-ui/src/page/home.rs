@@ -30,13 +30,13 @@ enum NavItem {
 }
 
 /// 设置分组在导航栏里的顺序，与 `btn_settings` 的下标一一对应。
-/// 「谱面」按 DPRecorder-Next 渲染页的面板拆回元素 / 界面 / 玩家 / 按键 / 判定线 /
-/// 噪域 / 谱面修改 / 更多 8 栏，条目内容与顺序都照搬那边；判定机制单独一页。
+/// 「资源包」下面先放「玩家」和「设置」，分隔线以下是按 DPRecorder 渲染页面板
+/// 拆出的元素 / 界面 / 按键 / 判定线 / 判定机制 / 噪域 / 谱面修改 / 更多。
 const SETTINGS_TABS: [SettingListType; 10] = [
+    SettingListType::Player,
     SettingListType::General,
     SettingListType::Elements,
     SettingListType::Interface,
-    SettingListType::Player,
     SettingListType::Keys,
     SettingListType::JudgeLine,
     SettingListType::Judgment,
@@ -120,14 +120,15 @@ impl HomePage {
         item!(self.btn_library, NavItem::Library, tl!("local-charts"));
         sep!();
         item!(self.btn_respack, NavItem::ResPack, tl!("respack"));
+        item!(self.btn_settings[0], NavItem::Settings(SettingListType::Player), tl!("player"));
         item!(
-            self.btn_settings[0],
+            self.btn_settings[1],
             NavItem::Settings(SettingListType::General),
             tl!("general-settings")
         );
         sep!();
-        // 谱面面板的 8 栏与判定机制页，顺序与 DPRecorder-Next 渲染页一致。
-        for (index, ty) in SETTINGS_TABS.into_iter().enumerate().skip(1) {
+        // 谱面面板的 7 栏与判定机制页，顺序与 DPRecorder 渲染页一致。
+        for (index, ty) in SETTINGS_TABS.into_iter().enumerate().skip(2) {
             item!(self.btn_settings[index], NavItem::Settings(ty), tl!(ty.label()));
         }
         // 排到哪儿不影响别的，留着给以后插项时确认布局。

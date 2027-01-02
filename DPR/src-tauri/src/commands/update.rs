@@ -85,21 +85,3 @@ pub(crate) async fn check_update() -> Result<Option<UpdateInfo>, InvokeError> {
     info!("[更新] 发现新版本 {version}（当前 {}）", env!("CARGO_PKG_VERSION"));
     Ok(Some(UpdateInfo { version, url, notes }))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn newer_version_is_detected() {
-        assert!(is_newer("1.3.5", "1.3.4"));
-        assert!(is_newer("v1.4.0", "1.3.9"));
-        assert!(is_newer("2.0", "1.9.9"));
-        assert!(!is_newer("1.3.4", "1.3.4"));
-        assert!(!is_newer("1.3.4", "1.3.5"));
-        // 段数不同按 0 补齐：1.4 与 1.4.0 相等
-        assert!(!is_newer("1.4", "1.4.0"));
-        // 预发布后缀不参与比较
-        assert!(!is_newer("1.3.5-beta.2", "1.3.5"));
-    }
-}

@@ -14,7 +14,7 @@ use std::cell::RefCell;
 
 /// 判定线可以绑定的 UI 元素（谱面的 `attachUI`）。
 ///
-/// `Dif` 是官方 RPE 的叫法；rpe-next 的列表里没有 `Dif`，右下角那一格叫 `Level`，
+/// `Dif` 是原版 RPE 的叫法；rpe-next 的列表里没有 `Dif`，右下角那一格叫 `Level`，
 /// 画的是完整难度文本（`META.level`，如 "IN Lv.16"），位置与 `Dif` 是同一格。
 #[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -420,12 +420,12 @@ impl JudgeLine {
                             // 才染色（`MilStoryboardAssets::getColor` 无颜色区直接返回白），
                             // 所以这里不沿用皮肤自带的「完美色」。
                             let milthm = res.config.render_ui_milthm;
-                            let global_default_color = if milthm {
+                            let old = res.config.render_ui_old;
+                            let global_default_color = if milthm || old {
                                 WHITE
                             } else {
                                 Self::hex_to_color(hex_str, res.judge_line_color)
                             };
-                            // 旧版本UI：判定线强制为白色
                             let mut color = color.unwrap_or(global_default_color);
                             // 「判定线不透明度」：整体再乘一次，1 = 皮肤原样。
                             color.a = color.a * res.config.line_alpha.clamp(0., 1.);

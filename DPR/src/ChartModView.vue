@@ -636,7 +636,7 @@ onMounted(async () => {
              没有齿轮、没有序号，也不进 `chartModOrder`。 -->
         <CfgSwitch :label="t('chart-mod-merge')" :tip="t('chart-mod-merge-tip')" v-model="chartModMerge" :default="false" />
         <!-- 「采音对比」：正好两张同一首歌的谱面，按判定时刻比一遍，独有的按键各染一色。
-              颜色写进谱面 JSON 的 `tint`（rpe）/ `color`（官方格式），白色等于不染色；产出是
+              颜色写进谱面 JSON 的 `tint`（rpe）/ `color`（原版格式），白色等于不染色；产出是
               输出表里的一个文件夹，里面放着两张可以直接预览 / 导入的 `.pez`。
               它同样整张谱面一起重写，所以与上面几类、下面按键那一类互斥，也没有齿轮序号。 -->
         <PhiSubMenu id="sec3-chart-mod-compare" :label="t('chart-mod-compare')" :tip="t('chart-mod-compare-tip')" :default-value="false" v-model="chartModCompare">

@@ -29,6 +29,7 @@ import {
   isRrChart,
   lavaPack,
   milthmPack,
+  oldUiPack,
   missingAppendant,
   openAppendantDir,
 } from './appendant';
@@ -335,7 +336,7 @@ async function refreshRizline(path: string) {
     rizlineChartIndex.value = Math.min(rizlineChartIndex.value, probe.charts.length - 1);
   } catch {
     if (pinned || token !== rizlineToken) return;
-    // 普通谱面包（`.pez` / 官方格式）：没有 Rizline 那套 `chart.json`，什么都不用做
+    // 普通谱面包（`.pez` / 原版格式）：没有 Rizline 那套 `chart.json`，什么都不用做
     rizline.value = null;
     rizlineChartIndex.value = 0;
   }
@@ -512,6 +513,8 @@ async function checkAppendants(config: RenderConfig) {
   if (config.blockAreaLava) addMissing(lavaPack(status));
   // 「Milthm 界面」读 appendant.milthm.zip 里的主字体、进度条与暂停键，缺了退回默认界面
   if (config.renderUiMilthm) addMissing(milthmPack(status));
+  // 「旧版 UI」读 appendant.old.zip 里的字体、暂停键、曲名条与帧图集
+  if (config.renderUiOld) addMissing(oldUiPack(status));
   // 「报应SP」谱面固定钉在 appendant.retri.zip 上，配置里选别的皮肤也换不掉
   if (isBaoyingSpChart(chartPath.value)) addMissing(appendantItem(status, 'appendant.retri.zip'));
   // 「痉挛SP」的演出插图只有 appendant.spas.zip 里有，缺了这段演出就什么都不画

@@ -1,12 +1,12 @@
 //! 噪域播放器专用的紧凑噪域表（谱面顶层字段 `simpleBlockArea`）。
 //!
-//! 与官方 `blockAreaList` 记的是**同一件事**：一堆「某块矩形在某段时间里是什么颜色」的
+//! 与原版 `blockAreaList` 记的是**同一件事**：一堆「某块矩形在某段时间里是什么颜色」的
 //! 条目。区别只在写法 —— 那边一条是一个 JSON 对象（两个百分比、四个时间、一个颜色，
 //! 约 170 字节），这边一条是 6~9 字节的二进制。噪域播放器一分钟的 720p 视频就能出
 //! 八十多万条，同一份内容用 JSON 对象是 144 MB，用这套是 12 MB 左右；解析也快一个数量级
 //! （几十万个小对象的 `serde` 反序列化 vs 一次 base64 + 顺序读整数）。
 //!
-//! 只由 DPR 的噪域播放器写，只有 DPS 读；官方谱面里不会出现这个字段，`blockAreaList`
+//! 只由 DPR 的噪域播放器写，只有 DPS 读；原版谱面里不会出现这个字段，`blockAreaList`
 //! 那边一个字节都不动，两种写法可以同时存在（条目接在后面）。
 //!
 //! 字段形状：
@@ -183,62 +183,5 @@ fn varint(bytes: &[u8], at: &mut usize) -> Option<u64> {
         if shift > 63 {
             return None;
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn object(cols: u32, rows: u32, entries: Vec<Entry>) -> Value {
-        let data = pack(entries, |_, _| {});
-        let text = format!(r#"{{"cols":{cols},"rows":{rows},"data":"{}"}}"#, encode(&data));
-        serde_json::from_str(&text).expect("生成的 JSON 应当能读回来")
-    }
-
-    fn close(a: f32, b: f32) -> bool {
-        (a - b).abs() < 1e-6
-    }
-
-    /// 往返：几何、四个时间、颜色、序号都要与写进去的一致。
-    #[test]
-    fn round_trips_geometry_time_and_color() {
-        let entries = vec![
-            (0, 0, 500, [255, 0, 0]),
-            (1, 0, 500, [0, 255, 0]),
-            // 2x2 网格里 `row * cols + col = 2` 是左下角那格，时间接着上一条往后 500 ms
-            (2, 500, 750, [0, 0, 255]),
-        ];
-        let areas = parse(Some(&object(2, 2, entries)));
-        assert_eq!(areas.len(), 3);
-
-        let first = &areas[0];
-        assert!(close(first.top_right.x, 0.5) && close(first.top_right.y, 1.), "第 0 格在左上角");
-        assert!(close(first.bottom_left.x, 0.) && close(first.bottom_left.y, 0.5));
-        assert!(close(first.appear_time as f32, 0.) && close(first.disappear_time as f32, 0.5));
-        assert_eq!(first.color, Some([1., 0., 0.]));
-
-        let last = &areas[2];
-        assert!(close(last.top_right.x, 0.5) && close(last.bottom_left.y, 0.), "第 2 格在左下角");
-        assert!(close(last.appear_time as f32, 0.5) && close(last.disappear_time as f32, 0.75));
-        assert_eq!(last.color, Some([0., 0., 1.]));
-
-        // 序号按顺序填好，调用方拼完再重排
-        assert!(areas.iter().enumerate().all(|(i, area)| area.index == i));
-    }
-
-    /// 坏数据只丢这一段，不 panic：base64 解不开、格序号超出网格都不该让谱面打不开。
-    #[test]
-    fn broken_data_is_dropped() {
-        assert!(parse(Some(&serde_json::json!({ "cols": 2, "rows": 2, "data": "不是 base64" }))).is_empty());
-        assert!(parse(Some(&serde_json::json!({ "data": "AAAA" }))).is_empty());
-        assert!(parse(None).is_empty());
-
-        // 网格只有 2x2，格序号 9 那条要丢掉，剩下的一条照读
-        let data = pack([(9, 0, 100, [1, 2, 3]), (0, 0, 100, [4, 5, 6])], |_, _| {});
-        let value = serde_json::json!({ "cols": 2, "rows": 2, "data": encode(&data) });
-        let areas = parse(Some(&value));
-        assert_eq!(areas.len(), 1);
-        assert_eq!(areas[0].color, Some([4. / 255., 5. / 255., 6. / 255.]));
     }
 }

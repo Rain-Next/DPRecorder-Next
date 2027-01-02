@@ -15,6 +15,67 @@ use once_cell::sync::Lazy;
 use std::borrow::Cow;
 use tracing::debug;
 
+/// 按字体覆盖范围把一段文字拆成若干 run，缺字时按字体列表顺序回退。
+///
+/// 空白字符跟随前一个 run，避免在换行或空格处无意义地切换字体。
+fn add_text_runs<'c>(
+    mut section: Section<'c>,
+    text: &'c str,
+    fonts: &[FontArc],
+    font_scales: &[f32],
+    scale: f32,
+    color: Color,
+) -> Section<'c> {
+    if fonts.len() <= 1 {
+        return section.add_text(Text::new(text).with_scale(scale).with_color(color));
+    }
+    let is_space = |c: char| matches!(c, ' ' | '\n' | '\r' | '\t');
+    let mut runs = Vec::new();
+    let mut start = 0;
+    let mut current: Option<usize> = None;
+    for (i, c) in text.char_indices() {
+        if is_space(c) {
+            continue;
+        }
+        let font = fonts.iter().position(|f| f.glyph_id(c).0 != 0).unwrap_or(0);
+        match current {
+            None => current = Some(font),
+            Some(prev) if prev != font => {
+                runs.push((start, i, prev));
+                start = i;
+                current = Some(font);
+            }
+            _ => {}
+        }
+    }
+    if let Some(font) = current {
+        runs.push((start, text.len(), font));
+    } else {
+        runs.push((0, text.len(), 0));
+    }
+    for (start, end, font) in runs {
+        let run_scale = scale * font_scales.get(font).copied().unwrap_or(1.0);
+        section = section.add_text(
+            Text::new(&text[start..end])
+                .with_scale(run_scale)
+                .with_color(color)
+                .with_font_id(FontId(font)),
+        );
+    }
+    section
+}
+
+/// 应用字体级竖直偏移。偏移单位是 1080p 参考高度下的像素，正值向上。
+fn apply_font_y_offsets(painter: &TextPainter, glyphs: &mut [SectionGlyph]) {
+    let pixel = get_viewport().2 as f32 / 1080.;
+    for glyph in glyphs {
+        let offset = painter.font_y_offsets.get(glyph.font_id.0).copied().unwrap_or(0.);
+        if offset != 0. {
+            glyph.glyph.position.y -= offset * pixel;
+        }
+    }
+}
+
 #[must_use = "DrawText does nothing until you 'draw' it"]
 pub struct DrawText<'a, 's, 'ui> {
     pub ui: &'ui mut Ui<'a>,
@@ -108,7 +169,21 @@ impl<'a, 's, 'ui> DrawText<'a, 's, 'ui> {
     fn measure_inner<'c>(&mut self, text: &'c str, painter: &mut Option<&mut TextPainter>) -> (Section<'c>, Rect) {
         let vp = get_viewport();
         let scale = self.get_scale(vp.2);
-        let mut section = Section::new().add_text(Text::new(text).with_scale(scale).with_color(self.color));
+        let mut section = Section::new();
+        {
+            let painter = match painter.as_mut() {
+                Some(painter) => &**painter,
+                None => &self.ui.text_painter,
+            };
+            section = add_text_runs(
+                section,
+                text,
+                painter.brush.fonts(),
+                &painter.font_scales,
+                scale,
+                self.color,
+            );
+        }
         let s = 2. / vp.2 as f32;
         if let Some(max_width) = self.max_width {
             section = section.with_bounds((max_width / s, f32::INFINITY));
@@ -154,7 +229,7 @@ impl<'a, 's, 'ui> DrawText<'a, 's, 'ui> {
 
     fn paint_on(painter: &mut TextPainter, mut section: Section, scale: f32, ml: bool) {
         use glyph_brush::ab_glyph::{Point, Rect};
-        if ml {
+        if ml && painter.font_y_offsets.iter().all(|&offset| offset == 0.) {
             painter.brush.queue(section);
             return;
         }
@@ -164,16 +239,27 @@ impl<'a, 's, 'ui> DrawText<'a, 's, 'ui> {
             min: Point { x: 0., y: 0. },
             max: Point { x: bounds.0, y: bounds.1 },
         };
+        if ml {
+            let mut glyphs: Vec<_> = painter.brush.glyphs(section).cloned().collect();
+            apply_font_y_offsets(painter, &mut glyphs);
+            painter.brush.queue_pre_positioned(glyphs, extras, bounds);
+            return;
+        }
         section.bounds.0 = f32::INFINITY;
         let mut glyphs: Vec<_> = painter.brush.glyphs(section).cloned().collect();
         let Some(last) = glyphs.last() else { return };
-        let end = |glyph: &SectionGlyph| glyph.glyph.position.x + painter.brush.fonts()[glyph.font_id].as_scaled(scale).h_advance(glyph.glyph.id);
+        let end = |glyph: &SectionGlyph| {
+            let font_scale = painter.font_scales.get(glyph.font_id.0).copied().unwrap_or(1.0);
+            glyph.glyph.position.x
+                + painter.brush.fonts()[glyph.font_id].as_scaled(scale * font_scale).h_advance(glyph.glyph.id)
+        };
         if end(last) <= bounds.max.x {
+            apply_font_y_offsets(painter, &mut glyphs);
             painter.brush.queue_pre_positioned(glyphs, extras, bounds);
             return;
         }
         const C: char = '…';
-        let font = painter.brush.fonts()[0].as_scaled(scale);
+        let font = painter.brush.fonts()[0].as_scaled(scale * painter.font_scales[0]);
         let id = font.glyph_id(C);
         let w = font.h_advance(id);
         if w > bounds.max.x {
@@ -189,10 +275,11 @@ impl<'a, 's, 'ui> DrawText<'a, 's, 'ui> {
             glyph: Glyph {
                 id,
                 position: Point { x: st, y },
-                scale: scale.into(),
+                scale: (scale * painter.font_scales[0]).into(),
             },
             font_id: FontId(0),
         });
+        apply_font_y_offsets(painter, &mut glyphs);
         painter.brush.queue_pre_positioned(glyphs, extras, bounds);
     }
 
@@ -234,11 +321,22 @@ pub struct TextPainter {
     cache_texture: Texture2D,
     data_buffer: Vec<u8>,
     vertices_buffer: Vec<Vertex>,
+    /// 每个字体各自的字号倍率，1.0 表示不额外缩放。
+    font_scales: Vec<f32>,
+    /// 每个字体各自的竖直偏移，正值向上；单位是 1080p 参考高度下的像素。
+    font_y_offsets: Vec<f32>,
 }
 
 impl TextPainter {
     pub fn new(font: FontArc) -> Self {
-        let mut brush = GlyphBrushBuilder::using_font(font).build();
+        Self::new_with_fonts(vec![font])
+    }
+
+    /// 用一组字体创建画笔；第一项是主字体，后面的字体按顺序回退缺字。
+    pub fn new_with_fonts(fonts: Vec<FontArc>) -> Self {
+        let font_scales = vec![1.0; fonts.len()];
+        let font_y_offsets = vec![0.0; fonts.len()];
+        let mut brush = GlyphBrushBuilder::using_fonts(fonts).build();
         let dim = *TEXTURE_DIM;
         brush.resize_texture(dim, dim);
         // TODO optimize
@@ -248,7 +346,28 @@ impl TextPainter {
             cache_texture,
             data_buffer: Vec::new(),
             vertices_buffer: Vec::new(),
+            font_scales,
+            font_y_offsets,
         }
+    }
+
+    /// 设置某个字体的字号倍率；`index` 对应 `new_with_fonts` 传入的顺序。
+    pub fn set_font_scale(&mut self, index: usize, factor: f32) {
+        if let Some(scale) = self.font_scales.get_mut(index) {
+            *scale = factor;
+        }
+    }
+
+    /// 设置某个字体的竖直偏移；正值向上，单位是 1080p 参考高度下的像素。
+    pub fn set_font_y_offset(&mut self, index: usize, offset: f32) {
+        if let Some(value) = self.font_y_offsets.get_mut(index) {
+            *value = offset;
+        }
+    }
+
+    /// 为所有字体统一设置竖直偏移；正值向上，单位同上。
+    pub fn set_all_font_y_offsets(&mut self, offset: f32) {
+        self.font_y_offsets.fill(offset);
     }
 
     fn new_cache_texture(dim: (u32, u32)) -> Texture2D {

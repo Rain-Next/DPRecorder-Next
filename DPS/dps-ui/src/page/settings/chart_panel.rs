@@ -18,8 +18,6 @@ const fn row(
 }
 
 pub(super) static ROWS_CHART: &[ExtRow] = &[
-    // sec-rizline
-    row("rizlinePhiStyle", "item-rizline-phi-style", "item-rizline-phi-style-tip", ExtKind::Switch, "", 0),
     // sec-render-item
     row("renderNote", "item-render-note", "item-render-note-tip", ExtKind::Switch, "section-render-item", 0),
     row("renderDoubleHint", "item-render-double-hint", "item-render-double-hint-tip", ExtKind::Switch, "section-render-item", 0),
@@ -240,27 +238,20 @@ pub(super) static ROWS_CHART: &[ExtRow] = &[
     row("blockAreaForceDelay", "item-block-area-force-delay", "item-block-area-force-delay-tip", ExtKind::F32, "section-more-chart", 1),
     row("roman", "item-roman", "item-roman-tip", ExtKind::Switch, "section-more-chart", 0),
     row("chinese", "item-chinese", "item-chinese-tip", ExtKind::Switch, "section-more-chart", 0),
-    row("noteOutline", "item-note-outline", "item-note-outline-tip", ExtKind::Switch, "section-more-chart", 0),
-    row("renderUiMilthm", "item-render-ui-milthm", "item-render-ui-milthm-tip", ExtKind::Switch, "section-more-chart", 0),
-    row("milthmHitFxScale", "item-milthm-hit-fx-scale", "item-milthm-hit-fx-scale-tip", ExtKind::F32, "section-more-chart", 1),
-    row("milthmHitFxRange", "item-milthm-hit-fx-range", "item-milthm-hit-fx-range-tip", ExtKind::F32, "section-more-chart", 1),
-    row("milthmScatterSize", "item-milthm-scatter-size", "item-milthm-scatter-size-tip", ExtKind::F32, "section-more-chart", 1),
-    row("milthmHoldFxInterval", "item-milthm-hold-fx-interval", "item-milthm-hold-fx-interval-tip", ExtKind::F32, "section-more-chart", 1),
     row("speed", "item-speed", "item-speed-tip", ExtKind::F32, "section-more-chart", 0),
     row("mirrorAngle", "item-mirror-angle", "item-mirror-angle-tip", ExtKind::F32, "section-more-chart", 0),
 ];
 
 /// 侧栏各栏目的行区间：栏目标题键、起始行、结束行（左闭右开）。
 pub(super) static CHART_TABS: &[(&str, usize, usize)] = &[
-    ("", 0, 1),
-    ("elements", 1, 16),
-    ("interface", 16, 40),
-    ("player", 40, 45),
-    ("keys", 45, 73),
-    ("judge-line", 73, 79),
-    ("noise", 79, 124),
-    ("chart-mod", 124, 172),
-    ("more", 172, 221),
+    ("elements", 0, 15),
+    ("interface", 15, 39),
+    ("player", 39, 44),
+    ("keys", 44, 72),
+    ("judge-line", 72, 78),
+    ("noise", 78, 123),
+    ("chart-mod", 123, 171),
+    ("more", 171, 214),
 ];
 
 /// 每行的灰显系数，原样搬模板里的 `:disabled`：`!` 取反、`&&` 与、`||` 或，
@@ -358,10 +349,6 @@ pub(super) fn dim_of(c: &Config, key: &str) -> f32 {
         "blockAreaForceTime" => if !c.render_block_area { 0.45 } else { 1. },
         "blockAreaForceDelay" => if !c.render_block_area { 0.45 } else { 1. },
         "chinese" => if c.roman { 0.45 } else { 1. },
-        "milthmHitFxScale" => if !c.particle { 0.45 } else { 1. },
-        "milthmHitFxRange" => if !c.particle { 0.45 } else { 1. },
-        "milthmScatterSize" => if !c.particle { 0.45 } else { 1. },
-        "milthmHoldFxInterval" => if !c.particle { 0.45 } else { 1. },
         _ => 1.,
     }
 }
@@ -369,7 +356,6 @@ pub(super) fn dim_of(c: &Config, key: &str) -> f32 {
 /// 每一行的控件类型，`touch` 据此决定点一下是开关、循环还是弹输入框。
 pub(super) fn kind(key: &str) -> Option<ExtKind> {
     Some(match key {
-        "rizlinePhiStyle" => ExtKind::Switch,
         "renderNote" => ExtKind::Switch,
         "renderDoubleHint" => ExtKind::Switch,
         "particle" => ExtKind::Switch,
@@ -582,12 +568,6 @@ pub(super) fn kind(key: &str) -> Option<ExtKind> {
         "blockAreaForceDelay" => ExtKind::F32,
         "roman" => ExtKind::Switch,
         "chinese" => ExtKind::Switch,
-        "noteOutline" => ExtKind::Switch,
-        "renderUiMilthm" => ExtKind::Switch,
-        "milthmHitFxScale" => ExtKind::F32,
-        "milthmHitFxRange" => ExtKind::F32,
-        "milthmScatterSize" => ExtKind::F32,
-        "milthmHoldFxInterval" => ExtKind::F32,
         "speed" => ExtKind::F32,
         "mirrorAngle" => ExtKind::F32,
         _ => return None,
@@ -597,7 +577,6 @@ pub(super) fn kind(key: &str) -> Option<ExtKind> {
 /// 谱面页每一行指向的配置字段；纯分组行（`ExtKind::None`）没有可写字段，返回 `None`。
 pub(super) fn chart_ref<'a>(c: &'a mut Config, key: &str) -> Option<ExtRef<'a>> {
     Some(match key {
-        "rizlinePhiStyle" => ExtRef::B(&mut c.rizline_phi_style),
         "renderNote" => ExtRef::B(&mut c.render_note),
         "renderDoubleHint" => ExtRef::B(&mut c.render_double_hint),
         "particle" => ExtRef::B(&mut c.particle),
@@ -809,12 +788,6 @@ pub(super) fn chart_ref<'a>(c: &'a mut Config, key: &str) -> Option<ExtRef<'a>> 
         "blockAreaForceDelay" => ExtRef::F(&mut c.block_area_force_delay),
         "roman" => ExtRef::B(&mut c.roman),
         "chinese" => ExtRef::B(&mut c.chinese),
-        "noteOutline" => ExtRef::B(&mut c.note_outline),
-        "renderUiMilthm" => ExtRef::B(&mut c.render_ui_milthm),
-        "milthmHitFxScale" => ExtRef::F(&mut c.milthm_hit_fx_scale),
-        "milthmHitFxRange" => ExtRef::F(&mut c.milthm_hit_fx_range),
-        "milthmScatterSize" => ExtRef::F(&mut c.milthm_scatter_size),
-        "milthmHoldFxInterval" => ExtRef::F(&mut c.milthm_hold_fx_interval),
         "speed" => ExtRef::F(&mut c.speed),
         "mirrorAngle" => ExtRef::F(&mut c.mirror_angle),
         _ => return None,

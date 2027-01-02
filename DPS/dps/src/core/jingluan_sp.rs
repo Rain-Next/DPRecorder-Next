@@ -2,7 +2,7 @@
 //!
 //! 这张谱面里除了真正打歌的那根线，还有 23 根「藏在正中、`alpha` 恒 0」的判定线；正常出画
 //! 什么都不显示。打开演出的那几个时间段里，这里把插画按屏幕居中画上去，颜色取判定线的
-//! 「完美」色（`ResPackInfo::line_perfect`，`line_tinted` 打开时就是官方的偏黄蒙版色），
+//! 「完美」色（`ResPackInfo::line_perfect`，`line_tinted` 打开时就是原版的偏黄蒙版色），
 //! 于是看起来像「那根判定线被换成了图片」。其余时间什么都不画。
 //!
 //! 素材在 `appendant/appendant.spas.zip` 里，不随程序分发；缺包时这段演出静默不画。
@@ -111,7 +111,7 @@ pub fn render(res: &mut Resource) {
         return;
     }
     let screen_height = 2. / aspect;
-    let base = res.res_pack.info.line_perfect();
+    let base = res.active_pack().info.line_perfect();
     let time = res.time;
     for (index, window) in SEGMENTS.iter().enumerate() {
         let texture = match index {

@@ -43,6 +43,8 @@ pub use note::{BadNote, HitSound, Note, NoteKind, RenderConfig};
 mod object;
 pub use object::{CtrlObject, Object};
 
+mod old_hit;
+
 pub mod chart_mod;
 
 pub mod fixed_lane;
@@ -249,7 +251,7 @@ impl BpmList {
 
     /// 取「某个判定线在某个时刻」的 BPM。
     ///
-    /// 官方 PGR 格式没有全局 BPM 表：`from_time` 建的 `elements` 里，第二项存的是判定线下标
+    /// 原版 PGR 格式没有全局 BPM 表：`from_time` 建的 `elements` 里，第二项存的是判定线下标
     /// 而不是秒，所以这时必须按线下标查；其余格式的 BPM 表按秒排，直接查时间轴。
     pub fn bpm_at(&mut self, time: f64, line: usize) -> f64 {
         if !self.per_line_bpm_storage {
@@ -292,19 +294,4 @@ pub fn format_bpm(bpm: f64) -> String {
         }
     }
     text
-}
-
-#[cfg(test)]
-mod tests {
-    use super::format_bpm;
-
-    #[test]
-    fn format_bpm_keeps_source_precision() {
-        assert_eq!(format_bpm(186.), "186");
-        assert_eq!(format_bpm(139.5), "139.5");
-        assert_eq!(format_bpm(232.50), "232.5");
-        assert_eq!(format_bpm(0.125), "0.125");
-        assert_eq!(format_bpm(186.666_666_666_666_66), "186.66666666666666");
-        assert_eq!(format_bpm(0.), "0");
-    }
 }

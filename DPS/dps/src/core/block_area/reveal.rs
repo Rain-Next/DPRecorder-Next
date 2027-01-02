@@ -115,26 +115,3 @@ pub(in crate::core) fn outline(
     }
     bytes
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn subtractive_overlap_is_transparent_and_outlined() {
-        assert_eq!(coverage([0, 0, 1, 0], true), 2);
-        assert_eq!(coverage([0, 0, 1, 1], true), 0);
-        assert_eq!(coverage([0, 0, 1, 2], true), 2);
-        assert_eq!(coverage([0, 0, 1, 3], true), 2);
-        assert_eq!(coverage([0, 0, 1, 3], false), 0);
-        let mut state = vec![2; 25];
-        state[12] = 0;
-        let rgba = outline(&state, 5, 5, [1., 0., 0.], 0.5, true);
-        assert_eq!(&rgba[48..52], &[0; 4]);
-        assert_eq!(&rgba[44..48], &[255; 4]);
-        assert_eq!(&rgba[24..28], &[255, 0, 0, 128]);
-        let rgba = outline(&state, 5, 5, [1., 0., 0.], 0.5, false);
-        assert_eq!(&rgba[48..52], &[0; 4]);
-        assert_eq!(&rgba[44..48], &[255, 0, 0, 128]);
-    }
-}

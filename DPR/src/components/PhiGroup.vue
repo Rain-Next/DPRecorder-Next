@@ -11,7 +11,7 @@
 // 所以**不能改名**。
 //
 // 折叠状态写进 localStorage（键 `phi.group.<id>`），与 PhiSection 的 `phi.section.<id>` 分开存。
-import { computed } from 'vue';
+import { computed, inject, ref, type ComputedRef } from 'vue';
 import { useStorage } from '@vueuse/core';
 import CfgHint from './CfgHint.vue';
 
@@ -32,11 +32,23 @@ const props = withDefaults(
     disabled?: boolean;
     /** 跳过展开/收起动画（输出列表随结果出现时不播放高度过渡） */
     noTransition?: boolean;
+    /** 用本地展开状态（默认展开），不沿用 localStorage 里保存的折叠状态 */
+    forceExpand?: boolean;
   }>(),
-  { title: '', tip: '', collapsible: true, plain: false, disabled: false, noTransition: false },
+  { title: '', tip: '', collapsible: true, plain: false, disabled: false, noTransition: false, forceExpand: false },
 );
 
-const open = useStorage<boolean>(`phi.group.${props.id}`, true);
+const forceExpand = inject<ComputedRef<boolean> | undefined>('phi.force-expand', undefined);
+const storedOpen = useStorage<boolean>(`phi.group.${props.id}`, true);
+const localOpen = ref(true);
+const forced = computed(() => props.forceExpand || forceExpand?.value === true);
+const open = computed<boolean>({
+  get: () => (forced.value ? localOpen.value : storedOpen.value),
+  set: (value) => {
+    if (forced.value) localOpen.value = value;
+    else storedOpen.value = value;
+  },
+});
 
 /** plain 时不折叠（连 chevron 也一起不画） */
 const canCollapse = computed(() => props.collapsible && !props.plain && !props.disabled);

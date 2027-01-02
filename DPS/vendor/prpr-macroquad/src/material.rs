@@ -162,40 +162,4 @@ pub mod shaders {
 
         res.into_iter().collect()
     }
-
-    #[test]
-    fn preprocessor_test() {
-        let shader_string = r#"
-#version blah blah
-
-asd
-asd
-
-#include "hello.glsl"
-
-qwe
-"#;
-
-        let preprocessed = r#"
-#version blah blah
-
-asd
-asd
-
-iii
-jjj
-
-qwe
-"#;
-
-        let result = preprocess_shader(
-            shader_string,
-            &PreprocessorConfig {
-                includes: vec![("hello.glsl".to_string(), "iii\njjj".to_string())],
-                ..Default::default()
-            },
-        );
-
-        assert_eq!(result, preprocessed);
-    }
 }

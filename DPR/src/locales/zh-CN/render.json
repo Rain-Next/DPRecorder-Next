@@ -41,7 +41,7 @@
         "previewStart": "预览开始时间",
         "previewStart-tip": "预览从第几秒开始",
         "previewEnd": "预览结束时间",
-        "previewEnd-tip": "结束秒数，留空 = 开始 +15",
+        "previewEnd-tip": "结束秒数，留空 = 完全预览",
         "aspectRatio": "宽高比",
         "force-aspect-ratio": "强制宽高比",
         "force-aspect-ratio-tip": "开：按设定比例留黑边；关：取更窄比例",

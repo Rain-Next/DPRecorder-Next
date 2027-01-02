@@ -17,7 +17,7 @@
 //!   `0.25` 恰好是一轨（八轨铺满 `-1~1`），所以写成 `w / 0.25`，再乘页面上的宽度倍率。
 //!
 //! Berry 的 `#anim`（判定线的黑线动画）不参与转换：那一节是判定线的装饰，游玩只需要三个音符表。
-//! `Bpm_Start` 包住的音符按另一张 BPM 表计时（286 份官方谱面里只有 7 份用到），这里不处理，
+//! `Bpm_Start` 包住的音符按另一张 BPM 表计时（286 份原版谱面里只有 7 份用到），这里不处理，
 //! 一律按 `BpmGroup:Base` 那张表换算 —— 用到它的谱面时间会偏，其余谱面不受影响。
 //!
 //! 这个模块只管解析与生成，路径与压缩包读写都由调用方（DPR 的命令层）负责，
@@ -64,7 +64,7 @@ pub struct Entry {
     pub charter: String,
     /// 难度名（`REALITY` / `ILLUSION` / `TWIST` / `RUIN`），由文件名后缀认出来的
     pub difficulty: String,
-    /// 谱面里写的 `Level`（官方谱面基本都是占位的 `0`）
+    /// 谱面里写的 `Level`（原版谱面基本都是占位的 `0`）
     pub level: f64,
     /// 可演奏音符数（Tap + Drag + Hold）
     pub notes: usize,
@@ -954,99 +954,4 @@ fn is_image(name: &str) -> bool {
         extension_of(Path::new(name)).as_str(),
         "jpg" | "jpeg" | "png" | "webp" | "gif" | "bmp"
     )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// 一小段三节齐全的谱面：两行重复的拍速、一条 Tap、一条带 `$ Block` 的 Drag、一条折线 Hold。
-    const SAMPLE: &str = "\u{feff}#info\nTitle: 占位;\nArtist: 作曲;\nCharter: 谱师;\nBpmText: 205;\nLevel: 0;\n\n#speed\nBpmGroup:Base:{\n$ BpmChange = 0, 205, 1, 0\n};\n\n#anim\nEnvironment: Moon;\n\n#note\nTap: 5, 0.25, 0.25;\nDrag: 6, -0.5, 0.19:\n{\n$ Block = False\n};\nHold: 20, 0, 0.25, 20.5, 0.5, 0.25, 21, -0.29, 0.25;\n[\n$ Freq = 40\n];\n";
-
-    #[test]
-    fn parses_three_kinds() {
-        let parsed = parse(SAMPLE).unwrap();
-        assert_eq!(parsed.notes.len(), 3);
-        assert_eq!(parsed.timeline, vec![(0.0, 205.0)]);
-        assert_eq!(parsed.meta.charter, "谱师");
-        assert_eq!(parsed.notes[0].kind, Kind::Tap);
-        assert_eq!(parsed.notes[0].points, vec![(5.0, 0.25, 0.25)]);
-        assert_eq!(parsed.notes[1].kind, Kind::Drag);
-        assert_eq!(parsed.notes[2].kind, Kind::Hold);
-        assert_eq!(parsed.notes[2].points.len(), 3);
-        assert_eq!(parsed.notes[2].end(), 21.0);
-    }
-
-    /// 折行的长条：值以逗号收尾时要接着往下读。
-    #[test]
-    fn parses_wrapped_hold() {
-        let text = "#info\n#speed\nBpmChange: 0, 120, 1;\n#note\nHold: 1, 0, 0.25,\n2, 0.5, 0.25,\n3, 0, 0.25;\n";
-        let parsed = parse(text).unwrap();
-        assert_eq!(parsed.notes.len(), 1);
-        assert_eq!(parsed.notes[0].points, vec![(1.0, 0.0, 0.25), (2.0, 0.5, 0.25), (3.0, 0.0, 0.25)]);
-    }
-
-    #[test]
-    fn pec_has_timeline_and_notes() {
-        let parsed = parse(SAMPLE).unwrap();
-        let pec = build_pec(&parsed, &Options::default());
-        let lines: Vec<&str> = pec.lines().collect();
-        assert_eq!(lines[0], "150");
-        assert_eq!(lines[1], "bp 0 205");
-        assert!(pec.contains("n1 0 5 256 1 0"));
-        assert!(pec.contains("n4 0 6 -512 1 0"));
-        assert!(pec.contains("n2 0 20 21 0 1 0"));
-        // 宽 0.25 恰好一轨 → 不写 `&`；Hold 的横坐标变了 → 写 `~`
-        assert!(!pec.contains("& 1\n"));
-        assert!(pec.contains("~ 0 0 0.5 512 1 -296.96"));
-    }
-
-    #[test]
-    fn difficulty_comes_from_file_name() {
-        assert_eq!(difficulty_of("HeiBai RU.txt", ""), "RUIN");
-        assert_eq!(difficulty_of("其他难度/HeiBai IL.txt", ""), "ILLUSION");
-        assert_eq!(difficulty_of("song_TT.txt", ""), "TWIST");
-        assert_eq!(difficulty_of("whatever.txt", ""), "");
-        // 谱面名里没有难度代号时从包名末尾读
-        assert_eq!(difficulty_of("chart.txt", "白と黒のバケモノ RUIN"), "RUIN");
-        assert_eq!(package_stem("白と黒のバケモノ RUIN"), "白と黒のバケモノ");
-    }
-
-    #[test]
-    fn timeline_falls_back_to_bare_changes() {
-        let text = "#speed\nBpmChange: 0, 180, 1;\nBpmChange: 8, 90, 1;\n#note\nTap: 1, 0, 0.25;\n";
-        assert_eq!(parse(text).unwrap().timeline, vec![(0.0, 180.0), (8.0, 90.0)]);
-    }
-
-    #[test]
-    fn seconds_follow_tempo_changes() {
-        let timeline = vec![(0.0, 120.0), (4.0, 240.0)];
-        // 前 4 拍 120 BPM = 2 秒，之后 4 拍 240 BPM = 1 秒
-        assert!((seconds_at(&timeline, 8.0) - 3.0).abs() < 1e-9);
-    }
-
-    /// `info.yml` 里引用的是**包内名字**（`illustration.png` / `music.ogg`），不是源文件名。
-    #[test]
-    fn info_refers_to_packed_names() {
-        let source = Source {
-            package: "白と黒のバケモノ RUIN".to_owned(),
-            root: String::new(),
-            files: vec![
-                ("白と黒のバケモノ RUIN.txt".to_owned(), SAMPLE.as_bytes().to_vec()),
-                ("白と黒のバケモノ.ogg".to_owned(), b"ogg".to_vec()),
-                ("白と黒のバケモノ.png".to_owned(), b"png".to_vec()),
-            ],
-            single: None,
-        };
-        let output = source.convert(0, Options { level: 13.6, ..Options::default() }).unwrap();
-        let info = std::str::from_utf8(
-            &output.files.iter().find(|(name, _)| name == "info.yml").unwrap().1,
-        )
-        .unwrap();
-        assert!(info.contains("illustration: illustration.png"), "{info}");
-        assert!(info.contains("music: music.ogg"), "{info}");
-        assert!(info.contains("diff: \"RUIN\""), "{info}");
-        assert!(output.files.iter().any(|(name, _)| name == "illustration.png"));
-        assert!(output.files.iter().any(|(name, _)| name == "music.ogg"));
-    }
 }

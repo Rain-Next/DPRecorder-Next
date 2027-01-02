@@ -394,7 +394,7 @@ pub struct Config {
     pub linecolor: String,
     pub roman: bool,
     pub chinese: bool,
-    /// 按键描边：默认皮肤使用描边版还是官方原版皮肤
+    /// 按键描边：默认皮肤使用描边版还是原版原版皮肤
     pub note_outline: bool,
     pub combo: String,
     pub lvl: f32,
@@ -463,6 +463,13 @@ pub struct Config {
     /// 「Milthm 界面」：游玩界面换成 Milthm 的外观（HUD 布局与字体、圆形按键、判定线柔光、
     /// 背景压暗糊化、噪声命中圈与散射粒子）。贴图与字体取自附带包 `appendant.milthm`。
     pub render_ui_milthm: bool,
+    /// 「旧版 UI」：游玩界面换成 Phigros 1.0.0 的外观（左上暂停键、底部滚动曲名条、
+    /// 右上角七位分数、顶部进度条与 42 帧命中特效）。素材取自附带包 `appendant.old`。
+    pub render_ui_old: bool,
+    /// 「旧版 UI」的打击特效大小倍率：42 帧命中序列的边长，默认 0.6，1 = 参考工程原大小。
+    pub old_hit_fx_scale: f32,
+    /// 「旧版 UI」的背景模糊度（%）：背景图高斯模糊半径占宽高之和的百分比，默认 0.2，0 = 不模糊。
+    pub old_bg_blur: f32,
     /// 「Milthm 界面」的打击特效大小倍率：命中圈直径与散射细条粗细一起乘，1 = 参考工程原大小。
     pub milthm_hit_fx_scale: f32,
     /// 「Milthm 界面」的粒子散射范围倍率：细条飞出的距离与下沉量一起乘，1 = 参考工程原距离。
@@ -779,11 +786,11 @@ pub struct Config {
     pub solid_bg: Option<[f32; 3]>,
     /// Phigros 4.0 `blockAreaList` 剧情遮挡区域（默认开启）
     pub render_block_area: bool,
-    /// 「噪域打击效果」：按键命中时，在噪域上亮起一圈官方的触摸光晕
+    /// 「噪域打击效果」：按键命中时，在噪域上亮起一圈原版的触摸光晕
     /// （`TouchHover` 的 SDF + 微光 + 位移），位置取命中那一帧的按键位置。
     /// 关掉就完全不喂触摸点，噪域只按谱面本身显隐。默认开启。
     pub block_area_hover: bool,
-    /// 「噪域打击光晕半径」：上面那圈光晕的半径倍率（官方 `_TouchPosRadius`，默认 0.5）。
+    /// 「噪域打击光晕半径」：上面那圈光晕的半径倍率（原版 `_TouchPosRadius`，默认 0.5）。
     /// 只在 `block_area_hover` 打开时有意义。
     pub block_area_hover_radius: f32,
     /// 简化噪域：只把方块自己的矩形铺成纯色，不含噪点 / 描边 / 火花
@@ -878,8 +885,8 @@ pub struct Config {
     pub block_area_color: [f32; 3],
     /// 「噪域颜色」：**完整（非简化）噪域**的颜色 rgb（0~1），默认 `#E61A1A`（红）。
     ///
-    /// 实现是**色相映射**：官方那套配色（填充 / 描边 / 辉光 / 未启用填充）色相全是 0（纯红），
-    /// 所以只取这个颜色的色相去整体旋转它们，饱和度与明度保持官方值 ⇒ 换任何颜色都保住原版
+    /// 实现是**色相映射**：原版那套配色（填充 / 描边 / 辉光 / 未启用填充）色相全是 0（纯红），
+    /// 所以只取这个颜色的色相去整体旋转它们，饱和度与明度保持原版值 ⇒ 换任何颜色都保住原版
     /// 的明暗层次。选灰阶（或保持默认红）时旋转量为 0，与改动前逐位一致
     pub block_area_normal_color: [f32; 3],
     /// 「噪域不透明度」：简化噪域填充的 alpha（0~1，默认 0.25）。< 1 时会另外补一圈合并后的
@@ -911,77 +918,77 @@ pub struct Config {
     /// 「噪声斑点」：往填充色里混的那层噪声斑点（`_DisplaceBlendIntensity`，默认开）。
     /// 关掉填充变成纯净色，填充 / 描边 / 辉光与场景快照的其余部分不受影响
     pub block_area_noise_blotch: bool,
-    /// 「扭曲强度」：噪声把采样坐标推开的幅度（`_DisplaceStrength`，官方 0.15）。
+    /// 「扭曲强度」：噪声把采样坐标推开的幅度（`_DisplaceStrength`，原版 0.15）。
     /// 0 = 完全不扭曲，越大噪域里那层插画被揉得越厉害
     pub block_area_displace_strength: f32,
-    /// 「取色半径」：噪域从周围取色时把取色点再推开的倍数（`_ColorRadius`，默认 1.0 = 官方行为）。
+    /// 「取色半径」：噪域从周围取色时把取色点再推开的倍数（`_ColorRadius`，默认 1.0 = 原版行为）。
     ///
     /// 噪域填的其实是「被噪声推开一段距离处的场景」：偏移 = 扭曲强度 × 本值 × 噪声位移向量，
     /// 所以本值放大的是同一套噪声位移，不改变它的形状。0 = 只取原位颜色
     ///（噪域与它盖住的那块画面同色），越大混进来的周围颜色越远。只在「噪域扭曲」开着时有意义。
     pub block_area_color_radius: f32,
-    /// 「背景混入」：填充里露出底下画面的比例（`_FillStrength`，官方 0.667）。
+    /// 「背景混入」：填充里露出底下画面的比例（`_FillStrength`，原版 0.667）。
     ///
     /// 噪域填充是「方块自己的颜色」与「该处的屏幕快照」混出来的：本值就是快照的权重。
     /// 1 = 填充几乎全是背后的画面（只剩调色与火花），0 = 纯填充色 —— 噪域不再粘上背景的颜色，
     /// 火花点阵也一并消失（它是跟着快照一起混进填充的那一层）。「岩浆噪域」开着时强制为 0。
     /// 注意它不影响「取色半径」：那个只决定快照取哪个像素，本值决定这个像素的颜色占多少。
     pub block_area_fill_strength: f32,
-    /// 「颗粒大小」：场景快照的像素颗粒尺度（`_BackgroundPixelScale`，官方 6.0，代码里夹了下限 1.0）。
+    /// 「颗粒大小」：场景快照的像素颗粒尺度（`_BackgroundPixelScale`，原版 6.0，代码里夹了下限 1.0）。
     /// 越大颗粒越粗，1 = 不像素化
     pub block_area_pixel_scale: f32,
-    /// 「流动速度」：噪声在噪域里流动的速度（`_DisplaceSpeed`，官方 1.5）。
+    /// 「流动速度」：噪声在噪域里流动的速度（`_DisplaceSpeed`，原版 1.5）。
     /// 越大画面越躁，0 = 完全静止
     pub block_area_displace_speed: f32,
-    /// 「噪声半径」：噪声纹理的采样半径（`_NoiseRadius`，官方 0.48）
+    /// 「噪声半径」：噪声纹理的采样半径（`_NoiseRadius`，原版 0.48）
     pub block_area_noise_radius: f32,
-    /// 「噪声平滑度」：噪声纹理的平滑程度（`_NoiseSmoothness`，官方 1.0），越小颗粒越硬
+    /// 「噪声平滑度」：噪声纹理的平滑程度（`_NoiseSmoothness`，原版 1.0），越小颗粒越硬
     pub block_area_noise_smoothness: f32,
     /// 「边缘破碎」：噪域边缘那圈锯齿的强度。合成掩码时每个纹素会按 `BlockNoise1` 噪声
     /// 把采样坐标推开，幅度是 `0.1 × 本值`（0.1 是上游硬编码），这个位移就是边缘锯齿的
-    /// 唯一来源 —— 置 0 边缘会变成干净的直边矩形。默认 1.0（= 官方观感）
+    /// 唯一来源 —— 置 0 边缘会变成干净的直边矩形。默认 1.0（= 原版观感）
     pub block_area_edge_noise: f32,
-    /// 「边界不透明度」：噪域外圈那道描边的 alpha（`_EdgeOpacity`，官方 0.8）。
+    /// 「边界不透明度」：噪域外圈那道描边的 alpha（`_EdgeOpacity`，原版 0.8）。
     /// 置 0 只去掉描边，辉光与填充不受影响
     pub block_area_edge_opacity: f32,
-    /// 「边界颜色」：噪域外圈描边的颜色。默认就是官方描边色；填的仍是官方色时
+    /// 「边界颜色」：噪域外圈描边的颜色。默认就是原版描边色；填的仍是原版色时
     /// 跟着 `block_area_normal_color` 的色相旋转，换成别的颜色就固定用它
     pub block_area_edge_color: Option<[f32; 3]>,
-    /// 「辉光强度」：描边外侧那圈辉光的强度（`_GlowIntensity`，官方 0.8），0 = 无辉光
+    /// 「辉光强度」：描边外侧那圈辉光的强度（`_GlowIntensity`，原版 0.8），0 = 无辉光
     pub block_area_glow_intensity: f32,
-    /// 「辉光颜色」：辉光的颜色。默认就是官方辉光色（同样跟着 `block_area_normal_color`
+    /// 「辉光颜色」：辉光的颜色。默认就是原版辉光色（同样跟着 `block_area_normal_color`
     /// 的色相旋转）；换成别的颜色就固定用它
     pub block_area_glow_color: Option<[f32; 3]>,
-    /// 「流光速度」：噪域表面那道光扫过的速度（`_ShineSpeed`，官方 37.9）。0 = 关掉流光
+    /// 「流光速度」：噪域表面那道光扫过的速度（`_ShineSpeed`，原版 37.9）。0 = 关掉流光
     pub block_area_shine_speed: f32,
-    /// 「流光亮度」：流光叠在噪域上的亮度（`_ShineBrightness`，官方 0.12）
+    /// 「流光亮度」：流光叠在噪域上的亮度（`_ShineBrightness`，原版 0.12）
     pub block_area_shine_brightness: f32,
     /// 「未激活不透明度」：还没到生效时间的噪域块的 alpha（`uDisabledFillOpacity`，
-    /// 官方 0.4）。铺满全屏的谱面里调低它能让灰块退到背景里
+    /// 原版 0.4）。铺满全屏的谱面里调低它能让灰块退到背景里
     pub block_area_disabled_opacity: f32,
-    /// 「取色模糊」：场景快照的模糊半径（`_ColorBlur`，单位是快照纹素，官方 0 = 不模糊）。
+    /// 「取色模糊」：场景快照的模糊半径（`_ColorBlur`，单位是快照纹素，原版 0 = 不模糊）。
     ///
     /// 快照本来是每个像素单点取色，所以背景混入一开就能看出一块块像素；本值 > 0 时改成
     /// 中心 + 上下左右 5 点平均（`1` 约等于 3×3 的观感），再大只是把采样点推得更开。
     /// 只在「背景混入」大于 0 时有意义
     pub block_area_color_blur: f32,
-    /// 「噪点演化速度」：噪域噪声图案本身的变化速度（`_NoiseEvoSpeed`，官方 0.03）。
+    /// 「噪点演化速度」：噪域噪声图案本身的变化速度（`_NoiseEvoSpeed`，原版 0.03）。
     /// 0 = 噪点完全静止，出片时画面不再自己抖动
     pub block_area_noise_evo_speed: f32,
-    /// 「火花颜色」：火花点阵的颜色。默认就是官方火花色
+    /// 「火花颜色」：火花点阵的颜色。默认就是原版火花色
     pub block_area_spark_color: Option<[f32; 3]>,
-    /// 「火花强度」：火花点阵的密度 / 亮度（`_SparkMapOpacity`，官方 5.69）。
+    /// 「火花强度」：火花点阵的密度 / 亮度（`_SparkMapOpacity`，原版 5.69）。
     /// 「噪域火花」关掉时这一项不生效
     pub block_area_spark_opacity: f32,
-    /// 「火花色相抖动」：火花点阵色相的随机偏移幅度（`_SparkHueShiftAmount`，官方 0.2）。
+    /// 「火花色相抖动」：火花点阵色相的随机偏移幅度（`_SparkHueShiftAmount`，原版 0.2）。
     /// 0 = 每颗火花同色，1 以上变化更乱
     pub block_area_spark_hue_shift: f32,
-    /// 「火花位移」：火花点阵取样点的偏移幅度（`_SparkDisplaceIntensity`，官方 2.39）。
+    /// 「火花位移」：火花点阵取样点的偏移幅度（`_SparkDisplaceIntensity`，原版 2.39）。
     /// 越大火花越散、越碎
     pub block_area_spark_displace: f32,
-    /// 「噪域色调」：噪域亮部那层着色（`_NoiseTint`）。默认就是官方色
+    /// 「噪域色调」：噪域亮部那层着色（`_NoiseTint`）。默认就是原版色
     pub block_area_noise_tint: Option<[f32; 3]>,
-    /// 「填充明暗对比」：噪点把填充压暗的幅度（`_DisplaceBlendIntensity`，官方 0.411）。
+    /// 「填充明暗对比」：噪点把填充压暗的幅度（`_DisplaceBlendIntensity`，原版 0.411）。
     /// 越大噪点越明显、填充越「脏」，0 = 填充是平的
     pub block_area_displace_blend: f32,
     /// 「直接镂空」：简化噪域里不显示挖孔噪域（减算块），而是直接把它盖住的那片区域
@@ -989,7 +996,7 @@ pub struct Config {
     pub direct_block_hollow: bool,
     /// 「噪域扭曲」：关掉后噪域不再扭曲 —— 填充位移（`_DisplaceStrength`）与边缘破碎
     /// （合成掩码的 `edge_noise`，每纹素 `0.1 × 值` 的噪声位移）一并归零，噪域只剩
-    /// 「纯色 / 场景快照 × 透明度」，形状是干净的直边矩形。默认开启（= 官方观感，
+    /// 「纯色 / 场景快照 × 透明度」，形状是干净的直边矩形。默认开启（= 原版观感，
     /// 打开时逐像素与改动前一致）。颗粒（`_BackgroundPixelScale`）、火花、斑点、
     /// 描边/辉光都各有开关，不受本项影响
     pub block_area_distort: bool,
@@ -1013,7 +1020,7 @@ pub struct Config {
     /// 判定范围颜色 rgb（0~1），默认纯白
     pub judge_range_color: [f32; 3],
     /// 判定范围被噪域遮蔽：开启时判定范围与噪域重合的部分淡出、让给噪域
-    /// （官方 `judge_range.glsl` 的语义 `alpha *= 1 - 噪域覆盖度`）；关闭时判定范围照常
+    /// （原版 `judge_range.glsl` 的语义 `alpha *= 1 - 噪域覆盖度`）；关闭时判定范围照常
     /// 叠在噪域之上。噪域本身没开时本项无效果。
     pub judge_range_noise_occlusion: bool,
     /// 记住每张谱面的速度：开启后进入谱面时套用上次游玩该谱面时的速度，
@@ -1358,6 +1365,9 @@ impl Default for Config {
             render_ui_combo: true,
             render_ui_bar: true,
             render_ui_milthm: false,
+            render_ui_old: false,
+            old_hit_fx_scale: 0.6,
+            old_bg_blur: 0.2,
             milthm_hit_fx_scale: 0.7,
             milthm_hit_fx_range: 0.5,
             milthm_hold_fx_interval: 0.04,

@@ -1,4 +1,4 @@
-//! Phira / Phigros 官方「噪域」（BlockArea）渲染 —— 原生实现移植版。
+//! Phira / Phigros 原版「噪域」（BlockArea）渲染 —— 原生实现移植版。
 //!
 //! 这一份是**直接从 `Phira-Pro-main`（`prpr/src/core/{block.rs, block_shader.rs,
 //! block_mask.rs}` 与 `block_shader_full.{vert,frag}`）搬过来的**。
@@ -28,17 +28,17 @@ use macroquad::prelude::{draw_rectangle, get_internal_gl, Color, Vec2};
 use nalgebra::Rotation2;
 use once_cell::sync::Lazy;
 
-/// 官方 `TouchHover.png` 是否随仓库一起提供。
+/// 原版 `TouchHover.png` 是否随仓库一起提供。
 ///
 /// 仓库里的 `assets/blockarea/TouchHover.png` 是自生成的近似替身（44x44 白色径向衰减，
-/// 见该目录 README），官方原图不在备份里。`true` 时才建第 3 张 hover 专用材质、
+/// 见该目录 README），原版原图不在备份里。`true` 时才建第 3 张 hover 专用材质、
 /// 上传 `_TouchPosCount` 并让 `hoverSample` 真正采样；`false` 时 hover 恒为 0。
 const HOVER_ASSET: bool = true;
 
-/// 官方噪域缓动枚举（0..=14）：`0` Linear、`1..=12` In/Out/InOut Quad..Quint、
+/// 原版噪域缓动枚举（0..=14）：`0` Linear、`1..=12` In/Out/InOut Quad..Quint、
 /// `13` HoldStart、`14` JumpToEnd。
 ///
-/// 与官方一致：用 101 点采样表 + 线性插值，而不是解析式求值 —— 材质里的 `AnimationCurve`
+/// 与原版一致：用 101 点采样表 + 线性插值，而不是解析式求值 —— 材质里的 `AnimationCurve`
 /// 本来就是按 1% 采样烘出来的，两者在中间点上有可见差别。
 fn eased_progress(ease: i32, x: f64) -> f32 {
     static TABLES: Lazy<[[f32; 101]; 15]> =
@@ -78,7 +78,7 @@ fn easing_sample(ease: i32, u: f32) -> f32 {
 }
 
 /// 「最后一个 `time <= t` 的下标」；`t` 早于第一个关键帧时返回 `None`
-/// （官方 `FindCurrentEventIndex` 返回 `-1`）。
+/// （原版 `FindCurrentEventIndex` 返回 `-1`）。
 fn last_index<T>(events: &[T], t: f64, time: impl Fn(&T) -> f64) -> Option<usize> {
     events.partition_point(|event| time(event) <= t).checked_sub(1)
 }
@@ -260,7 +260,7 @@ impl NativeBlocks for super::BlockArea {
     }
 }
 
-/// 官方 `JudgeControl.maxBlockTouchInsetLocal`。
+/// 原版 `JudgeControl.maxBlockTouchInsetLocal`。
 pub const TOUCH_INSET_LOCAL: f32 = 0.05;
 /// 噪域每边最多缩掉自身宽高的比例：缩完不能为负，也就是最多缩到 0。
 pub const TOUCH_INSET_MAX_RATIO: f32 = 1.;
@@ -281,7 +281,7 @@ fn inset_local(size: f32, inset_world: f32) -> f32 {
     }
 }
 
-/// 与官方 `JudgeControl.TryGetBlockingBlock` 等价的奇偶规则：点被遮挡
+/// 与原版 `JudgeControl.TryGetBlockingBlock` 等价的奇偶规则：点被遮挡
 /// ⟺ 完整矩形与内缩矩形上，「有普通块」与「减算块个数为奇」都成立。
 ///
 /// `p` 用 chart 坐标（x 右为正、y 上为正，见 `core::judge` 里把触点 y 取负的那一步）；
@@ -341,13 +341,13 @@ pub use shader::{judge_paint_view, reset_block_effects, Zone};
 
 /// 一次把整帧的噪域画出来。
 ///
-/// **层序上的有意偏离**：官方把 Disabled 层画在背景趟（判定线与音符之下）、Active 层画在
+/// **层序上的有意偏离**：原版把 Disabled 层画在背景趟（判定线与音符之下）、Active 层画在
 /// 精灵/HUD 之后；本仓库把方块整个压在最高层（见 `Chart::render_block_area`
-/// 的注释），所以这里像官方 `draw_zones_at` 那样把两层**背靠背画在同一个最高层**：
+/// 的注释），所以这里像原版 `draw_zones_at` 那样把两层**背靠背画在同一个最高层**：
 /// 先 Disabled（`uLayer = 0`，加算），再 Active（`uLayer = 3`，source-alpha 混合）。
-/// 着色器、材质、掩码、几何都与官方逐字一致，只有这一处场景层序不同。
+/// 着色器、材质、掩码、几何都与原版逐字一致，只有这一处场景层序不同。
 ///
-/// `simplified` 是「简化噪域」：**不再另开一条管线**，而是让同一份官方材质退化
+/// `simplified` 是「简化噪域」：**不再另开一条管线**，而是让同一份原版材质退化
 ///（`shader::set_fill_style` 覆写一组 uniform）。界面开关走 `res.config.simplified_block_area`，
 /// API 走 `BlockAreaStyle::simplified`，两者任一为真都算简化。
 ///

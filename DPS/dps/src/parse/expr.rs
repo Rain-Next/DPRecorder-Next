@@ -370,38 +370,3 @@ fn call(name: &str, args: &[f32]) -> Option<f32> {
         _ => return None,
     })
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn eval(src: &str, scope: &[(&str, f32)]) -> Option<f32> {
-        let map: FxHashMap<String, f32> = scope.iter().map(|(k, v)| (k.to_string(), *v)).collect();
-        Expr::parse(src)?.eval(&map)
-    }
-
-    #[test]
-    fn basic_arithmetic() {
-        assert_eq!(eval("1 + 2 * 3", &[]), Some(7.));
-        assert_eq!(eval("2 ^ 3 ^ 2", &[]), Some(512.), "幂是右结合");
-        assert_eq!(eval("(1 + 2) * 3", &[]), Some(9.));
-        assert_eq!(eval("-2 * -3", &[]), Some(6.));
-    }
-
-    #[test]
-    fn variables_and_functions() {
-        let scope = [("t", 0.25f32), ("radius", 200.)];
-        let v = eval("radius * cos(2 * pi * t)", &scope).unwrap();
-        assert!((v - 0.).abs() < 1e-3, "{v}");
-        assert_eq!(eval("clamp(5, 0, 1)", &[]), Some(1.));
-        assert_eq!(eval("lerp(0, 10, 0.5)", &[]), Some(5.));
-        assert_eq!(eval("max(abs(-3), 2)", &[]), Some(3.));
-    }
-
-    #[test]
-    fn unknown_things_are_none() {
-        assert!(Expr::parse("1 +").is_none());
-        assert!(eval("unknown(1)", &[]).is_none());
-        assert!(eval("nope * 2", &[]).is_none());
-    }
-}

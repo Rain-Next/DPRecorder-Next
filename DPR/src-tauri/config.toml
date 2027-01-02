@@ -87,7 +87,7 @@ judgeRangeTime = 1.0      # 显现时间：判定前多少秒才开始画（配�
 judgeRangeFadeTime = 0.3  # 判定前多少秒时淡入结束：1.0 → 0.3 之间透明度 100% → 90%（即界面上的「过渡时间」= 1.0 − 0.3 = 0.7）
 judgeRangeAlpha = 0.1     # 过渡结束后的不透明度 alpha（0~1）：0.1 = 透明度 90%，很淡很透
 judgeRangeColor = [1.0, 1.0, 1.0]  # 判定范围颜色 rgb（0~1）
-judgeRangeNoiseOcclusion = true  # 判定范围与噪域重合的部分是否让给噪域（官方行为 = 开；噪域没开时无效果）
+judgeRangeNoiseOcclusion = true  # 判定范围与噪域重合的部分是否让给噪域（原版行为 = 开；噪域没开时无效果）
 renderDoubleHint = true
 renderPendingNote = false # 待判按键：把最近一个将要判定的按键染色再画一遍（画在噪域之上）
 pendingNoteColor = [1.0, 0.18, 0.18]  # 待判按键染色用的 rgb（0~1）
@@ -123,7 +123,7 @@ lineThicknessScale = 1.0  # 判定线粗细倍率（1 = 皮肤原样）
 lineAlpha = 1.0           # 判定线不透明度（1 = 皮肤原样，0 = 整条不画）
 scoreTotal = 1000000       # 总分（默认 1000000）
 previewStart = 0.0         # 预览开始时间（秒，默认 0）
-previewEnd = 0.0           # 预览结束时间（秒，默认 0 = 到谱面结尾）
+# previewEnd = 15.0        # 预览结束时间（秒，留空 = 完全预览）
 offset = 0.0               # 谱面偏移（秒；界面上按毫秒编辑，默认 0）
 particle = true
 particleSquare = true
@@ -195,8 +195,8 @@ chartModOrder = []             # 谱面修改·按键那一类的落地顺序（
 chartModHide = false           # 谱面修改·隐藏按键（单独一类）：按键整颗不画，判定照常（与纯配置 / 定轨 / 陈列按键 / 其它谱面修改互斥）
 playSplitView = false          # 游玩分屏：试玩时开两个窗口，左主谱面、右改谱面（只对「谱面修改」里的功能生效）
 renderBlockArea = true        # 噪域（Phigros 4.0 blockAreaList），Phira-Pro 原生实现
-blockAreaHover = true         # 噪域打击效果：按键命中时在噪域上亮起官方的触摸光晕（0.1 秒放大 → 0.1 秒缩回）
-blockAreaHoverRadius = 0.5    # 噪域打击光晕半径倍率（官方 _TouchPosRadius，默认 0.5）
+blockAreaHover = true         # 噪域打击效果：按键命中时在噪域上亮起原版的触摸光晕（0.1 秒放大 → 0.1 秒缩回）
+blockAreaHoverRadius = 0.5    # 噪域打击光晕半径倍率（原版 _TouchPosRadius，默认 0.5）
 simplifiedBlockArea = false   # 简化噪域：走同一份原生材质，覆写 uniform 降级成矩形纯色
 simplifiedBlockAreaText = false # 简化噪域文字：在简化噪域正中间印上噪域编号（disable 白字 / enable 粉红字）
 blockAreaReuse = false        # 噪域复用：噪域编号可复用（一条消失后号立刻交给下一条）；几何与相对动画相同的条目优先沿用同一个号（画面不变）
@@ -210,7 +210,7 @@ blockAreaForceInvert = false  # 反向强制定位：把强制定位的矩形本
 blockAreaForceKeepNoise = false # 保留原噪域：强制定位不再忽略谱面自带的噪域，而是与整屏那块合成噪域叠着画（原版噪域在上层）
 blockAreaLava = false         # 岩浆噪域：完整噪域的填充换成 MC 贴图——还没生效印下界岩、生效中及之后印岩浆（16 帧 160ms 循环、屏幕锚定 1/16 屏高；只在没开「简化噪域」时生效；开启时引擎直接忽略 噪声斑点/噪域扭曲/噪域火花（不改写存的配置））
 blockAreaColor = [0.9, 0.1, 0.1]     # 简化噪域颜色 rgb（0~1），简化噪域 enable 之后的填充色
-blockAreaNormalColor = [0.9, 0.1, 0.1] # 噪域颜色 rgb（0~1）：普通（完整）噪域的颜色，只取色相去整体旋转官方配色（默认红 = 不变）
+blockAreaNormalColor = [0.9, 0.1, 0.1] # 噪域颜色 rgb（0~1）：普通（完整）噪域的颜色，只取色相去整体旋转原版配色（默认红 = 不变）
 simplifiedBlockAreaTextColor = [1.0, 0.3765, 0.5804]  # 噪域文字颜色 rgb（0~1），简化噪域编号 enable 之后的颜色（默认 #FF6094）
 simplifiedBlockAreaTextPaleColor = [1.0, 1.0, 1.0] # 噪域文字淡色 rgb（0~1），简化噪域编号 enable 之前的颜色
 blockAreaAlpha = 0.25         # 简化噪域的不透明度（0~1，默认 0.25）
@@ -218,49 +218,49 @@ blockAreaDensity = 2.5        # 噪域密度：边缘像素颗粒的疏密，默
 blockAreaSpark = true         # 噪域火花：完整噪域里那层随噪声流动的火花点阵（关掉只去掉火花，填充/描边/辉光不受影响）
 # 噪声斑点：往填充色里混的那层噪声斑点（关掉填充变成纯净色）
 blockAreaNoiseBlotch = true
-# 扭曲强度：噪声把采样坐标推开的幅度（官方 0.15，0 = 完全不扭曲）
+# 扭曲强度：噪声把采样坐标推开的幅度（原版 0.15，0 = 完全不扭曲）
 blockAreaDisplaceStrength = 0.15
-# 取色半径：取色点偏移的倍数（1 = 官方，0 = 只取原位颜色）
+# 取色半径：取色点偏移的倍数（1 = 原版，0 = 只取原位颜色）
 blockAreaColorRadius = 1.0
-# 背景混入：填充里露出底下画面的比例（官方 0.667，0 = 纯填充色）
+# 背景混入：填充里露出底下画面的比例（原版 0.667，0 = 纯填充色）
 blockAreaFillStrength = 0.667
-# 颗粒大小：场景快照的像素颗粒尺度（官方 6.0，1 = 不像素化）
+# 颗粒大小：场景快照的像素颗粒尺度（原版 6.0，1 = 不像素化）
 blockAreaPixelScale = 6.0
-# 流动速度：噪声在噪域里流动的速度（官方 1.5，0 = 完全静止）
+# 流动速度：噪声在噪域里流动的速度（原版 1.5，0 = 完全静止）
 blockAreaDisplaceSpeed = 1.5
-# 噪声半径：噪声纹理的采样半径（官方 0.48，越大团块越大）
+# 噪声半径：噪声纹理的采样半径（原版 0.48，越大团块越大）
 blockAreaNoiseRadius = 0.48
-# 噪声平滑度：噪声纹理的平滑程度（官方 1.0，越小颗粒越硬）
+# 噪声平滑度：噪声纹理的平滑程度（原版 1.0，越小颗粒越硬）
 blockAreaNoiseSmoothness = 1.0
-# 边缘破碎：噪域边缘那圈锯齿的强度（官方 1.0，0 = 干净的直边矩形）
+# 边缘破碎：噪域边缘那圈锯齿的强度（原版 1.0，0 = 干净的直边矩形）
 blockAreaEdgeNoise = 1.0
-# 边界不透明度：噪域外圈描边的透明度（官方 0.8，0 = 不画描边）
+# 边界不透明度：噪域外圈描边的透明度（原版 0.8，0 = 不画描边）
 blockAreaEdgeOpacity = 0.8
-# 边界颜色：官方描边色；填成官方色时仍跟着「噪域颜色」做色相旋转
+# 边界颜色：原版描边色；填成原版色时仍跟着「噪域颜色」做色相旋转
 blockAreaEdgeColor = "#FF5454"
-# 辉光强度：描边外侧那圈辉光的强度（官方 0.8，0 = 无辉光）
+# 辉光强度：描边外侧那圈辉光的强度（原版 0.8，0 = 无辉光）
 blockAreaGlowIntensity = 0.8
-# 辉光颜色：官方辉光色（同样跟着「噪域颜色」做色相旋转）
+# 辉光颜色：原版辉光色（同样跟着「噪域颜色」做色相旋转）
 blockAreaGlowColor = "#FF2E2E"
-# 流光速度：噪域表面那道光扫过的速度（官方 37.9，0 = 关掉流光）
+# 流光速度：噪域表面那道光扫过的速度（原版 37.9，0 = 关掉流光）
 blockAreaShineSpeed = 37.9
-# 流光亮度：流光叠在噪域上的亮度（官方 0.12）
+# 流光亮度：流光叠在噪域上的亮度（原版 0.12）
 blockAreaShineBrightness = 0.12
-# 未激活不透明度：还没到生效时间的噪域块的透明度（官方 0.4）
+# 未激活不透明度：还没到生效时间的噪域块的透明度（原版 0.4）
 blockAreaDisabledOpacity = 0.4
-# 取色模糊：场景快照的模糊半径（单位快照纹素，官方 0 = 单点取色）
+# 取色模糊：场景快照的模糊半径（单位快照纹素，原版 0 = 单点取色）
 blockAreaColorBlur = 0.0
-# 噪点演化速度：噪声图案本身的变化速度（官方 0.03，0 = 噪点完全静止）
+# 噪点演化速度：噪声图案本身的变化速度（原版 0.03，0 = 噪点完全静止）
 blockAreaNoiseEvoSpeed = 0.03
-# 火花强度：火花点阵的密度 / 亮度（官方 5.69）
+# 火花强度：火花点阵的密度 / 亮度（原版 5.69）
 blockAreaSparkOpacity = 5.69
-# 火花颜色：官方火花色
+# 火花颜色：原版火花色
 blockAreaSparkColor = "#FF4949"
-blockAreaSparkHueShift = 0.2      # 火花抖动：火花点阵沿噪声位移的幅度（官方 0.2）
-blockAreaSparkDisplace = 2.39     # 火花位移：火花采样噪声的缩放（官方 2.39）
-# 噪域色调：官方 `_NoiseTint` 就是纯红
+blockAreaSparkHueShift = 0.2      # 火花抖动：火花点阵沿噪声位移的幅度（原版 0.2）
+blockAreaSparkDisplace = 2.39     # 火花位移：火花采样噪声的缩放（原版 2.39）
+# 噪域色调：原版 `_NoiseTint` 就是纯红
 blockAreaNoiseTint = "#FF0000"
-blockAreaDisplaceBlend = 0.411    # 明暗对比：填充里噪声阴影的浓度（官方 0.411，0 = 纯色填充）
+blockAreaDisplaceBlend = 0.411    # 明暗对比：填充里噪声阴影的浓度（原版 0.411，0 = 纯色填充）
 directBlockHollow = false     # 直接镂空：旧简化模式的遗留开关，原生路径下不再有作用
 blockAreaDistort = true       # 噪域扭曲：关掉后噪域不扭曲（填充位移与边缘破碎归零），只剩纯色/场景快照 + 透明度
 

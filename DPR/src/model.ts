@@ -307,6 +307,11 @@ export interface RenderConfig {
   renderUiBar: boolean;
   /** Milthm UI：游玩界面换成 Milthm 的外观（HUD、圆形按键、判定线柔光、背景压暗、噪声命中特效）。 */
   renderUiMilthm: boolean;
+  renderUiOld: boolean;
+  /** 旧版 UI 的打击特效大小倍率：42 帧命中序列的边长，1 = 参考工程原大小。 */
+  oldHitFxScale: number;
+  /** 旧版 UI 的背景模糊度（%）：背景图高斯模糊半径占宽高之和的百分比，0 = 不模糊。 */
+  oldBgBlur: number;
   /** Milthm UI的打击特效大小倍率：命中圈直径与散射细条粗细一起乘，1 = 参考工程原大小。 */
   milthmHitFxScale: number;
   /** Milthm UI的粒子散射范围倍率：细条飞出的距离与下沉量一起乘，1 = 参考工程原距离。 */
@@ -619,15 +624,15 @@ export interface RenderConfig {
   scoreTotal: number;
   /** 预览开始时间（秒，默认 0） */
   previewStart: number;
-  /** 预览结束时间（秒，默认 0 = 到谱面结尾） */
-  previewEnd: number;
+  /** 预览结束时间（秒，默认空 = 完全预览） */
+  previewEnd: number | null;
   /** 谱面偏移（**秒**，界面上按毫秒编辑，默认 0）；渲染时与谱面文件自身的偏移相加 */
   offset: number;
   renderBlockArea: boolean;
   simplifiedBlockArea: boolean;
-  /** 噪域打击光晕：按键被判中时在噪域上点亮一圈光晕（官方游玩时的触摸效果，默认开） */
+  /** 噪域打击光晕：按键被判中时在噪域上点亮一圈光晕（原版游玩时的触摸效果，默认开） */
   blockAreaHover: boolean;
-  /** 噪域打击光晕半径：光晕作用半径（官方默认 0.5） */
+  /** 噪域打击光晕半径：光晕作用半径（原版默认 0.5） */
   blockAreaHoverRadius: number;
   /** 简化噪域文字：在简化噪域正中间印上噪域编号（disable 白字 / enable 文字色，默认 #FF6094） */
   simplifiedBlockAreaText: boolean;
@@ -652,7 +657,7 @@ export interface RenderConfig {
   blockAreaForceKeepNoise: boolean;
   /** 简化取消合并：每个简化噪域各画一趟，重叠的 enable 噪域不合并成一个连通区域 */
   blockAreaColor: [number, number, number];
-  /** 噪域颜色：普通（完整）噪域的颜色（rgb 0~1），只取色相去整体旋转官方配色，默认 #E61A1A */
+  /** 噪域颜色：普通（完整）噪域的颜色（rgb 0~1），只取色相去整体旋转原版配色，默认 #E61A1A */
   blockAreaNormalColor: [number, number, number];
   /** 噪域文字颜色：简化噪域编号在 enable 之后的颜色（rgb 0~1），默认 #FF6094（1 / 0.3765 / 0.5804） */
   simplifiedBlockAreaTextColor: [number, number, number];
@@ -673,44 +678,44 @@ export interface RenderConfig {
   blockAreaSpark: boolean;
   blockAreaNoiseBlotch: boolean;
   blockAreaDisplaceStrength: number;
-  /** 取色半径：噪域从周围取色时把取色点再推开的倍数，1 = 官方，0 = 只取原位颜色 */
+  /** 取色半径：噪域从周围取色时把取色点再推开的倍数，1 = 原版，0 = 只取原位颜色 */
   blockAreaColorRadius: number;
-  /** 背景混入：填充里露出底下画面的比例，0 = 纯填充色，1 = 全是背景，官方 0.667 */
+  /** 背景混入：填充里露出底下画面的比例，0 = 纯填充色，1 = 全是背景，原版 0.667 */
   blockAreaFillStrength: number;
   blockAreaPixelScale: number;
   blockAreaDisplaceSpeed: number;
   blockAreaNoiseRadius: number;
   blockAreaNoiseSmoothness: number;
   blockAreaEdgeNoise: number;
-  /** 边界不透明度：噪域外圈描边的 alpha（0~1，官方 0.8） */
+  /** 边界不透明度：噪域外圈描边的 alpha（0~1，原版 0.8） */
   blockAreaEdgeOpacity: number;
-  /** 边界颜色：噪域描边的颜色，null = 官方描边色（跟着「噪域颜色」的色相走） */
+  /** 边界颜色：噪域描边的颜色，null = 原版描边色（跟着「噪域颜色」的色相走） */
   blockAreaEdgeColor: [number, number, number] | null;
-  /** 辉光强度：描边外侧那圈辉光的强度（官方 0.8） */
+  /** 辉光强度：描边外侧那圈辉光的强度（原版 0.8） */
   blockAreaGlowIntensity: number;
-  /** 辉光颜色：辉光的颜色，null = 官方辉光色 */
+  /** 辉光颜色：辉光的颜色，null = 原版辉光色 */
   blockAreaGlowColor: [number, number, number] | null;
-  /** 流光速度：噪域表面那道光扫过的速度（官方 37.9，0 = 关掉） */
+  /** 流光速度：噪域表面那道光扫过的速度（原版 37.9，0 = 关掉） */
   blockAreaShineSpeed: number;
-  /** 流光亮度：流光叠在噪域上的亮度（官方 0.12） */
+  /** 流光亮度：流光叠在噪域上的亮度（原版 0.12） */
   blockAreaShineBrightness: number;
-  /** 未激活不透明度：还没到生效时间的噪域块的 alpha（官方 0.4） */
+  /** 未激活不透明度：还没到生效时间的噪域块的 alpha（原版 0.4） */
   blockAreaDisabledOpacity: number;
-  /** 取色模糊：场景快照的模糊半径（单位快照纹素，0 = 官方单点取色） */
+  /** 取色模糊：场景快照的模糊半径（单位快照纹素，0 = 原版单点取色） */
   blockAreaColorBlur: number;
-  /** 噪点演化速度：噪声图案本身的变化速度（官方 0.03，0 = 静止） */
+  /** 噪点演化速度：噪声图案本身的变化速度（原版 0.03，0 = 静止） */
   blockAreaNoiseEvoSpeed: number;
-  /** 火花颜色：null = 官方火花色 */
+  /** 火花颜色：null = 原版火花色 */
   blockAreaSparkColor: [number, number, number] | null;
-  /** 火花强度：火花点阵的密度 / 亮度（官方 5.69） */
+  /** 火花强度：火花点阵的密度 / 亮度（原版 5.69） */
   blockAreaSparkOpacity: number;
-  /** 火花抖动：火花点阵沿噪声位移的幅度（官方 0.2） */
+  /** 火花抖动：火花点阵沿噪声位移的幅度（原版 0.2） */
   blockAreaSparkHueShift: number;
-  /** 火花位移：火花采样噪声的缩放（官方 2.39） */
+  /** 火花位移：火花采样噪声的缩放（原版 2.39） */
   blockAreaSparkDisplace: number;
-  /** 噪域色调：噪域自身的染色，null = 官方红 */
+  /** 噪域色调：噪域自身的染色，null = 原版红 */
   blockAreaNoiseTint: [number, number, number] | null;
-  /** 明暗对比：填充里噪声阴影的浓度（官方 0.411，0 = 纯色填充） */
+  /** 明暗对比：填充里噪声阴影的浓度（原版 0.411，0 = 纯色填充） */
   blockAreaDisplaceBlend: number;
   directBlockHollow: boolean;
   /** 噪域扭曲：关掉后噪域不扭曲（填充位移与边缘破碎归零），只剩纯色/场景快照 + 透明度 */
@@ -725,7 +730,7 @@ export interface RenderConfig {
   judgeRangeFadeTime: number;
   judgeRangeAlpha: number;
   judgeRangeColor: [number, number, number];
-  /** 判定范围与噪域重合的部分是否让给噪域（官方行为 = 开） */
+  /** 判定范围与噪域重合的部分是否让给噪域（原版行为 = 开） */
   judgeRangeNoiseOcclusion: boolean;
   preserveFramebuffer: boolean;
   /** 「鬼影效果」：每帧不清外层目标，旧帧画面一直累积；不画背景 */

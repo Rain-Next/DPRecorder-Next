@@ -254,6 +254,19 @@ pub struct PauseRewind {
     dim: bool,
 }
 
+/// 暂停界面进度条 / 倍速条的命中区，按覆盖层坐标保存。
+/// 触摸在 `GameScene::touch` 里处理时不能重新读渲染期的触摸列表，只能拿上一帧画出来的命中区。
+#[derive(Clone, Copy, Default)]
+struct PauseRects {
+    has_timeline: bool,
+    speed_hit: Rect,
+    speed_track: Rect,
+    start: Rect,
+    end: Rect,
+    current: Rect,
+    bar: Rect,
+}
+
 /// 「雪降SP」特殊演出：连击数位置这一刻换成哪个表情
 #[derive(Clone, Copy)]
 enum XuejiangSpFace {
@@ -297,6 +310,8 @@ pub struct GameScene {
     first_in: bool,
     exercise_range: Range<f64>,
     exercise_press: Option<(i8, u64)>,
+    pause_seek: Option<f64>,
+    pause_rects: PauseRects,
     exercise_btns: (RectButton, RectButton),
 
     pub music: Music,
@@ -362,6 +377,7 @@ macro_rules! reset {
         $self.ghost_started = false;
         // 重开时清掉暂停界面控件的按下状态，避免旧触摸 id 一直被当成还按着进度条 / 滑条。
         $self.exercise_press = None;
+        $self.pause_seek = None;
         // Milthm 版 HUD 的动画状态跟着清零：重开一局从 0 显示，不从上一局的分数滚下来
         $self.milthm_score_anim = (0., 0., f64::NEG_INFINITY);
         $self.milthm_combo_anim = (u32::MAX, f64::NEG_INFINITY);
@@ -801,18 +817,23 @@ impl GameScene {
 
         // 「报应SP」打击特效：用配置里的值覆盖资源包自带的设置（0 或负数表示沿用资源包）
         if res.config.baoying_sp_mode {
-            if res.config.baoying_sp_hit_fx_scale > 0. {
-                res.res_pack.info.hit_fx_scale = res.config.baoying_sp_hit_fx_scale;
+            let scale = res.config.baoying_sp_hit_fx_scale;
+            let rotate = res.config.baoying_sp_hit_fx_rotate;
+            let hidden = res.config.baoying_sp_particle_count == 0;
+            let particles = res.config.baoying_sp_particle_count as usize;
+            let pack = res.active_pack_mut();
+            if scale > 0. {
+                pack.info.hit_fx_scale = scale;
             }
-            res.res_pack.info.hit_fx_rotate = res.config.baoying_sp_hit_fx_rotate;
-            res.res_pack.info.hide_particles = res.config.baoying_sp_particle_count == 0;
-            res.res_pack.info.particle_count = res.config.baoying_sp_particle_count as usize;
+            pack.info.hit_fx_rotate = rotate;
+            pack.info.hide_particles = hidden;
+            pack.info.particle_count = particles;
         }
 
         // 打击特效跟随按键旋转：总开关压过资源包的 `hitFxRotate`。放在「报应SP」那段之后，
         // 于是两处都开时以这里为准（关掉时仍沿用资源包自己的设置，不改旧行为）。
         if res.config.hit_fx_follow_rotation {
-            res.res_pack.info.hit_fx_rotate = true;
+            res.active_pack_mut().info.hit_fx_rotate = true;
         }
 
         Ok(Self {
@@ -832,6 +853,8 @@ impl GameScene {
             first_in: false,
             exercise_range,
             exercise_press: None,
+            pause_seek: None,
+            pause_rects: PauseRects::default(),
             exercise_btns: (RectButton::new(), RectButton::new()),
 
             music,
@@ -1610,6 +1633,125 @@ impl GameScene {
         }
     }
 
+    /// 「旧版 UI」的游玩 HUD（Phigros 1.0.0 的排布）：左上暂停键、右上七位分数、
+    /// 顶部进度条、顶中连击、左下曲名条，以及命中瞬间的全屏红闪。
+    ///
+    /// 坐标照 1920×1080 设计稿（`px(v)=v/540`）；分数、连击、曲名与暂停按钮的尺寸
+    /// 沿用默认界面的比例，与 Milthm UI 用同一套开场 / 结束滑动（`fade`）。
+    fn draw_old_ui(
+        ui: &mut Ui,
+        chart: &Chart,
+        judge: &Judge,
+        res: &Resource,
+        p: f32,
+        alpha: f32,
+        progress: f32,
+    ) {
+        let aspect = res.aspect_ratio;
+        let fade = (1. - p) * 0.4;
+        let px = |v: f32| v / 540.;
+        let x_left = |v: f32| -aspect + px(v);
+        let x_right = |v: f32| aspect - px(1920. - v);
+        let y_top = |v: f32| -1. + px(v) - fade;
+        // 默认 HUD 的字号是 `值 * scale_ratio`（UI 单位），这里直接照抄，保证两边一样大。
+        let scale_ratio = 1.777777;
+
+        // 顶部进度条：沿用默认界面的样式（左端固定、按进度拉长，末端带游标）。
+        let top = -1.;
+        let hw = 0.003;
+        let height = 0.02;
+        let dest = (aspect * 2. * progress).clamp(0., aspect * 2.);
+        if res.config.render_ui_bar {
+            chart.with_element_transform(ui, res, UIElement::Bar, Some((-aspect, top + height / 2.)), Some((-aspect, top + height / 2.)), |ui, color, transform| {
+                ui.fill_rect(
+                    Rect::new(-aspect, top, dest, height),
+                    Color { a: color.a * alpha, ..color },
+                );
+                if let Some(head) = transform.rigid_at(-aspect + dest, top + height / 2.) {
+                    ui.with(head, |ui| {
+                        ui.fill_rect(Rect::new(-hw, -height / 2., hw * 2., height), Color::new(0.95, 0.95, 0.95, color.a * alpha));
+                    });
+                }
+            });
+        }
+
+        // 暂停键：左上角 37×41 的图标，中心与默认 HUD 的暂停键一致。
+        if res.config.render_ui_pause {
+            // 默认暂停键高 0.011*scale_ratio*3.5（UI 单位）；旧版图标按原比例缩到同高。
+            let h = px(0.011 * scale_ratio * 3.5 * 540.);
+            let w = h * 37. / 41.;
+            let cx = x_left(0.0525 * scale_ratio * 540.);
+            let cy = y_top(0.02 * 3.6454 * 540.) + h / 2.;
+            let x = cx - w / 2.;
+            let y = cy - h / 2.;
+            let rect = Rect::new(x, y, w, h);
+            chart.with_element(ui, res, UIElement::Pause, Some((x, y)), Some((x, y)), |ui, color| {
+                let c = Color { a: color.a * alpha, ..color };
+                match res.old_pause.as_ref() {
+                    Some(pause) => ui.fill_rect(rect, (**pause, rect, ScaleType::Fit, c)),
+                    None => {
+                        let bar = w * 0.18;
+                        ui.fill_rect(Rect::new(x + w * 0.28 - bar / 2., y, bar, h), c);
+                        ui.fill_rect(Rect::new(x + w * 0.72 - bar / 2., y, bar, h), c);
+                    }
+                }
+            });
+        }
+
+        // 左下曲名条 + 曲名：7×36 的小签，文字左对齐、底边落在 1051.1 px。
+        if res.config.render_ui_name {
+            let bx = x_left(33.4);
+            let by = y_top(1027.2);
+            chart.with_element(ui, res, UIElement::Name, Some((bx, by)), Some((bx, by)), |ui, color| {
+                let c = Color { a: color.a * alpha, ..color };
+                let tx = x_left(51.2);
+                let ty = y_top(1047.1);
+                let text_rect = Self::milthm_text(ui, &res.old_font, &res.info.name, tx, ty, (0., 1.), 0.505 * scale_ratio, c, Some(px(1800.)));
+                let bar_h = px(36.);
+                let bar_rect = Rect::new(bx, text_rect.y + (text_rect.h - bar_h) / 2., px(7.), bar_h);
+                match res.old_namebar.as_ref() {
+                    Some(bar) => ui.fill_rect(bar_rect, (**bar, bar_rect, ScaleType::Fit, c)),
+                    None => ui.fill_rect(bar_rect, c),
+                }
+            });
+        }
+
+        // 右上角分数：固定七位、右对齐，谱面倒放时从满分往下扣。
+        if res.config.render_ui_score {
+            let value = (judge.score() / 1_000_000. * res.info.score_total as f64).round() as u32;
+            let value = if res.config.reverse { res.info.score_total.saturating_sub(value) } else { value };
+            let score = format!("{:07}", value);
+            let sx = x_right(1882.);
+            let sy = y_top(58.6);
+            chart.with_element(ui, res, UIElement::Score, Some((sx, sy)), Some((sx, sy)), |ui, color| {
+                let c = Color { a: color.a * alpha, ..color };
+                Self::milthm_text(ui, &res.old_font, &score, sx, sy, (1., 0.5), 0.71 * scale_ratio, c, Some(px(600.)));
+            });
+        }
+
+        // 连击：数字居中在顶部，连击达到 3 才在下方显示 COMBO（参考工程里
+        // `ComboText` 在 `combo < 3` 时直接隐藏）。
+        if res.config.render_ui_combo {
+            let combo = judge.combo();
+            if combo >= 3 {
+                let number = combo.to_string();
+                let cx = x_left(960.);
+                let cy = y_top(56.8);
+                chart.with_element(ui, res, UIElement::ComboNumber, Some((cx, cy)), Some((cx, cy)), |ui, color| {
+                    let c = Color { a: color.a * alpha, ..color };
+                    Self::milthm_text(ui, &res.old_font, &number, cx, cy, (0.5, 0.5), 0.98 * scale_ratio, c, Some(px(500.)));
+                });
+                let lx = x_left(960.);
+                let ly = y_top(113.6);
+                let label = if res.config.autoplay() { "autoplay" } else { "combo" };
+                chart.with_element(ui, res, UIElement::Combo, Some((lx, ly)), Some((lx, ly)), |ui, color| {
+                    let c = Color { a: color.a * alpha, ..color };
+                    Self::milthm_text(ui, &res.old_font, label, lx, ly, (0.5, 0.5), 0.34 * 1.12 * 1.2 * scale_ratio, c, Some(px(400.)));
+                });
+            }
+        }
+    }
+
     fn ui(&mut self, ui: &mut Ui, tm: &mut TimeManager) -> Result<()> {
         let time = tm.now();
         let p = match self.state {
@@ -1632,7 +1774,7 @@ impl GameScene {
         let xuejiang_sp = self.xuejiang_sp_frame();
         let res = &mut self.res;
         // 「报应SP」界面的手绘贴图；模式没开或资源包里没有这批文件时为 None，回退到普通文字
-        let baoying = res.res_pack.digit_style.clone().filter(|_| res.config.baoying_sp_mode);
+        let baoying = res.active_pack().digit_style.clone().filter(|_| res.config.baoying_sp_mode);
         let aspect_ratio = res.aspect_ratio;
         let screen_aspect = screen_aspect();
         let scale_ratio = 1.777777;
@@ -1650,7 +1792,13 @@ impl GameScene {
             Point::new(-aspect_ratio + 0.0525 * scale_ratio, top + eps * 3.6454 - (1. - p) * 0.4 + pause_h / 2.)
         };
         // 点击判定范围：Milthm 的按钮画得更大（76.8 设计像素），半径跟着放大
-        let pause_radius = if res.config.render_ui_milthm { 40. / 540. } else { 0.05 };
+        let pause_radius = if res.config.render_ui_milthm {
+            40. / 540.
+        } else if res.config.render_ui_old {
+            24. / 540.
+        } else {
+            0.05
+        };
         if res.config.interactive
             && !tm.paused()
             && self.pause_rewind.time.is_none()
@@ -1703,6 +1851,17 @@ impl GameScene {
                 &mut self.milthm_score_anim,
                 &mut self.milthm_combo_anim,
             );
+            return Ok(());
+        }
+
+        // 「旧版 UI」：界面、按键、长条、判定线与打击/结算资源都走 `appendant.old`
+        // 这套独立管线（`Resource::active_pack`），不使用玩家选中的皮肤。
+        if res.config.render_ui_old {
+            let offset = self.chart.offset + self.info_offset + res.config.offset;
+            let range = self.exercise_range.start..self.exercise_range.end;
+            let progress = ((res.time - range.start + offset) / (range.end - range.start)).clamp(0., 1.) as f32;
+            let progress = if res.config.reverse { 1. - progress } else { progress };
+            Self::draw_old_ui(ui, &self.chart, &self.judge, res, p, c.a, progress);
             return Ok(());
         }
 
@@ -1927,7 +2086,7 @@ impl GameScene {
         }
         // 「雪降SP」特殊演出自己会提供难度文本，所以模式下即使关掉了难度显示也照画
         if res.config.render_ui_difficulty || xuejiang_sp.is_some() {
-            // rpe-next 把这一格叫 `level`、画的是完整难度文本（"IN Lv.16"）；官方叫 `dif`，
+            // rpe-next 把这一格叫 `level`、画的是完整难度文本（"IN Lv.16"）；原版叫 `dif`，
             // 文本由 `render_ui_level` 决定用完整版还是只留难度名。两者占同一格，绑了哪个画哪个。
             let level_bound = self.chart.has_element(UIElement::Level);
             let element = if level_bound { UIElement::Level } else { UIElement::Dif };
@@ -2054,7 +2213,7 @@ impl GameScene {
                 lines.push(text);
             }
 
-            // 实时 BPM：取最近一次判定到的按键所在判定线的 BPM（官方 PGR 格式的 BPM 表按判定线
+            // 实时 BPM：取最近一次判定到的按键所在判定线的 BPM（原版 PGR 格式的 BPM 表按判定线
             // 下标存放，`bpm_at` 会自己分流；RPE 等全局表则按按键时刻查），括号里是整张谱面的
             // BPM 范围，只有一个 BPM 时不写括号。
             if res.config.chart_debug_ui_bpm {
@@ -2150,16 +2309,16 @@ impl GameScene {
                 self.res.disable_hit_fx = true;
             }
             Some(1) => {
-                self.music.play()?;
                 let now = tm.now();
                 tm.speed = self.res.config.speed as _;
+                self.music.seek_to(now)?;
+                self.music.play()?;
+                tm.seek_to(now);
                 tm.resume();
-                tm.seek_to(now - 3.);
-                self.music.seek_to(now - 3.)?;
                 self.pause_rewind = PauseRewind {
-                    time: Some(tm.now() - 0.2),
-                    duration: Some(3.0),
-                    dim: true,
+                    time: Some(now),
+                    duration: Some(0.1),
+                    dim: false,
                 };
                 self.res.disable_hit_fx = true;
             }
@@ -2169,6 +2328,7 @@ impl GameScene {
     }
 
     fn overlay_ui(&mut self, ui: &mut Ui, tm: &mut TimeManager) -> Result<()> {
+        self.pause_rects.has_timeline = false;
         // 暂停界面分两套：手动游玩用 Phira-Pro 的版式，其余（AUTOPLAY 预览 / 练习 / 偏移校准）
         // 仍走下面那段右下角控件区。抖动暂停要自己显示「摇晃以继续」的提示，不套暂停菜单
         // （那个字段只在 `play` 特性下存在）。
@@ -2179,6 +2339,9 @@ impl GameScene {
         if tm.paused() && !shake_paused && self.use_phira_pause_menu() {
             return self.phira_pause_menu(ui, tm);
         }
+        // 覆盖层相机按谱面比例缩放，触摸点也要乘同一个比例，否则在非 16:9 屏幕上
+        // 命中区会和画面错开（进度条看起来「按不到 / 拖不动」）。
+        let asp = self.touch_scale();
         let c = semi_white(self.res.alpha);
         let res = &mut self.res;
         for pos in &self.touch_points {
@@ -2224,7 +2387,6 @@ impl GameScene {
             // 没有时间轴的模式只剩三个按键。
             let exercise = matches!(self.mode, GameMode::Exercise);
             let has_timeline = matches!(self.mode, GameMode::Exercise | GameMode::TweakOffset);
-
             // 第 1 行右半：三个按键，整行右对齐、字形高度统一（见 `draw_pause_icon`）。
             let no_retry = self.mode == GameMode::NoRetry;
             let ix0 = UI_ICON_ROW_X;
@@ -2234,7 +2396,6 @@ impl GameScene {
             draw_pause_icon(*res.icon_back, ix0, iy, c, UI_ICON_SRC_BACK, UI_ICON_H);
             draw_pause_icon(*res.icon_retry, ix1, iy, if no_retry { semi_white(res.alpha * 0.6) } else { c }, UI_ICON_SRC_RETRY, UI_ICON_H);
             draw_pause_icon(*res.icon_resume, ix2, iy, c, UI_ICON_SRC_RESUME, UI_ICON_H);
-            let mut pause_icon_used = false;
             if res.config.interactive {
                 let mut clicked = None;
                 let centers = [
@@ -2246,7 +2407,7 @@ impl GameScene {
                     if touch.phase != TouchPhase::Started {
                         continue;
                     }
-                    let p = touch.position;
+                    let p = touch.position * asp;
                     let p = Point::new(p.x, p.y);
                     for (ct, i) in centers {
                         let d = p - ct;
@@ -2280,32 +2441,24 @@ impl GameScene {
                             tm.seek_to(self.exercise_range.start as f64);
                             self.music.seek_to(self.exercise_range.start as f64)?;
                         }
-                        self.music.play()?;
                         let now = tm.now();
                         tm.speed = res.config.speed as _;
+                        self.music.seek_to(now)?;
+                        self.music.play()?;
+                        tm.seek_to(now);
                         tm.resume();
-                        tm.seek_to(now - 1.);
-                        self.music.seek_to(now - 1.)?;
                         self.pause_rewind = PauseRewind {
-                            time: Some(tm.now()),
-                            duration: Some(1.0),
-                            dim: true
+                            time: Some(now),
+                            duration: Some(0.1),
+                            dim: false,
                         };
                         self.res.disable_hit_fx = true;
                     }
                     _ => {}
                 }
-                pause_icon_used = clicked.is_some();
-            }
-            if pause_icon_used {
-                self.exercise_press = None;
             }
             if has_timeline {
-                let asp = self.touch_scale();
-                let track_length = self.res.track_length as f32;
-                for touch in ui.ensure_touches() {
-                    touch.position *= asp;
-                }
+                self.pause_rects.has_timeline = true;
                 // 第 1 行左半：起止时间整组贴着左内边；两个时间块本身还是可点的按钮（点开输入框改时间），
                 // 但不再垫白色背景，文字直接用默认的白色（免得白底上还要写黑字）。
                 let to = ui
@@ -2353,18 +2506,18 @@ impl GameScene {
                         Color::new(1., 1., 1., 0.85),
                     );
                     ui.fill_circle(UI_SPEED_TRACK_X + UI_SPEED_TRACK_W * p, cy, UI_SPEED_KNOB_R, Color::new(1., 1., 1., 1.));
-                    if !pause_icon_used && self.exercise_press.is_none() {
-                        let r = ui.rect_to_global(Rect::new(
-                            UI_SPEED_TRACK_X - UI_SPEED_KNOB_R,
-                            cy - UI_SPEED_KNOB_R,
-                            UI_SPEED_TRACK_W + UI_SPEED_KNOB_R * 2.,
-                            UI_SPEED_KNOB_R * 2.,
-                        ));
-                        self.exercise_press = Judge::get_touches(1.0, self.res.config.render_scale_factor())
-                            .iter()
-                            .find(|it| it.phase == TouchPhase::Started && r.contains(it.position))
-                            .map(|it| (2, it.id));
-                    }
+                    self.pause_rects.speed_hit = ui.rect_to_global(Rect::new(
+                        UI_SPEED_TRACK_X - UI_SPEED_KNOB_R,
+                        cy - UI_SPEED_KNOB_R,
+                        UI_SPEED_TRACK_W + UI_SPEED_KNOB_R * 2.,
+                        UI_SPEED_KNOB_R * 2.,
+                    ));
+                    self.pause_rects.speed_track = ui.rect_to_global(Rect::new(
+                        UI_SPEED_TRACK_X,
+                        cy - UI_SPEED_KNOB_R,
+                        UI_SPEED_TRACK_W,
+                        UI_SPEED_KNOB_R * 2.,
+                    ));
                 }
                 // 第 2 行：进度条。
                 ui.scope_result(|ui| {
@@ -2396,18 +2549,12 @@ impl GameScene {
                     Rect::new(st - grab, -eh - UI_BAR_TAB_H, grab * 2., UI_BAR_TAB_H),
                     Color::new(0.66, 0.78, 0.98, 0.55),
                 );
-                if !pause_icon_used && self.exercise_press.is_none() {
-                    let r = ui.rect_to_global(Rect::new(
-                        st - grab,
-                        -eh - UI_BAR_TAB_H,
-                        grab * 2.,
-                        eh * 2. + UI_BAR_TAB_H,
-                    ));
-                    self.exercise_press = Judge::get_touches(1.0, self.res.config.render_scale_factor())
-                        .iter()
-                        .find(|it| it.phase == TouchPhase::Started && r.contains(it.position))
-                        .map(|it| (-1, it.id));
-                }
+                self.pause_rects.start = ui.rect_to_global(Rect::new(
+                    st - grab,
+                    -eh - UI_BAR_TAB_H,
+                    grab * 2.,
+                    eh * 2. + UI_BAR_TAB_H,
+                ));
                 fill_triangle(
                     ui,
                     [
@@ -2421,18 +2568,12 @@ impl GameScene {
                     Rect::new(en - grab, -eh - UI_BAR_TAB_H, grab * 2., UI_BAR_TAB_H),
                     Color::new(1., 0.34, 0.54, 0.55),
                 );
-                if !pause_icon_used && self.exercise_press.is_none() {
-                    let r = ui.rect_to_global(Rect::new(
-                        en - grab,
-                        -eh - UI_BAR_TAB_H,
-                        grab * 2.,
-                        eh * 2. + UI_BAR_TAB_H,
-                    ));
-                    self.exercise_press = Judge::get_touches(1.0, self.res.config.render_scale_factor())
-                        .iter()
-                        .find(|it| it.phase == TouchPhase::Started && r.contains(it.position))
-                        .map(|it| (1, it.id));
-                }
+                self.pause_rects.end = ui.rect_to_global(Rect::new(
+                    en - grab,
+                    -eh - UI_BAR_TAB_H,
+                    grab * 2.,
+                    eh * 2. + UI_BAR_TAB_H,
+                ));
                 // 当前位置：一条 `|`，比条身略高一点，夹在 `<` `>` 中间好认。
                 ui.fill_rect(Rect::new(cur - 0.004, -eh, 0.008, eh * 2.), Color::new(1., 1., 1., 1.));
                 // 当前位置的抓取区向下突出条身，和上面两个起止手柄分开。
@@ -2440,76 +2581,16 @@ impl GameScene {
                     Rect::new(cur - grab, eh, grab * 2., UI_BAR_TAB_H),
                     Color::new(1., 1., 1., 0.55),
                 );
-                if !pause_icon_used && self.exercise_press.is_none() {
-                    let r = ui.rect_to_global(Rect::new(
-                        cur - grab,
-                        -eh,
-                        grab * 2.,
-                        eh * 2. + UI_BAR_TAB_H,
-                    ));
-                    self.exercise_press = Judge::get_touches(1.0, self.res.config.render_scale_factor())
-                        .iter()
-                        .find(|it| it.phase == TouchPhase::Started && r.contains(it.position))
-                        .map(|it| (0, it.id));
-                }
+                self.pause_rects.current = ui.rect_to_global(Rect::new(
+                    cur - grab,
+                    -eh,
+                    grab * 2.,
+                    eh * 2. + UI_BAR_TAB_H,
+                ));
                 // 整条进度条都能按：点哪跳哪（两端手柄已经先一步拦走拖范围的手势）。
-                if !pause_icon_used && self.exercise_press.is_none() {
-                    let r = ui.rect_to_global(Rect::new(-hw, -eh, hw * 2., eh * 2.));
-                    self.exercise_press = Judge::get_touches(1.0, self.res.config.render_scale_factor())
-                        .iter()
-                        .find(|it| it.phase == TouchPhase::Started && r.contains(it.position))
-                        .map(|it| (0, it.id));
-                }
-                if let Some((ctrl, id)) = self.exercise_press {
-                    if let Some(touch) = Judge::get_touches(1.0, self.res.config.render_scale_factor()).iter().rfind(|it| it.id == id) {
-                        // ⚠️ 进度条整体被 `ui.dx(UI_PANEL_CX)` 平移过，而 `touch.position` 是屏幕坐标
-                        // （`overlay_ui` 空间），这里必须先减掉平移量，否则算出来的时间会直接顶到值域
-                        // 两端，看起来就像「进度条拉不动」。
-                        let x = touch.position.x - UI_PANEL_CX;
-                        let p = (x + hw) / (hw * 2.) * (self.res.track_length - sp) as f32 + sp as f32;
-                        let lo = sp as f32;
-                        let hi = track_length;
-                        let p = match ctrl {
-                            // 当前播放位置：整条进度条都能点，只受时间轴两端限制。
-                            0 => p.clamp(lo, hi),
-                            // 起点 / 终点：两者保持 3 秒间隔、不能交叉；时间轴不足 3 秒时退回可用边界。
-                            -1 => p.clamp(lo, (self.exercise_range.end as f32 - 3.).max(lo)),
-                            1 => p.clamp((self.exercise_range.start as f32 + 3.).min(hi), hi),
-                            // 速度滑条不按时间轴取上限，这里只保留兜底。
-                            _ => p.clamp(lo, hi),
-                        };
-                        if ctrl == 2 {
-                            // 速度滑条（`ctrl == 2`）：把触摸点横坐标直接映射回 `UI_SPEED_MIN..UI_SPEED_MAX`。
-                            let q = ((touch.position.x - UI_SPEED_TRACK_X) / UI_SPEED_TRACK_W).clamp(0., 1.);
-                            let v = UI_SPEED_MIN + q * (UI_SPEED_MAX - UI_SPEED_MIN);
-                            self.res.config.speed = (v / UI_SPEED_STEP).round() * UI_SPEED_STEP;
-                            crate::scene::LAST_PLAY_SPEED.store(self.res.config.speed.to_bits(), std::sync::atomic::Ordering::Relaxed);
-                        } else if ctrl == 0 {
-                            // 手没动时不重复定位：拖动时每帧都发一次 seek 会刷新判定与音乐。
-                            if (tm.now() - p as f64).abs() > 1e-4 {
-                                tm.seek_to(p as f64);
-                                self.music.seek_to(p as f64)?;
-                            }
-                        } else {
-                            *(if ctrl == -1 {
-                                &mut self.exercise_range.start
-                            } else {
-                                &mut self.exercise_range.end
-                            }) = p as f64;
-                        }
-                        if matches!(touch.phase, TouchPhase::Cancelled | TouchPhase::Ended) {
-                            self.exercise_press = None;
-                        }
-                    } else {
-                        // 手指已经不在了却没收到 Ended 时也别一直占着进度条。
-                        self.exercise_press = None;
-                    }
-                }
+                self.pause_rects.bar = ui.rect_to_global(Rect::new(-hw, -eh, hw * 2., eh * 2.));
                 Ok(())
                 })?;
-                for touch in ui.ensure_touches() {
-                    touch.position /= asp;
-                }
             }
         }
         if let PauseRewind {
@@ -2526,8 +2607,8 @@ impl GameScene {
                     dim: false
                 };
                 self.res.disable_hit_fx = false;
-            } else if dim && self.use_phira_pause_menu() {
-                // 照 Phira-Pro：继续时回退 3 秒，倒计时期间压暗全屏并在正中显示剩余秒数。
+            } else if dim {
+                // 倒计时期间压暗全屏并在正中显示剩余秒数。
                 let alpha = (t / duration).clamp(0., 1.) as f32;
                 let screen = ui.screen_rect();
                 ui.fill_rect(screen, Color::new(0., 0., 0., alpha * self.res.alpha));
@@ -2646,6 +2727,64 @@ fn hex_to_color(hex: &str, fallback: Color) -> Color {
     }
 }
 
+impl GameScene {
+    /// 暂停界面（含练习 / 偏移校准）里按下时命中的控件：起点 `-1`、终点 `1`、当前位置 `0`、倍速 `2`。
+    fn pause_control_at(&self, p: Vec2) -> Option<i8> {
+        if !self.res.config.interactive || !self.pause_rects.has_timeline {
+            return None;
+        }
+        if self.pause_rects.start.contains(p) {
+            return Some(-1);
+        }
+        if self.pause_rects.end.contains(p) {
+            return Some(1);
+        }
+        if self.pause_rects.current.contains(p) {
+            return Some(0);
+        }
+        if matches!(self.mode, GameMode::Exercise) && self.pause_rects.speed_hit.contains(p) {
+            return Some(2);
+        }
+        if self.pause_rects.bar.contains(p) {
+            return Some(0);
+        }
+        None
+    }
+
+    /// 按按住控件把当前触摸位置换算成新的时间 / 速度。
+    fn drag_pause(&mut self, ctrl: i8, x: f32) -> Result<()> {
+        if ctrl == 2 {
+            let q = ((x - self.pause_rects.speed_track.x) / self.pause_rects.speed_track.w).clamp(0., 1.);
+            let v = UI_SPEED_MIN + q * (UI_SPEED_MAX - UI_SPEED_MIN);
+            self.res.config.speed = (v / UI_SPEED_STEP).round() * UI_SPEED_STEP;
+            crate::scene::LAST_PLAY_SPEED.store(self.res.config.speed.to_bits(), std::sync::atomic::Ordering::Relaxed);
+            return Ok(());
+        }
+        let hw = UI_BAR_HW as f64 * 2.;
+        let sp = self.offset().min(0.);
+        let track_length = self.res.track_length;
+        let p = ((x - UI_PANEL_CX) as f64 + hw / 2.) / hw * (track_length - sp) + sp;
+        let lo = sp;
+        let hi = track_length;
+        let p = match ctrl {
+            // 起点 / 终点保持 3 秒间隔、不能交叉；时间轴不足 3 秒时退回可用边界。
+            -1 => p.clamp(lo, (self.exercise_range.end - 3.).max(lo)),
+            1 => p.clamp((self.exercise_range.start + 3.).min(hi), hi),
+            _ => p.clamp(lo, hi),
+        };
+        if ctrl == 0 {
+            self.pause_seek = Some(p);
+        } else {
+            *(if ctrl == -1 {
+                &mut self.exercise_range.start
+            } else {
+                &mut self.exercise_range.end
+            }) = p;
+        }
+        Ok(())
+    }
+}
+
 impl Scene for GameScene {
     /// 桌面端输入框确认后走这里（见 `Scene::take_input`）。练习模式的开始/结束时间
     /// 原本是 `request_input` + `take_input()` 的轮询，这里把值按原样塞回 `INPUT_TEXT`，
@@ -2730,6 +2869,14 @@ impl Scene for GameScene {
         // 宿主的静默冻结（见 `set_ui_hold`）：音乐已暂停、时间不计，画面维持当前这一帧。
         if self.ui_hold {
             return Ok(());
+        }
+        // 暂停时拖动进度条：触摸处理结束后 `Main::update` 会把 `tm.start_time` 恢复成
+        // 正在暂停的播放头，所以这里把拖动结果留到下一帧场景更新时再真正 seek。
+        if let Some(p) = self.pause_seek.take() {
+            if (tm.now() - p).abs() > 1e-4 {
+                tm.seek_to(p);
+                self.music.seek_to(p)?;
+            }
         }
         let time = tm.now();
         self.res.audio.recover_if_needed()?;
@@ -2852,7 +2999,7 @@ impl Scene for GameScene {
                             self.judge.result(),
                             self.res.challenge_icons[self.res.config.challenge_color.clone() as usize].clone(),
                             &self.res.config,
-                            self.res.res_pack.endings.clone(),
+                            self.res.active_pack().endings.clone(),
                             self.upload_fn.as_ref().map(Arc::clone),
                             self.player.as_ref().and_then(|it| it.rks),
                             record_data,
@@ -2912,12 +3059,18 @@ impl Scene for GameScene {
         }
         let counts = self.judge.counts();
         let hex_str = &self.res.config.linecolor;
-        let global_default_color = hex_to_color(hex_str,self.res.res_pack.info.line_perfect());
+        let global_default_color = if self.res.config.render_ui_old {
+            WHITE
+        } else {
+            hex_to_color(hex_str, self.res.active_pack().info.line_perfect())
+        };
         self.res.judge_line_color = if counts[2] + counts[3] == 0 {
             if counts[1] == 0 {
                 global_default_color
+            } else if self.res.config.render_ui_old {
+                WHITE
             } else {
-                self.res.res_pack.info.line_good()
+                self.res.active_pack().info.line_good()
             }
         } else {
             WHITE
@@ -3019,11 +3172,12 @@ impl Scene for GameScene {
     }
 
     fn touch(&mut self, tm: &mut TimeManager, touch: &Touch) -> Result<bool> {
+        // 覆盖层按谱面比例缩放，这里的触摸点也要换算到同一空间；暂停条命中区由上一帧渲染保存。
+        let touch = Touch {
+            position: touch.position * self.touch_scale(),
+            ..touch.clone()
+        };
         if self.mode == GameMode::Exercise && tm.paused() {
-            let touch = Touch {
-                position: touch.position * self.touch_scale(),
-                ..touch.clone()
-            };
             if self.exercise_btns.0.touch(&touch) {
                 request_input("exercise_start", &fmt_time(self.exercise_range.start), tl!("ex-time-start"));
                 return Ok(true);
@@ -3032,6 +3186,45 @@ impl Scene for GameScene {
                 request_input("exercise_end", &fmt_time(self.exercise_range.end), tl!("ex-time-end"));
                 return Ok(true);
             }
+        }
+        if !tm.paused() {
+            return Ok(false);
+        }
+        match touch.phase {
+            TouchPhase::Started => {
+                if self.exercise_press.is_none() {
+                    if let Some(ctrl) = self.pause_control_at(touch.position) {
+                        self.exercise_press = Some((ctrl, touch.id));
+                        return Ok(true);
+                    }
+                }
+            }
+            TouchPhase::Moved | TouchPhase::Stationary => {
+                if let Some((ctrl, id)) = self.exercise_press {
+                    if id == touch.id {
+                        self.drag_pause(ctrl, touch.position.x)?;
+                        return Ok(true);
+                    }
+                }
+            }
+            TouchPhase::Ended => {
+                if let Some((ctrl, id)) = self.exercise_press {
+                    if id == touch.id {
+                        self.drag_pause(ctrl, touch.position.x)?;
+                        self.exercise_press = None;
+                        return Ok(true);
+                    }
+                }
+            }
+            TouchPhase::Cancelled => {
+                if let Some((_, id)) = self.exercise_press {
+                    if id == touch.id {
+                        self.exercise_press = None;
+                        return Ok(true);
+                    }
+                }
+            }
+            _ => {}
         }
         Ok(false)
     }
@@ -3303,7 +3496,7 @@ impl Scene for GameScene {
         // 「Phi 样式」把按键贴图与打击特效换成 DPS 资源包里那套，位置、大小、下落与缩放全不动。
         if let Some(rizline) = self.rizline.as_ref() {
             let vp = chart_camera.viewport.unwrap_or((0, 0, ui.viewport.2, ui.viewport.3));
-            let skin = res.config.rizline_phi_style.then_some(&res.res_pack.note_style);
+            let skin = res.config.rizline_phi_style.then_some(&res.active_pack().note_style);
             // 「Phi 样式」的背景由 Rizline 相机自己重铺一遍：引擎那层背景写在离屏 FBO 上，
             // 从那台相机看过去是空的。
             let background = skin.filter(|_| !blank_bg).map(|_| crate::rizline::PhiBackground {
@@ -3314,11 +3507,11 @@ impl Scene for GameScene {
             // 打击特效：引擎粒子挂在谱面相机上，Rizline 这里换了自己的相机，坐标对不上，
             // 所以把资源包里的 `hit_fx` 图集交给 Rizline 的渲染器自己放（图与时长同源）。
             let hit_fx = skin.map(|_| crate::rizline::PhiHitFx {
-                texture: &res.res_pack.hit_fx,
-                cols: res.res_pack.info.hit_fx.0,
-                rows: res.res_pack.info.hit_fx.1,
-                duration: res.res_pack.info.hit_fx_duration,
-                scale: res.res_pack.info.hit_fx_scale,
+                texture: &res.active_pack().hit_fx,
+                cols: res.active_pack().info.hit_fx.0,
+                rows: res.active_pack().info.hit_fx.1,
+                duration: res.active_pack().info.hit_fx_duration,
+                scale: res.active_pack().info.hit_fx_scale,
                 // 颜色直接问 Phigros 那一侧要，别在这里再写一份配色。
                 color: crate::core::Note::hit_fx_color(&*res, true, &crate::core::NoteKind::Click),
             });
@@ -3476,6 +3669,8 @@ impl Scene for GameScene {
             res.emitter.draw(dt);
             // 「Milthm UI」的散射细条与命中圈同一层（拖影下一起进累积缓冲）。
             res.draw_milthm_scatter(dt);
+            // 「旧版 UI」的 42 帧命中序列与 Milthm 散射同一层。
+            res.draw_old_hit_fx(dt);
         }
 
         if !res.no_effect {

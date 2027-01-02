@@ -138,6 +138,9 @@ impl Default for RenderConfig {
             render_ui_combo: true,
             render_ui_bar: true,
             render_ui_milthm: false,
+            render_ui_old: false,
+            old_hit_fx_scale: base.old_hit_fx_scale,
+            old_bg_blur: base.old_bg_blur,
             milthm_hit_fx_scale: base.milthm_hit_fx_scale,
             milthm_hit_fx_range: base.milthm_hit_fx_range,
             milthm_hold_fx_interval: base.milthm_hold_fx_interval,
@@ -300,7 +303,7 @@ impl Default for RenderConfig {
             line_alpha: 1.,
             score_total: 1_000_000,
             preview_start: 0.,
-            preview_end: 0.,
+            preview_end: None,
             offset: 0.,
             render_block_area: true,
             simplified_block_area: false,
@@ -368,7 +371,7 @@ impl Default for RenderConfig {
             judge_range_fade_time: 0.3,
             judge_range_alpha: 0.1,
             judge_range_color: [1., 1., 1.],
-            // 判定范围被噪域遮蔽：默认开（官方行为，与 config.toml 一致）
+            // 判定范围被噪域遮蔽：默认开（原版行为，与 config.toml 一致）
             judge_range_noise_occlusion: true,
             preserve_framebuffer: false,
             ghost_effect: false,

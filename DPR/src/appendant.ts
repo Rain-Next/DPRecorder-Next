@@ -140,6 +140,14 @@ export function milthmPack(status: AppendantStatus): AppendantItem | undefined {
   return appendantItem(status, 'appendant.milthm.zip');
 }
 
+/** 「旧版 UI」要的素材：字体、暂停键、曲名条、Perfect / Good 帧图集，都放在 `appendant.old.zip` 里。 */
+export const OLD_UI_FILES = ['old.ttf', 'old_pause.png', 'old_namebar.png', 'perfect_hit.png', 'good_hit.png'] as const;
+
+/** 旧版 UI 用的包；缺任何一项时退回默认界面与默认打击特效。 */
+export function oldUiPack(status: AppendantStatus): AppendantItem | undefined {
+  return appendantItem(status, 'appendant.old.zip');
+}
+
 /**
  * 「报应SP」谱面：手绘数字、曲名 logo 与按键贴图都在 `appendant.retri.zip` 里，引擎不看配置里
  * 选的皮肤、直接钉在这份包上，缺包就没有那套演出（退回内置默认皮肤）。

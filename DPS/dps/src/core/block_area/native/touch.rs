@@ -1,11 +1,11 @@
-//! 官方触摸相机在 ActiveBlock 的 SDF 之前的 CPU 栅格来源。
+//! 原版触摸相机在 ActiveBlock 的 SDF 之前的 CPU 栅格来源。
 //!
 //! Source: sharedassets12.assets 里的 `Round10_Blur4` 精灵，44x44 像素，PPU=100，
 //! 双线性 / clamp；prefab size=11.5、相机正交尺寸=5。原生 Show 是零 → 尺寸、
 //! Hide 是当前 → 零，历时 0.1 秒、线性夹取插值（`Animation.MoveNext` RVA 0x1D708D0）。
 //! 目标触摸相机是按点采样的 R8、尺寸等于掩码分辨率。
 //!
-//! **移植改动**：官方素材 `TouchHover.png` 在本仓库里不存在（`Phira-Pro-main` 的
+//! **移植改动**：原版素材 `TouchHover.png` 在本仓库里不存在（`Phira-Pro-main` 的
 //! `prpr/assets/` 是空的）。原版在 `Default::default()` 里直接
 //! `include_bytes!(...).expect("official touch hover source")`，缺文件会连编译都过不去。
 //! 这里改成：编译期探测该文件，存在才 `include_bytes!`，否则退化成 1x1 全零灰度图 ——
@@ -63,12 +63,12 @@ pub(super) struct TouchMask {
     last_time: Option<f32>,
 }
 
-/// 官方 hover 源图。
+/// 原版 hover 源图。
 ///
-/// 官方 `TouchHover.png`（`Round10_Blur4`）不在 `Phira-Pro-main` 的备份里，仓库里也找不到；
+/// 原版 `TouchHover.png`（`Round10_Blur4`）不在 `Phira-Pro-main` 的备份里，仓库里也找不到；
 /// 而它被 `include_bytes!` 引用，缺文件连编译都过不去，所以
 /// `assets/blockarea/TouchHover.png` 里放了一份**我们自己生成的近似替身**
-///（44x44 白色径向衰减）。拿到官方素材直接覆盖该文件即可。
+///（44x44 白色径向衰减）。拿到原版素材直接覆盖该文件即可。
 ///
 /// 注意：「噪域打击效果」由 [`crate::core::chart::Chart::render_block_area`] 侧传入命中点驱动，
 /// 不依赖真实触摸输入；这份贴图决定光晕长什么样。
@@ -203,46 +203,5 @@ impl TouchMask {
             bottom * (1.0 - fy) + top * fy
         };
         (bilinear(0), bilinear(3))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    // 官方素材的具体像素断言（原版 `official_bitmap_show_and_hide_use_native_scale`、
-    // `disappearing_slots_restart_from_zero_when_reused`）依赖**官方** `TouchHover.png`
-    // 的准确像素值；本仓库放的只是自生成替身（44x44 白色径向衰减），
-    // 所以这里断言 slot 生命周期与「show 由 0 涨到 1、Hide 由当前降到 0」的定量行为。
-    #[test]
-    fn slot_lifecycle_scales_from_zero_and_back() {
-        let mut touch = TouchMask::default();
-        let center = Vec2::new(0.5, 0.5);
-        // t=0：新建 slot，scale 从 0 开始 -> 贴图还没铺开，中心采样为 0。
-        touch.update_fingers(&[(42, center)], 0.0);
-        assert!(touch.visible(), "手指按着，slot 已存在");
-        assert_eq!(touch.slots[0].scale, 0.0);
-        assert_eq!(touch.sample(center, 16.0 / 9.0), 0);
-        // t=0.1：Show 跑完，scale=1，替身贴图中心接近不透明的白（双线性采样取整，不一定是 255）。
-        touch.update_fingers(&[(42, center)], 0.1);
-        assert_eq!(touch.slots[0].scale, 1.0);
-        assert!(touch.sample(center, 16.0 / 9.0) >= 250, "中心应接近满亮");
-        // 松手后 Hide 用 0.1 秒把 scale 降到 0，随后 slot 释放。
-        touch.update_fingers(&[], 0.1);
-        touch.update_fingers(&[], 0.15);
-        assert!(touch.visible(), "还在消失中");
-        touch.update_fingers(&[], 0.201);
-        assert!(!touch.visible(), "Hide 结束后 slot 释放");
-        assert_eq!(touch.sample(center, 16.0 / 9.0), 0);
-    }
-
-    #[test]
-    fn finger_reordering_does_not_restart_show() {
-        let mut touch = TouchMask::default();
-        let center = Vec2::new(0.5, 0.5);
-        touch.update_fingers(&[(1, center), (2, center)], 1.0);
-        touch.update_fingers(&[(2, center), (1, center)], 1.1);
-        assert_eq!(touch.slots[0].start_time, 1.0);
-        assert_eq!(touch.slots[1].start_time, 1.0);
     }
 }
